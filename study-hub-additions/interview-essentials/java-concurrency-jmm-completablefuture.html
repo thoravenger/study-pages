@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Java Concurrency — JMM, Locks, CompletableFuture, Virtual Threads — Interview Essentials · Study Hub</title>
+<meta name="description" content="Java memory model, locks, thread pools, CompletableFuture and virtual threads for senior interviews.">
+<link rel="stylesheet" href="assets/ie.css">
+</head>
+<body>
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../index.html">⌂ Study Hub</a> / <a href="index.html">Interview Essentials</a></p>
+<p class="kicker">Interview Essentials · Senior Java</p>
+<h1>Java Concurrency — JMM, Locks, CompletableFuture, Virtual Threads</h1>
+<p class="lede">Threads guide aur Virtual Threads playbook already hub mein hain. Ye page un gaps ko bharta hai jo senior rounds mein pakde jaate hain: JMM/happens-before, lock choice, pool internals aur CompletableFuture composition.</p>
+<p class="meta">Written 1 Dec 2026 for the Study Hub · Version numbers are linked to official docs at the bottom.</p>
+</div></header>
+<div class="wrap layout">
+<main>
+
+<h2 id="why">JMM kyun samajhna zaroori hai</h2>
+<p>Multi-threaded Java mein teen alag problems hain — interview mein inhe alag-alag naam se bolo:</p>
+<div class="tw"><table><thead><tr><th>Problem</th><th>Matlab</th><th>Example</th></tr></thead><tbody><tr><td>Visibility</td><td>Ek thread ka write doosre thread ko dikhe ya nahi (CPU cache / register / compiler reorder)</td><td><code>running=false</code> set kiya, worker loop chalta raha</td></tr><tr><td>Atomicity</td><td>Operation beech mein toot sakta hai</td><td><code>count++</code> = read + add + write → lost updates</td></tr><tr><td>Ordering</td><td>Compiler/CPU instructions reorder kar sakte hain (jab tak single-thread result same ho)</td><td>Double-checked locking bina <code>volatile</code> ke half-constructed object</td></tr></tbody></table></div>
+<p>Java Memory Model (JLS chapter 17) in sab ko <b>happens-before</b> relation se define karta hai: agar action A happens-before B, to A ka effect B ko dikhega, guaranteed.</p>
+
+<h2 id="hb">Happens-before rules (yaad rakhne wale)</h2>
+<ol><li><b>Program order</b>: same thread mein pehle wala action baad wale se pehle.</li><li><b>Monitor lock</b>: kisi lock ka unlock, usi lock ke baad wale lock se pehle (<code>synchronized</code>, <code>Lock</code>).</li><li><b>volatile</b>: volatile field ka write, usi field ke baad wale read se pehle.</li><li><b>Thread start</b>: <code>t.start()</code> se pehle ka sab kuch, thread <code>t</code> ke andar dikhta hai.</li><li><b>Thread join</b>: thread ke saare actions, <code>t.join()</code> return hone se pehle.</li><li><b>Transitivity</b>: A hb B aur B hb C ⇒ A hb C.</li><li><b>final fields</b>: constructor sahi se khatam ho (this escape na ho) to final fields doosre threads ko initialized dikhte hain.</li></ol>
+<pre><code class="language-java">// BUG: visibility. Worker may never see running=false.
+class Worker implements Runnable {
+    private boolean running = true;          // FIX: private volatile boolean running = true;
+    public void stop() { running = false; }
+    public void run() { while (running) { /* work */ } }
+}</code></pre>
+<pre><code class="language-java">// Correct lazy singleton with double-checked locking: 'volatile' is required.
+final class Config {
+    private static volatile Config instance;
+    static Config get() {
+        Config c = instance;
+        if (c == null) {
+            synchronized (Config.class) {
+                c = instance;
+                if (c == null) instance = c = new Config();
+            }
+        }
+        return c;
+    }
+}
+// Simpler &amp; safe: holder idiom (class init is thread-safe)
+final class Config2 { private static class H { static final Config2 I = new Config2(); } static Config2 get() { return H.I; } }</code></pre>
+<div class="box pit"><b>volatile ≠ atomic</b><p><code>volatile int count; count++;</code> abhi bhi race hai. <code>volatile</code> sirf visibility + ordering deta hai. Counter ke liye <code>AtomicInteger</code>/<code>LongAdder</code> ya lock use karo.</p></div>
+
+<h2 id="locks">Locks: synchronized vs ReentrantLock vs ReadWrite vs Stamped</h2>
+<div class="tw"><table><thead><tr><th>Tool</th><th>Kab use karein</th><th>Dhyan rakho</th></tr></thead><tbody><tr><td><code>synchronized</code></td><td>Simple critical section; JVM manage karta hai, exception pe auto-release</td><td>Timeout/tryLock nahi, interrupt nahi hota wait ke dauraan</td></tr><tr><td><code>ReentrantLock</code></td><td><code>tryLock(timeout)</code>, interruptible lock, fairness option, multiple <code>Condition</code></td><td><code>unlock()</code> hamesha <code>finally</code> mein</td></tr><tr><td><code>ReentrantReadWriteLock</code></td><td>Read-heavy shared data, writes rare</td><td>Writer starvation possible; upgrade read→write allowed nahi</td></tr><tr><td><code>StampedLock</code></td><td>Bahut read-heavy, optimistic read chahiye</td><td>Reentrant nahi; validate() bhoolna mat</td></tr><tr><td><code>Semaphore</code></td><td>N concurrent access limit (e.g. downstream ko max 20 calls)</td><td>Permit release <code>finally</code> mein</td></tr></tbody></table></div>
+<pre><code class="language-java">private final ReentrantLock lock = new ReentrantLock();
+boolean transfer(Account from, Account to, long amount) throws InterruptedException {
+    // Deadlock avoidance: always lock in a global order (e.g. by account id)
+    Account first = from.id() &lt; to.id() ? from : to, second = first == from ? to : from;
+    if (!first.lock().tryLock(200, TimeUnit.MILLISECONDS)) return false;
+    try {
+        if (!second.lock().tryLock(200, TimeUnit.MILLISECONDS)) return false;
+        try {
+            if (from.balance() &lt; amount) return false;
+            from.debit(amount); to.credit(amount); return true;
+        } finally { second.lock().unlock(); }
+    } finally { first.lock().unlock(); }
+}</code></pre>
+<h3>Deadlock ke 4 conditions (Coffman)</h3>
+<p>Mutual exclusion, hold-and-wait, no preemption, circular wait. Kisi ek ko todo: <b>lock ordering</b> (circular wait), <b>tryLock with timeout</b> (hold-and-wait), ya ek hi coarse lock. Detect: <code>jcmd &lt;pid&gt; Thread.print</code> / <code>jstack</code> "Found one Java-level deadlock" print karta hai.</p>
+
+<h2 id="atomics">Atomics, CAS aur LongAdder</h2>
+<ul><li><code>AtomicInteger/AtomicLong/AtomicReference</code>: lock-free CAS (compare-and-set) loop. Low-medium contention mein fast.</li><li><code>LongAdder</code>: high contention counters (metrics) — internally multiple cells, <code>sum()</code> pe add hota hai. Exact snapshot nahi deta jab writes chal rahe hon.</li><li><b>ABA problem</b>: value A→B→A, CAS ko change pata nahi chalta. Fix: <code>AtomicStampedReference</code> (version stamp).</li><li><code>ConcurrentHashMap</code>: <code>compute/merge/computeIfAbsent</code> per-key atomic hain; null key/value allowed nahi; <code>size()</code> concurrent updates ke dauraan approximate.</li></ul>
+<pre><code class="language-java">ConcurrentHashMap&lt;String, LongAdder&gt; hits = new ConcurrentHashMap&lt;&gt;();
+hits.computeIfAbsent(endpoint, k -&gt; new LongAdder()).increment();   // atomic per key
+
+// WRONG (check-then-act race):
+// if (!map.containsKey(k)) map.put(k, v);
+// RIGHT:
+map.putIfAbsent(k, v);</code></pre>
+
+<h2 id="pools">Thread pools: ThreadPoolExecutor ko andar se samjho</h2>
+<div class="mermaid">
+flowchart TD
+  T[submit task] --&gt; C{{running &lt; corePoolSize?}}
+  C -- yes --&gt; N[new core thread]
+  C -- no --&gt; Q{{queue has space?}}
+  Q -- yes --&gt; E[enqueue]
+  Q -- no --&gt; M{{running &lt; maxPoolSize?}}
+  M -- yes --&gt; X[new non-core thread]
+  M -- no --&gt; R[RejectedExecutionHandler]
+</div>
+<ul><li>Unbounded <code>LinkedBlockingQueue</code> ke saath <code>maxPoolSize</code> kabhi use hi nahi hota — aur queue memory kha sakti hai. Production mein <b>bounded queue</b> + clear rejection policy.</li><li>Rejection policies: <code>AbortPolicy</code> (exception, default), <code>CallerRunsPolicy</code> (natural backpressure), <code>DiscardPolicy</code>, <code>DiscardOldestPolicy</code>.</li><li>Sizing rule of thumb (Goetz, <i>Java Concurrency in Practice</i>): CPU-bound ≈ cores (+1); I/O-bound ≈ cores × (1 + wait time / compute time). Phir load test se tune karo.</li><li>Threads ko naam do (<code>ThreadFactory</code>) — thread dump padhna aasaan hota hai.</li><li>Shutdown: <code>shutdown()</code> + <code>awaitTermination()</code>; Java 19+ mein <code>ExecutorService</code> <code>AutoCloseable</code> hai (try-with-resources).</li></ul>
+
+<h2 id="cf">CompletableFuture — composition, errors, timeouts</h2>
+<div class="tw"><table><thead><tr><th>Method</th><th>Kya karta hai</th><th>Analogy</th></tr></thead><tbody><tr><td><code>thenApply(fn)</code></td><td>Result ko transform (sync function)</td><td>Stream <code>map</code></td></tr><tr><td><code>thenCompose(fn)</code></td><td>Function khud CF return karta hai — flatten</td><td>Stream <code>flatMap</code></td></tr><tr><td><code>thenCombine(other, fn)</code></td><td>Do independent CF ke results jodo</td><td>zip</td></tr><tr><td><code>allOf(...)</code> / <code>anyOf(...)</code></td><td>Sab / koi ek complete ho</td><td>fan-in</td></tr><tr><td><code>exceptionally(fn)</code></td><td>Sirf error pe fallback value</td><td>catch</td></tr><tr><td><code>handle((r, ex) -> ..)</code></td><td>Success ya error dono pe, naya result</td><td>catch + finally with result</td></tr><tr><td><code>whenComplete((r, ex) -> ..)</code></td><td>Side-effect (log/metric), result same rehta hai</td><td>finally</td></tr><tr><td><code>orTimeout</code> / <code>completeOnTimeout</code></td><td>Java 9+: timeout pe fail / default value</td><td>deadline</td></tr></tbody></table></div>
+<pre><code class="language-java">// Fan-out to 3 downstreams with a dedicated pool, per-call timeout and fallbacks.
+ExecutorService io = Executors.newFixedThreadPool(32, Thread.ofPlatform().name("io-", 0).factory());
+
+CompletableFuture&lt;Profile&gt; profile = CompletableFuture
+    .supplyAsync(() -&gt; profileClient.get(userId), io)
+    .orTimeout(300, TimeUnit.MILLISECONDS);
+
+CompletableFuture&lt;List&lt;Txn&gt;&gt; txns = CompletableFuture
+    .supplyAsync(() -&gt; txnClient.recent(userId), io)
+    .completeOnTimeout(List.of(), 400, TimeUnit.MILLISECONDS);   // degrade gracefully
+
+CompletableFuture&lt;Limits&gt; limits = CompletableFuture
+    .supplyAsync(() -&gt; limitClient.get(userId), io)
+    .exceptionally(ex -&gt; Limits.defaults());                      // fallback
+
+Dashboard d = CompletableFuture.allOf(profile, txns, limits)
+    .thenApply(v -&gt; new Dashboard(profile.join(), txns.join(), limits.join()))
+    .join();   // join() throws unchecked CompletionException; get() throws checked</code></pre>
+<div class="box pit"><b>CompletableFuture pitfalls</b><ul><li>Executor na doge to <code>ForkJoinPool.commonPool()</code> use hota hai — blocking I/O wahan daalna poore app ko slow karta hai.</li><li><code>exceptionally</code> chain ke <i>us point</i> tak ke errors pakadta hai; baad wale stage ka error nahi.</li><li>Exceptions <code>CompletionException</code> mein wrap hokar aate hain — <code>getCause()</code> dekho.</li><li><code>orTimeout</code> underlying kaam cancel nahi karta — sirf future ko fail karta hai. Downstream client ka apna timeout bhi set karo.</li><li><code>thenApply</code> vs <code>thenApplyAsync</code>: non-async version previous stage complete karne wale thread pe (ya caller pe) chal sakta hai.</li></ul></div>
+
+<h2 id="vt">Virtual threads (JDK 21+) — kab aur kaise</h2>
+<ul><li>JEP 444 (JDK 21) mein final. Lakhs of virtual threads sasti hain; blocking I/O code ko simple thread-per-request style mein likh sakte ho.</li><li><b>CPU-bound kaam fast nahi hota</b> — benefit sirf jab threads zyada time wait (I/O) mein ho.</li><li><b>Pool mat karo</b>: <code>Executors.newVirtualThreadPerTaskExecutor()</code>. Concurrency limit chahiye to <code>Semaphore</code> use karo (e.g. DB pool size ke barabar).</li><li><b>Pinning</b>: JDK 21–23 mein <code>synchronized</code> block ke andar blocking call carrier thread ko pin kar deta tha; JEP 491 (JDK 24) ne <code>synchronized</code> wala pinning hata diya. Native/JNI frames abhi bhi pin karte hain.</li><li><code>ThreadLocal</code> heavy objects har virtual thread mein = memory; Scoped Values (JEP 506, JDK 25 mein final) better alternative.</li><li>Spring Boot 3.2+: <code>spring.threads.virtual.enabled=true</code> se Tomcat request handling aur async executors virtual threads pe chalte hain.</li><li>Bottleneck shift hota hai: DB connection pool (HikariCP) / downstream rate limits — inhe bhi size karo.</li></ul>
+<pre><code class="language-java">try (var exec = Executors.newVirtualThreadPerTaskExecutor()) {
+    Semaphore dbPermits = new Semaphore(20);            // match Hikari maximumPoolSize
+    List&lt;Future&lt;Result&gt;&gt; fs = ids.stream().map(id -&gt; exec.submit(() -&gt; {
+        dbPermits.acquire();
+        try { return repo.load(id); } finally { dbPermits.release(); }
+    })).toList();
+    for (var f : fs) results.add(f.get());
+}</code></pre>
+<p>Detail ke liye: <a href="../system-design-hinglish-site/library/java-modern/java21-virtual-threads-playbook.html">Virtual Threads Playbook</a>.</p>
+
+<h2 id="qa">Interview Q&amp;A</h2>
+<p class="qa-note">Sawaal pe click karo, jawab khulega. Pehle khud bolke try karo.</p><details><summary>volatile kya guarantee deta hai aur kya nahi?</summary><div>Visibility (write turant doosre threads ke reads ko dikhe) aur ordering (volatile write se pehle ke writes reorder hoke uske baad nahi jaate — happens-before). Compound actions (<code>x++</code>, check-then-act) ki atomicity nahi deta.</div></details><details><summary>synchronized aur ReentrantLock mein kab kya?</summary><div>Default <code>synchronized</code> — simple, auto-release. <code>ReentrantLock</code> jab tryLock/timeout, interruptible wait, fairness, ya multiple Conditions chahiye. Dono reentrant hain aur same memory semantics dete hain.</div></details><details><summary>HashMap ko threads mein share karne se kya hota hai? ConcurrentHashMap kaise alag hai?</summary><div>HashMap concurrent writes mein data lose/corrupt kar sakta hai. CHM bucket-level locking + CAS use karta hai (Java 8+), reads mostly lock-free, per-key atomic compute/merge deta hai, null allow nahi karta.</div></details><details><summary>Thread pool ka size kaise decide karoge?</summary><div>Workload type: CPU-bound ≈ cores; I/O-bound zyada (wait/compute ratio se). Bounded queue + rejection policy, metrics (active, queue size, rejections) dekh ke load test se tune. Downstream limits (DB pool) bhi dekho.</div></details><details><summary>thenApply vs thenCompose?</summary><div>thenApply sync transformation (T → U). thenCompose jab function khud CompletableFuture return kare (T → CF&lt;U&gt;) — nesting se bachata hai.</div></details><details><summary>CompletableFuture mein error handling kaise?</summary><div>exceptionally (fallback), handle (result ya error dono ko map), whenComplete (side effects). Timeouts ke liye orTimeout/completeOnTimeout. Errors CompletionException mein wrapped aate hain.</div></details><details><summary>Virtual threads kab nahi use karne chahiye?</summary><div>CPU-heavy tasks, jab code native calls mein pin karta ho, ya jab bottleneck downstream ho aur limit na lagaya ho. Unhe pool nahi karte; ThreadLocal caching patterns review karo.</div></details><details><summary>Deadlock detect aur prevent kaise karoge?</summary><div>Detect: thread dump (jcmd Thread.print / jstack) deadlock report karta hai; monitoring mein blocked threads. Prevent: consistent lock ordering, tryLock with timeout, lock scope chhota, nested locks avoid.</div></details><details><summary>Producer-consumer kaise implement karoge?</summary><div><code>BlockingQueue</code> (ArrayBlockingQueue bounded) — put() block karta hai jab full, take() jab empty. Shutdown ke liye poison pill ya interrupt.</div></details><details><summary>Immutable objects concurrency mein kyun helpful?</summary><div>State change hi nahi hota to race nahi; final fields + safe publication = koi lock nahi chahiye. Records natural fit hain.</div></details>
+<h2 id="related">Related pages in this hub</h2><ul class="related"><li><a href="../system-design-hinglish-site/library/java-modern/java-threads-guide.html">Java Threads: shuru se interview tak</a></li><li><a href="../system-design-hinglish-site/library/java-modern/java21-virtual-threads-playbook.html">Virtual Threads Playbook</a></li><li><a href="../system-design-hinglish-site/library/java-modern/jvm-internals-animation.html">Java internals — animated walkthrough</a></li><li><a href="../system-design-hinglish-site/library/spring-boot/spring-boot-internals-cpu-threads-hikaricp.html">Spring Boot internals: CPU, threads, HikariCP</a></li><li><a href="production-observability-debugging.html">Observability & incident debugging</a> — thread dumps, JFR</li></ul><h2 id="sources">Official sources</h2><ol class="sources"><li><a href="https://docs.oracle.com/javase/specs/jls/se21/html/jls-17.html" target="_blank" rel="noopener">JLS SE 21, Chapter 17 — Threads and Locks (Java Memory Model)</a></li><li><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/CompletableFuture.html" target="_blank" rel="noopener">JDK 21 API — CompletableFuture</a></li><li><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ThreadPoolExecutor.html" target="_blank" rel="noopener">JDK 21 API — ThreadPoolExecutor</a></li><li><a href="https://openjdk.org/jeps/444" target="_blank" rel="noopener">JEP 444: Virtual Threads (JDK 21)</a></li><li><a href="https://openjdk.org/jeps/491" target="_blank" rel="noopener">JEP 491: Synchronize Virtual Threads without Pinning (JDK 24)</a></li><li><a href="https://openjdk.org/jeps/506" target="_blank" rel="noopener">JEP 506: Scoped Values (JDK 25)</a></li><li><a href="https://docs.spring.io/spring-boot/reference/features/spring-application.html" target="_blank" rel="noopener">Spring Boot reference — SpringApplication (virtual threads property)</a></li></ol>
+</main>
+<nav class="toc" aria-label="On this page"><b>Is page par</b><ol><li><a href="#why">JMM kyun samajhna zaroori hai</a></li><li><a href="#hb">Happens-before rules (yaad rakhne wale)</a></li><li><a href="#locks">Locks: synchronized vs ReentrantLock vs ReadWrite vs Stamped</a></li><li><a href="#atomics">Atomics, CAS aur LongAdder</a></li><li><a href="#pools">Thread pools: ThreadPoolExecutor ko andar se samjho</a></li><li><a href="#cf">CompletableFuture — composition, errors, timeouts</a></li><li><a href="#vt">Virtual threads (JDK 21+) — kab aur kaise</a></li><li><a href="#qa">Interview Q&amp;A</a></li><li><a href="#related">Related pages</a></li><li><a href="#sources">Official sources</a></li></ol></nav>
+</div>
+<footer><div class="wrap"><p><a href="index.html">← All Interview Essentials</a> · <a href="../index.html">⌂ Study Hub</a></p></div></footer>
+<script src="../_runtime/mermaid-11.16.1.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true,theme:"neutral",securityLevel:"strict",flowchart:{useMaxWidth:true},sequence:{useMaxWidth:true}});</script>
+<!-- study-hub-kit --><script src="../_hub/kit.js" defer></script>
+</body>
+</html>

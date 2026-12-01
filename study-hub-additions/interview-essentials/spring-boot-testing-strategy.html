@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring Boot Testing Strategy — JUnit, Mockito, Slices, Testcontainers, Contracts — Interview Essentials · Study Hub</title>
+<meta name="description" content="Testing strategy for Spring Boot services: unit, slice, integration with Testcontainers, contract tests.">
+<link rel="stylesheet" href="assets/ie.css">
+</head>
+<body>
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../index.html">⌂ Study Hub</a> / <a href="index.html">Interview Essentials</a></p>
+<p class="kicker">Interview Essentials · Senior Java</p>
+<h1>Spring Boot Testing Strategy — JUnit, Mockito, Slices, Testcontainers, Contracts</h1>
+<p class="lede">"Is design ko test kaise karoge?" — Lead rounds ka favourite follow-up. Hub mein testing ka dedicated page nahi tha; ye page layer-wise strategy aur ready Java examples deta hai.</p>
+<p class="meta">Written 1 Dec 2026 for the Study Hub · Version numbers are linked to official docs at the bottom.</p>
+</div></header>
+<div class="wrap layout">
+<main>
+
+<h2 id="strategy">Lead ka kaam: test <i>strategy</i> decide karna</h2>
+<p>Interview mein "kaise test karoge" ka senior answer = <b>kaunsa risk, kis layer pe, kitni speed pe</b> pakda jaayega.</p>
+<div class="mermaid">
+flowchart TB
+  E2E["Few E2E / smoke tests&lt;br/&gt;(critical journeys, post-deploy)"]
+  C["Contract tests&lt;br/&gt;(service-to-service APIs, events)"]
+  I["Integration tests&lt;br/&gt;(real DB / Kafka via Testcontainers, slice tests)"]
+  U["Many unit tests&lt;br/&gt;(domain logic, pure functions, edge cases)"]
+  E2E --- C --- I --- U
+</div>
+<div class="tw"><table><thead><tr><th>Layer</th><th>Kya pakadta hai</th><th>Speed</th><th>Tools</th></tr></thead><tbody><tr><td>Unit</td><td>Business rules, edge cases, money rounding</td><td>ms</td><td>JUnit Jupiter, AssertJ, Mockito</td></tr><tr><td>Slice</td><td>Controller mapping/validation/JSON, repository queries</td><td>sec</td><td><code>@WebMvcTest</code>, <code>@DataJpaTest</code>, <code>@JsonTest</code></td></tr><tr><td>Integration</td><td>Real SQL, transactions, Kafka serialization, migrations</td><td>sec–min</td><td><code>@SpringBootTest</code> + Testcontainers</td></tr><tr><td>Contract</td><td>API/event compatibility between teams</td><td>sec</td><td>Spring Cloud Contract, Pact</td></tr><tr><td>E2E / smoke</td><td>Deploy wiring, config, auth</td><td>min</td><td>Few journeys only</td></tr></tbody></table></div>
+<div class="box say"><b>Interview line</b><p>"Domain logic ko framework-free rakhta hoon taaki unit tests fast hon; DB aur Kafka ke liye H2/mock nahi, Testcontainers pe real PostgreSQL/Kafka; service boundaries pe contract tests; aur prod mein synthetic checks + alerts — testing deploy pe khatam nahi hoti."</p></div>
+
+<h2 id="unit">Unit tests: JUnit Jupiter + AssertJ + Mockito</h2>
+<pre><code class="language-java">class FeeCalculatorTest {
+
+    private final FxRates rates = mock(FxRates.class);
+    private final FeeCalculator calc = new FeeCalculator(rates);
+
+    @ParameterizedTest(name = "{0} {1} -&gt; fee {2}")
+    @CsvSource({
+        "INR, 1000.00, 10.00",
+        "INR, 0.01,    0.01",     // minimum fee edge case
+        "USD, 50.00,   1.25"
+    })
+    void computesFee(String ccy, BigDecimal amount, BigDecimal expected) {
+        when(rates.toInr(any(), any())).thenAnswer(inv -&gt; inv.getArgument(1));
+        assertThat(calc.fee(ccy, amount)).isEqualByComparingTo(expected);
+    }
+
+    @Test
+    void rejectsNegativeAmount() {
+        assertThatThrownBy(() -&gt; calc.fee("INR", new BigDecimal("-1")))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("amount");
+    }
+}</code></pre>
+<ul><li>Money ke liye <code>BigDecimal</code> + <code>isEqualByComparingTo</code> (scale ignore) — <code>equals</code> 1.0 vs 1.00 ko alag maanta hai.</li><li><code>@Nested</code> se scenarios group karo; test naam behaviour batayein (<code>rejectsNegativeAmount</code>).</li><li>Mockito: <b>jo aap own nahi karte use mock mat karo</b> (third-party client ko apne adapter ke peeche rakho, adapter ko mock karo). Over-mocking = tests implementation se chipak jaate hain.</li><li><code>verify(...)</code> sirf jab interaction hi behaviour ho (e.g. "event publish hua"); warna state/return value assert karo.</li><li>Time ke liye <code>java.time.Clock</code> inject karo — <code>Clock.fixed(...)</code> tests mein.</li></ul>
+
+<h2 id="slices">Spring slice tests</h2>
+<pre><code class="language-java">@WebMvcTest(PaymentController.class)
+class PaymentControllerTest {
+    @Autowired MockMvc mvc;
+    @MockitoBean PaymentService service;     // Spring Framework 6.2+; replaces Boot's @MockBean
+
+    @Test
+    void returns400OnMissingIdempotencyKey() throws Exception {
+        mvc.perform(post("/payments").contentType(APPLICATION_JSON).content("{\"amount\":10}"))
+           .andExpect(status().isBadRequest());
+    }
+}</code></pre>
+<ul><li><code>@WebMvcTest</code>: sirf MVC layer (controllers, advice, converters, validation) — fast.</li><li><code>@DataJpaTest</code>: JPA repositories + transaction rollback per test. By default embedded DB replace karta hai — real DB ke liye Testcontainers + <code>@AutoConfigureTestDatabase(replace = NONE)</code> ya <code>@ServiceConnection</code>.</li><li><code>@MockBean</code>/<code>@SpyBean</code> Spring Boot 3.4 se deprecated hain; Spring Framework ke <code>@MockitoBean</code>/<code>@MockitoSpyBean</code> use karo.</li><li>Spring Boot 4 ne codebase modularize kiya — kuch test auto-config/slice imports badle hain; upgrade pe Boot 4 migration guide follow karo.</li><li>Context caching: same config wale tests Spring context reuse karte hain. Har test class mein alag <code>@MockitoBean</code> set = naya context = slow suite.</li></ul>
+
+<h2 id="tc">Testcontainers: real PostgreSQL + Kafka</h2>
+<pre><code class="language-java">@SpringBootTest
+@Testcontainers
+class PaymentFlowIT {
+
+    @Container @ServiceConnection
+    static PostgreSQLContainer pg = new PostgreSQLContainer("postgres:17-alpine");   // pin to your prod major version
+
+    @Container @ServiceConnection
+    static KafkaContainer kafka = new KafkaContainer("apache/kafka:4.0.0");
+
+    @Autowired PaymentService service;
+    @Autowired PaymentRepository repo;
+
+    @Test
+    void duplicateIdempotencyKeyCreatesOnePayment() {
+        service.pay(req("key-1"));
+        service.pay(req("key-1"));
+        assertThat(repo.countByIdempotencyKey("key-1")).isEqualTo(1);
+    }
+
+    @Test
+    void publishesPaymentCreatedEvent() {
+        service.pay(req("key-2"));
+        await().atMost(Duration.ofSeconds(10))
+               .untilAsserted(() -&gt; assertThat(testConsumer.received("PaymentCreated")).isTrue());
+    }
+}</code></pre>
+<ul><li><code>@ServiceConnection</code> (Spring Boot 3.1+) container se datasource/Kafka properties khud wire karta hai — <code>@DynamicPropertySource</code> boilerplate nahi.</li><li>Image tags pin karo jo production version se match karein — <code>latest</code> mat use karo (non-reproducible builds).</li><li>Flyway/Liquibase migrations bhi isi test mein chalti hain — schema drift pakda jaata hai.</li><li>Async assertions ke liye Awaitility; <code>Thread.sleep</code> flaky tests ka #1 reason hai.</li><li>Spring Kafka ka <code>@EmbeddedKafka</code> (spring-kafka-test) lightweight option hai; Testcontainers production ke zyada kareeb.</li></ul>
+
+<h2 id="contract">Contract tests (microservices)</h2>
+<ul><li><b>Consumer-driven</b>: consumer apni expectations (request/response ya event schema) likhta hai; provider CI mein verify karta hai. Breaking change deploy se pehle pakda jaata hai.</li><li>Tools: Spring Cloud Contract (Spring-native, stubs generate), Pact (polyglot).</li><li>Events ke liye schema registry + compatibility mode (BACKWARD etc.) bhi ek tarah ka contract hai.</li></ul>
+
+<h2 id="hard">Mushkil cheezein kaise test karein</h2>
+<div class="tw"><table><thead><tr><th>Cheez</th><th>Approach</th></tr></thead><tbody><tr><td>Concurrency / race (double debit)</td><td>Integration test: N threads ek saath same request (CountDownLatch se start), assert invariant (balance, row count). Repeat karo.</td></tr><tr><td>Retries / timeouts</td><td>Fake server (WireMock) se delay/5xx inject; assert retry count & fallback.</td></tr><tr><td>Scheduled jobs</td><td>Logic ko method mein nikaalo; Clock inject; scheduler ko test mein disable.</td></tr><tr><td>Kafka consumer idempotency</td><td>Same event 2 baar publish, assert side-effect 1 baar.</td></tr><tr><td>Migrations</td><td>Testcontainers pe migrations + production-like data snapshot (masked).</td></tr><tr><td>LLM features</td><td>Golden-set evals, deterministic parts (tool calls, parsing) ke unit tests — <a href="spring-ai-rag-agents-production.html">Spring AI page</a>.</td></tr></tbody></table></div>
+<pre><code class="language-java">@Test
+void concurrentDebitsNeverOverdraw() throws Exception {
+    walletRepo.save(new Wallet(1L, 100));                         // balance 100
+    int n = 20; var start = new CountDownLatch(1);
+    try (var ex = Executors.newFixedThreadPool(n)) {
+        var futures = IntStream.range(0, n)
+            .mapToObj(i -&gt; ex.submit(() -&gt; { start.await(); return walletService.debit(1L, 10, "k" + i); }))
+            .toList();
+        start.countDown();
+        for (var f : futures) f.get();
+    }
+    assertThat(walletRepo.findById(1L).orElseThrow().balance()).isGreaterThanOrEqualTo(0);
+}</code></pre>
+
+<h2 id="quality">Coverage, mutation testing, flaky tests</h2>
+<ul><li>Coverage % ek <i>signal</i> hai, goal nahi. Critical paths (money movement, auth) pe high coverage + meaningful asserts.</li><li>Mutation testing (PIT): code mein chhote bugs inject karta hai; tests fail nahi hue = weak asserts.</li><li>Flaky test causes: sleep/time, shared state/order dependence, random ports, real external calls, async without await. Policy: quarantine + fix owner + deadline, ignore mat karo.</li><li>CI: unit tests har commit; integration tests PR pe (parallel); contract verify provider pipeline mein.</li></ul>
+
+<h2 id="qa">Interview Q&amp;A</h2>
+<p class="qa-note">Sawaal pe click karo, jawab khulega. Pehle khud bolke try karo.</p><details><summary>H2 ke bajaye Testcontainers kyun?</summary><div>H2 ka SQL dialect, locking, isolation aur JSON/index behaviour PostgreSQL se alag hai — tests pass, prod fail. Testcontainers real engine chalata hai; @ServiceConnection se setup simple hai; cost: thoda slow aur Docker chahiye.</div></details><details><summary>@WebMvcTest vs @SpringBootTest?</summary><div>@WebMvcTest sirf web layer load karta hai (fast, controller contract). @SpringBootTest poora context (integration). Dono ka mix: zyada slices/unit, kam full-context tests.</div></details><details><summary>Mock kab karna chahiye?</summary><div>Slow/non-deterministic boundaries (external APIs, clock, randomness) pe, apne adapter interface ke through. Domain objects aur value objects ko mock mat karo.</div></details><details><summary>Microservices mein breaking API change kaise rokoge?</summary><div>Consumer-driven contract tests provider CI mein; versioned APIs/additive changes; events ke liye schema registry compatibility checks.</div></details><details><summary>Race condition ka test kaise likhoge?</summary><div>Latch se N threads ek saath start, real DB pe, invariant assert; multiple runs. Saath mein design fix (atomic update/lock/unique constraint) — test sirf proof hai.</div></details><details><summary>Test suite slow hai — kya karoge?</summary><div>Measure (slowest tests), context caching fix (consistent config, kam unique mocks), parallel execution, containers reuse per suite, test pyramid rebalance (E2E kam), unit-testable domain.</div></details>
+<h2 id="related">Related pages in this hub</h2><ul class="related"><li><a href="../system-design-hinglish-site/library/spring-boot/java-spring-exception-handbook.html">Exception Handling Handbook</a></li><li><a href="../system-design-hinglish-site/library/spring-boot/spring-boot-internals-request-journey.html">Spring Boot Internals — request journey</a></li><li><a href="../system-design-hinglish-site/library/java-streams/java-bug-fix-prep-streams-patterns-drills.html">Java bug-fix prep</a></li><li><a href="distributed-systems-fundamentals.html">Distributed-systems fundamentals</a> — idempotency to test</li><li><a href="production-observability-debugging.html">Observability & debugging</a></li></ul><h2 id="sources">Official sources</h2><ol class="sources"><li><a href="https://docs.junit.org/current/user-guide/" target="_blank" rel="noopener">JUnit User Guide</a></li><li><a href="https://docs.spring.io/spring-boot/reference/testing/index.html" target="_blank" rel="noopener">Spring Boot reference — Testing</a></li><li><a href="https://docs.spring.io/spring-boot/reference/testing/testcontainers.html" target="_blank" rel="noopener">Spring Boot reference — Testcontainers (@ServiceConnection)</a></li><li><a href="https://docs.spring.io/spring-framework/reference/testing/annotations/integration-spring/annotation-mockitobean.html" target="_blank" rel="noopener">Spring Framework — @MockitoBean and @MockitoSpyBean</a></li><li><a href="https://java.testcontainers.org/" target="_blank" rel="noopener">Testcontainers for Java</a></li><li><a href="https://site.mockito.org/" target="_blank" rel="noopener">Mockito</a></li><li><a href="https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.0-Migration-Guide" target="_blank" rel="noopener">Spring Boot 4.0 Migration Guide</a></li><li><a href="https://pitest.org/" target="_blank" rel="noopener">PIT mutation testing</a></li></ol>
+</main>
+<nav class="toc" aria-label="On this page"><b>Is page par</b><ol><li><a href="#strategy">Lead ka kaam: test strategy decide karna</a></li><li><a href="#unit">Unit tests: JUnit Jupiter + AssertJ + Mockito</a></li><li><a href="#slices">Spring slice tests</a></li><li><a href="#tc">Testcontainers: real PostgreSQL + Kafka</a></li><li><a href="#contract">Contract tests (microservices)</a></li><li><a href="#hard">Mushkil cheezein kaise test karein</a></li><li><a href="#quality">Coverage, mutation testing, flaky tests</a></li><li><a href="#qa">Interview Q&amp;A</a></li><li><a href="#related">Related pages</a></li><li><a href="#sources">Official sources</a></li></ol></nav>
+</div>
+<footer><div class="wrap"><p><a href="index.html">← All Interview Essentials</a> · <a href="../index.html">⌂ Study Hub</a></p></div></footer>
+<script src="../_runtime/mermaid-11.16.1.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true,theme:"neutral",securityLevel:"strict",flowchart:{useMaxWidth:true},sequence:{useMaxWidth:true}});</script>
+<!-- study-hub-kit --><script src="../_hub/kit.js" defer></script>
+</body>
+</html>

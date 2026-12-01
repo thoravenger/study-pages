@@ -1,0 +1,26 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My Saved Posts · Study</title><link rel="stylesheet" href="assets/app.css"></head><body>
+<div id="nav"></div>
+<main class="wrap study">
+ <aside class="side"><div class="card toc" id="toc"></div></aside>
+ <section id="main"></section>
+</main>
+<script src="assets/data.js"></script><script src="assets/common.js"></script><script src="assets/study.js"></script>
+<script>
+(function(){
+const {P,T,TOP,BYID,esc,nav,chip}=SP;const S=window.STUDY;
+document.getElementById('nav').innerHTML=nav('study');
+const secTopics={};Object.entries(S.topicSec).forEach(([k,ids])=>ids.forEach(id=>(secTopics[id]=secTopics[id]||[]).push(k)));
+const cov=S.secs.find(x=>x.id.startsWith('coverage')),gaps=S.secs.find(x=>x.id.startsWith('gaps'));
+const notes=S.secs.filter(x=>x!==cov&&x!==gaps);
+const deepHTML=`<div class="card snote" id="deep-read-case-studies"><h2>Deep-read case studies (14)</h2><div class="tps">${(secTopics['deep-read-case-studies']||[]).map(k=>chip(k,true)).join('')}</div><p class="cap">Ye 14 third-party pages poore padhe. Takeaway Hinglish mein, numbers article se. Har ek ke saath wo saved post jisme link mila.</p>`+
+ S.deep.map(d=>`<div class="deep"><div class="dh"><span class="n">${d.n}.</span><a class="dt2" href="${esc(d.href)}" target="_blank" rel="noopener">${esc(d.title)}</a><span style="color:#5e5e5e;font-size:12px">${esc(d.site)}</span></div><p>${esc(d.note)}</p><span class="src">Source: <a href="post.html?id=${d.id}">${esc(d.author)}, ${esc(d.date)} (IST)</a> · <a href="${esc(d.permalink)}" target="_blank" rel="noopener">View on LinkedIn</a></span> <span class="src">Link: <a href="${esc(d.href)}" target="_blank" rel="noopener">${esc(d.href)}</a></span></div>`).join('')+`</div>`;
+const sec=x=>`<div class="card snote" id="${x.id}"><h2>${esc(x.h)}</h2>${(secTopics[x.id]||[]).length?`<div class="tps">${secTopics[x.id].map(k=>chip(k,true)).join('')}</div>`:''}${x.html}</div>`;
+document.getElementById('main').innerHTML=`<div class="card head"><h1>Study notes (Hinglish)</h1><p>${P.length} saved posts (${esc(SAVED_META.range)}) aur unke andar ke third-party links se bane interview-ready notes: HLD/LLD, Kafka, RAG, Agents, MCP, LLM. Har note ke neeche source post (author, IST date, post page, View on LinkedIn) hai. “Meri analysis” wale callouts mera interview angle hain, source ka summary nahi.</p></div>`+
+ notes.map(sec).join('')+deepHTML+(cov?sec(cov):'')+(gaps?sec(gaps):'');
+document.getElementById('toc').innerHTML=`<div class="tg">Notes</div>`+notes.map(x=>`<a href="#${x.id}">${esc(x.h)}</a>`).join('')+`<div class="tg">Case studies</div><a href="#deep-read-case-studies">Deep-read case studies (14)</a><div class="tg">About</div>${cov?`<a href="#${cov.id}">${esc(cov.h)}</a>`:''}${gaps?`<a href="#${gaps.id}">${esc(gaps.h)}</a>`:''}`;
+if(location.hash){const el=document.getElementById(location.hash.slice(1));if(el)el.scrollIntoView();}
+window.__ready=true;
+})();
+</script><!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body></html>

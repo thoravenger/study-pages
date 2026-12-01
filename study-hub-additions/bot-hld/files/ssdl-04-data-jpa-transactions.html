@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring System Design Lab 04 — Data, JPA &amp; transactions · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">Ready file · Spring System Design Lab · source: repo spring-system-design-lab (bot not identified)</p>
+<h1>Spring System Design Lab 04 — Data, JPA &amp; transactions</h1>
+<p class="meta">Converted from Markdown (GitHub repo file (thoravenger/spring-system-design-lab, docs/04-data-jpa-transactions.md)), Dec 2026. Text unchanged.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>On this page</strong><ol><li><a href="#1-choosing-the-data-access-tool">1. Choosing the data access tool</a></li><li><a href="#2-entity-mapping-cookbook">2. Entity mapping cookbook</a></li><li><a href="#3-the-n-1-problem-get-api-concepts-jpa-n-plus-one">3. The N+1 problem (GET /api/concepts/jpa/n-plus-one)</a></li><li><a href="#4-transactions">4. Transactions</a></li><li><a href="#5-concurrency-control-post-api-concepts-concurrency-strategy">5. Concurrency control (POST /api/concepts/concurrency/{strategy})</a></li><li><a href="#6-pagination">6. Pagination</a></li><li><a href="#7-schema-management-with-flyway">7. Schema management with Flyway</a></li><li><a href="#8-read-replicas">8. Read replicas</a></li></ol></nav><article class="md-body"><h1 id="04-data-access-jpa-and-transactions">04 - Data access, JPA and transactions</h1>
+<h2 id="1-choosing-the-data-access-tool">1. Choosing the data access tool</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Tool</th>
+<th>Use for</th>
+<th>Example</th>
+</tr>
+</thead><tbody><tr>
+<td>Spring Data JPA repositories</td>
+<td>aggregates: load, change, save (dirty checking)</td>
+<td><code>OrderRepository</code>, <code>TicketRepository</code></td>
+</tr>
+<tr>
+<td>JPQL / Criteria / Specifications</td>
+<td>dynamic filters over entities</td>
+<td><code>ProductSpecifications</code></td>
+</tr>
+<tr>
+<td>Projections (interface / DTO / constructor expression)</td>
+<td>read only some columns</td>
+<td><code>ProductSummary</code>, <code>TicketRepository.AgentLoad</code>, <code>select new ...CategoryStats(...)</code></td>
+</tr>
+<tr>
+<td><code>JdbcClient</code> (6.1+)</td>
+<td>reports, bulk SQL, window functions, CQRS read side</td>
+<td><code>OrderQueryService</code>, <code>StatementService</code>, <code>IdempotencyService</code></td>
+</tr>
+<tr>
+<td><code>JdbcTemplate</code> (classic)</td>
+<td>same, older API</td>
+<td>opening balance in <code>StatementService</code></td>
+</tr>
+<tr>
+<td>Bulk <code>@Modifying</code> JPQL</td>
+<td>set-based updates</td>
+<td><code>InventoryRepository.reserveAtomically</code>, <code>ProductRepository.deactivateCategory</code></td>
+</tr>
+</tbody></table></div>
+<p>Rule of thumb: JPA for <strong>commands</strong> (rich model, invariants), SQL for <strong>queries</strong> (exactly the
+data the screen needs).</p>
+<h2 id="2-entity-mapping-cookbook">2. Entity mapping cookbook</h2>
+<ul>
+<li><strong>Identifiers</strong>: <code>SEQUENCE</code> with <code>allocationSize = 50</code> (+ <code>INCREMENT BY 50</code> in Flyway!) lets
+Hibernate batch inserts; <code>IDENTITY</code> disables JDBC insert batching. Application-assigned ids
+(Snowflake for <code>Order</code>, UUID for <code>OutboxEvent</code>) need <code>Persistable#isNew</code> or a <code>@Version</code> field so
+<code>save()</code> knows INSERT from UPDATE.</li>
+<li><strong>Value objects</strong>: <code>@Embeddable</code> records (<code>Money</code>, <code>Address</code>), renamed with
+<code>@AttributeOverride</code>.</li>
+<li><strong>Inheritance</strong>: <code>SINGLE_TABLE</code> (<code>Account</code> -&gt; <code>SavingsAccount</code>, <code>CurrentAccount</code>): fastest,
+polymorphic queries without joins, nullable subclass columns. <code>JOINED</code> = normalised but joins;
+<code>TABLE_PER_CLASS</code> = unions; <code>@MappedSuperclass</code> (<code>AuditableEntity</code>) = shared columns, no
+polymorphism.</li>
+<li><strong>Soft delete</strong>: Hibernate 6.4 <code>@SoftDelete</code> (<code>Product</code>) - <code>delete()</code> becomes an UPDATE and
+queries filter deleted rows automatically (native SQL does not).</li>
+<li><strong>Natural id</strong>: <code>@NaturalId sku</code> - business key with its own cache/lookup.</li>
+<li><strong>Collections</strong>: <code>@ElementCollection</code> for value collections (<code>Product.attributes</code>,
+<code>SupportAgent.skills</code>); <code>@OneToMany(mappedBy, cascade = ALL, orphanRemoval = true)</code> for owned
+children (<code>Order.lines</code>); always <code>LAZY</code> <code>@ManyToOne</code> (the JPA default is EAGER).</li>
+<li><strong>Immutable entities</strong>: <code>@Immutable LedgerEntry</code> (append-only, no dirty checking).</li>
+<li><strong>Auditing</strong>: <code>@EnableJpaAuditing</code> + <code>AuditorAware</code> (<code>SecurityAuditorAware</code>) + a Clock-based
+<code>DateTimeProvider</code> for deterministic tests.</li>
+<li><strong>Optimistic locking</strong>: <code>@Version</code> in <code>AuditableEntity</code>, exposed as HTTP <code>ETag</code>.</li>
+</ul>
+<h2 id="3-the-n-1-problem-get-api-concepts-jpa-n-plus-one">3. The N+1 problem (<code>GET /api/concepts/jpa/n-plus-one</code>)</h2>
+<p>Loading N parents and touching a lazy association per parent fires N extra queries. Fixes:</p>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Fix</th>
+<th>SQL count</th>
+<th>Notes</th>
+</tr>
+</thead><tbody><tr>
+<td><code>join fetch</code></td>
+<td>1</td>
+<td>no pagination of the parent (Hibernate would page in memory; we set <code>fail_on_pagination_over_collection_fetch</code>)</td>
+</tr>
+<tr>
+<td><code>@EntityGraph(attributePaths = &quot;lines&quot;)</code></td>
+<td>1</td>
+<td>declarative fetch plan per repository method</td>
+</tr>
+<tr>
+<td><code>@BatchSize</code> / <code>default_batch_fetch_size</code></td>
+<td>1 + N/size</td>
+<td>transparent, works with paging</td>
+</tr>
+<tr>
+<td>DTO projection</td>
+<td>1</td>
+<td>best for read models</td>
+</tr>
+</tbody></table></div>
+<p><strong>OSIV is off</strong> (<code>spring.jpa.open-in-view: false</code>): lazy loading outside a transaction fails
+loudly instead of silently running queries during JSON serialisation.</p>
+<h2 id="4-transactions">4. Transactions</h2>
+<h3 id="propagation-post-api-concepts-tx-scenario">Propagation (<code>POST /api/concepts/tx/{scenario}</code>)</h3>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Propagation</th>
+<th>Existing tx</th>
+<th>No tx</th>
+<th>Used in</th>
+</tr>
+</thead><tbody><tr>
+<td>REQUIRED</td>
+<td>join</td>
+<td>new</td>
+<td>default</td>
+</tr>
+<tr>
+<td>REQUIRES_NEW</td>
+<td>suspend + new</td>
+<td>new</td>
+<td><code>AuditService</code>, idempotency records</td>
+</tr>
+<tr>
+<td>NESTED</td>
+<td>savepoint</td>
+<td>new</td>
+<td>JDBC savepoints (<code>DataSourceTransactionManager</code>; disabled by default in <code>JpaTransactionManager</code>)</td>
+</tr>
+<tr>
+<td>MANDATORY</td>
+<td>join</td>
+<td><strong>error</strong></td>
+<td><code>OutboxWriter</code>, <code>LedgerService.move</code>, inventory reservations</td>
+</tr>
+<tr>
+<td>SUPPORTS</td>
+<td>join</td>
+<td>none</td>
+<td>read helpers</td>
+</tr>
+<tr>
+<td>NOT_SUPPORTED</td>
+<td>suspend</td>
+<td>none</td>
+<td>long non-DB work inside a tx call chain</td>
+</tr>
+<tr>
+<td>NEVER</td>
+<td><strong>error</strong></td>
+<td>none</td>
+<td>remote calls that must not hold a tx</td>
+</tr>
+</tbody></table></div>
+<h3 id="rollback-rules">Rollback rules</h3>
+<p>RuntimeException/Error roll back; checked exceptions commit (!). <code>rollbackFor</code>,
+<code>noRollbackFor</code> (<code>TransferExecutor</code> keeps the FAILED transfer row on <code>InsufficientFundsException</code>).
+A failure inside a joined REQUIRED method marks the whole transaction rollback-only: catching the
+exception in the caller leads to <code>UnexpectedRollbackException</code> at commit.</p>
+<h3 id="isolation-levels">Isolation levels</h3>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Level</th>
+<th>Prevents</th>
+<th>Default in</th>
+</tr>
+</thead><tbody><tr>
+<td>READ_UNCOMMITTED</td>
+<td>nothing</td>
+<td>-</td>
+</tr>
+<tr>
+<td>READ_COMMITTED</td>
+<td>dirty reads</td>
+<td>PostgreSQL, Oracle, SQL Server</td>
+</tr>
+<tr>
+<td>REPEATABLE_READ</td>
+<td>+ non-repeatable reads (PG: snapshot, no phantoms)</td>
+<td>MySQL InnoDB</td>
+</tr>
+<tr>
+<td>SERIALIZABLE</td>
+<td>+ phantoms / write skew</td>
+<td>-</td>
+</tr>
+</tbody></table></div>
+<p><code>TransferExecutor</code> uses READ_COMMITTED + explicit row locks; <code>StatementService</code> uses
+REPEATABLE_READ so the opening balance and the lines come from one snapshot.</p>
+<h3 id="other-attributes">Other attributes</h3>
+<p><code>readOnly = true</code> (Hibernate skips dirty checking/flush, the connection is marked read-only,
+routing to replicas becomes possible), <code>timeout</code> (deadline checked before each statement), named
+transactions in logs, <code>TransactionTemplate</code> for programmatic boundaries.</p>
+<h3 id="where-to-put-transactional">Where to put <code>@Transactional</code></h3>
+<p>On <strong>service</strong> methods (use-case boundaries), never on controllers (<code>ArchitectureTest</code>), never
+around remote calls (payment, FX, LLM): split into &quot;prepare (tx) -&gt; call (no tx) -&gt; complete (tx)&quot;
+like <code>PlaceOrderSaga</code>.</p>
+<h2 id="5-concurrency-control-post-api-concepts-concurrency-strategy">5. Concurrency control (<code>POST /api/concepts/concurrency/{strategy}</code>)</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Strategy</th>
+<th>How</th>
+<th>When</th>
+</tr>
+</thead><tbody><tr>
+<td>Optimistic</td>
+<td><code>@Version</code>; retry on <code>OptimisticLockingFailureException</code></td>
+<td>low contention, user edits (ETag/If-Match)</td>
+</tr>
+<tr>
+<td>Pessimistic</td>
+<td><code>@Lock(PESSIMISTIC_WRITE)</code> = <code>SELECT ... FOR UPDATE</code>, lock timeout hint</td>
+<td>high contention, money (<code>AccountRepository.lockAllInIdOrder</code>)</td>
+</tr>
+<tr>
+<td>Atomic update</td>
+<td><code>UPDATE ... SET q = q - :n WHERE id = :id AND q &gt;= :n</code></td>
+<td>counters, stock (<code>reserveAtomically</code>)</td>
+</tr>
+<tr>
+<td>Unique constraint</td>
+<td>let the DB arbitrate concurrent inserts</td>
+<td>idempotency keys, transfer references</td>
+</tr>
+<tr>
+<td>Distributed lock</td>
+<td>lease row (<code>JdbcLeaseLock</code>)</td>
+<td>singleton jobs across instances</td>
+</tr>
+</tbody></table></div>
+<p>Deadlocks: always lock rows in a deterministic order (ascending id); keep transactions short;
+set lock timeouts.</p>
+<h2 id="6-pagination">6. Pagination</h2>
+<ul>
+<li>Offset (<code>Pageable</code>, <code>PageResponse</code>): simple, random access, but <code>OFFSET 100000</code> scans and skips
+rows; total count = extra query.</li>
+<li>Keyset / cursor (<code>Window</code>/<code>ScrollPosition</code>, <code>CursorPage</code>): <code>WHERE id &gt; :cursor ORDER BY id LIMIT n</code>: constant cost per page, stable under inserts; no random access.</li>
+</ul>
+<h2 id="7-schema-management-with-flyway">7. Schema management with Flyway</h2>
+<ul>
+<li><code>V1__shared_infrastructure.sql</code> ... <code>V5__concept_labs.sql</code> in <code>db/migration/common</code>,
+vendor-specific scripts in <code>db/migration/{vendor}</code> (<code>postgresql</code>: partial index, BRIN index).</li>
+<li><code>spring.jpa.hibernate.ddl-auto=validate</code>: Hibernate checks tables, column types and sequence
+increments at startup - drift fails fast.</li>
+<li>Never edit an applied migration (checksum mismatch); add a new version. Zero-downtime changes
+follow expand/contract.</li>
+</ul>
+<h2 id="8-read-replicas">8. Read replicas</h2>
+<p><code>ReadReplicaRoutingConfig</code> (<code>app.datasource.routing.enabled=true</code>) wraps the primary pool in a
+<code>LazyConnectionDataSourceProxy</code> with a read-only <code>DataSource</code> (Spring 6.1.2+): transactions marked
+<code>readOnly = true</code> get a replica connection. Mind replication lag: read-your-own-writes flows must
+stay on the primary.</p>
+</article></div></div>
+<footer><div class="wrap"><p><a href="../index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

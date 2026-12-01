@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multi-Agent Demo: Planner + Coder + Tester (README) · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">Ready file · Agent projects · source: Graphify/CodeGraph work (inferred)</p>
+<h1>Multi-Agent Demo: Planner + Coder + Tester (README)</h1>
+<p class="meta">Converted from Markdown (box: multi-agent-demo/README.md), Dec 2026. Text unchanged.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>On this page</strong><ol><li><a href="#0-sach-kya-chala-honest-status">0. Sach kya chala? (honest status)</a></li><li><a href="#1-teen-agents-kaun-kya-karta-hai">1. Teen agents - kaun kya karta hai</a></li><li><a href="#2-hld-high-level-design-simple-diagram">2. HLD (High Level Design) - simple diagram</a></li><li><a href="#3-orchestration-layer-kitni-hoti-hai-claude-grok-gemini-chatgpt-ke-paas">3. &quot;Orchestration layer kitni hoti hai? Claude, Grok, Gemini, ChatGPT ke paas?&quot;</a></li><li><a href="#4-project-structure">4. Project structure</a></li><li><a href="#5-kaise-chalayein">5. Kaise chalayein</a></li><li><a href="#6-same-design-python-langgraph-mein">6. Same design Python LangGraph mein</a></li><li><a href="#7-limitations-seedhi-baat">7. Limitations (seedhi baat)</a></li></ol></nav><article class="md-body"><h1 id="multi-agent-demo-planner-coder-tester-spring-boot-spring-ai-1-1-8">Multi-Agent Demo: Planner + Coder + Tester (Spring Boot + Spring AI 1.1.8)</h1>
+<p>Vivek bhai, yeh ek chhota sa <strong>runnable</strong> demo hai jisme 3 AI agents milke ek Java project banate aur test karte hain.
+Requirement:</p>
+<blockquote>
+<p><em>Build a PaymentService with transfer(from,to,amount) that rejects negative amounts and insufficient balance.</em></p>
+</blockquote>
+<p>Flow simple hai: <strong>Planner</strong> kaam ko tasks mein todta hai → <strong>Coder</strong> Java code likhta hai → <strong>Tester</strong> JUnit tests likhkar
+asli <code>mvn -q test</code> chalata hai → tests fail hue to failure log wapas <strong>Coder</strong> ke paas jaata hai (max 3 baar) → sab green ho jaaye to Planner final report deta hai.</p>
+<hr>
+<h2 id="0-sach-kya-chala-honest-status">0. Sach kya chala? (honest status)</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Mode</th>
+<th>Kya hua</th>
+</tr>
+</thead><tbody><tr>
+<td><code>mock</code> (default)</td>
+<td>✅ <strong>Poora end-to-end chala.</strong> Is box par koi API key nahi thi (OPENAI / ANTHROPIC / GEMINI / XAI), isliye &quot;LLM&quot; ek scripted fake <code>ChatModel</code> hai. <strong>Lekin tools asli hain:</strong> files sach mein disk par likhi gayi, <code>mvn -q test</code> sach mein chala, pehli baar sach mein 2 tests fail hue (Coder ne jaan-boojh kar balance check &quot;bhoola&quot;), fix ke baad 5/5 pass. Log: <code>run-log.txt</code></td>
+</tr>
+<tr>
+<td><code>ollama</code> (qwen2.5-coder:3b, CPU)</td>
+<td>⚠️ <strong>Asli local LLM ke saath poora loop chala (~4 min), lekin requirement PASS nahi hui.</strong> Planner→Coder→Tester hand-offs aur 3 retries sab asli the; 3B model ke likhe tests compile hi nahi hue. Detail section 7 mein, log: <code>run-log-ollama.txt</code></td>
+</tr>
+<tr>
+<td><code>openai</code> / <code>anthropic</code> / <code>mixed</code></td>
+<td>❌ <strong>Nahi chalaye</strong> (keys nahi thi). Code compile hota hai aur config ready hai, bas key export karo.</td>
+</tr>
+<tr>
+<td>Python LangGraph sketch (<code>python/</code>)</td>
+<td>✅ Mock mode mein chala (asli <code>pytest</code> ke saath). Log: <code>python/run-log-python.txt</code></td>
+</tr>
+</tbody></table></div>
+<hr>
+<h2 id="1-teen-agents-kaun-kya-karta-hai">1. Teen agents - kaun kya karta hai</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Agent</th>
+<th>Brain (ChatModel)</th>
+<th>System prompt ka role</th>
+<th>Tools (<code>@Tool</code>)</th>
+<th>Kya NAHI kar sakta</th>
+</tr>
+</thead><tbody><tr>
+<td><strong>PlannerAgent</strong> (orchestrator)</td>
+<td><code>models.planner()</code></td>
+<td>Tech lead: requirement → 4-6 tasks</td>
+<td><code>savePlan(tasks)</code></td>
+<td>Code nahi likhta</td>
+</tr>
+<tr>
+<td><strong>CoderAgent</strong></td>
+<td><code>models.coder()</code></td>
+<td>Senior Java dev</td>
+<td><code>writeFile</code>, <code>readFile</code>, <code>listFiles</code></td>
+<td><code>src/main/java</code> ke bahar likhna (sandbox refuse karta hai)</td>
+</tr>
+<tr>
+<td><strong>TesterAgent</strong></td>
+<td><code>models.tester()</code></td>
+<td>QA engineer</td>
+<td><code>writeTestFile</code>, <code>readFile</code>, <code>listFiles</code>, <code>runTests</code></td>
+<td>Production code badalna</td>
+</tr>
+</tbody></table></div>
+<ul>
+<li>Har agent ka <strong>apna <code>ChatClient</code></strong>, <strong>apna system prompt</strong>, <strong>apne tools</strong> hain (<code>ChatClient.builder(model).defaultSystem(..).defaultTools(..)</code>).</li>
+<li><strong>Shared state</strong> = <code>AgentState</code> (plan, files, test results, iteration count, status). Sab agents isi &quot;blackboard&quot; ko padhte/likhte hain.</li>
+<li><strong>Sandbox</strong>: <code>Sandbox.resolve()</code> <code>../../</code> jaise path escape ko block karta hai. Coder sirf <code>src/main/java</code>, Tester sirf <code>src/test/java</code>.</li>
+<li><strong>Guardrail</strong>: Planner LLM ki baat pe bharosa nahi karta ki &quot;tests pass&quot;. <code>ensureTestsRan()</code> dekhta hai ki state mein asli <code>mvn</code> result hai ya nahi; nahi hai to khud <code>runTests</code> chalata hai. Pass/fail ka decision <strong>surefire XML reports</strong> se hota hai, LLM ke text se nahi.</li>
+</ul>
+<hr>
+<h2 id="2-hld-high-level-design-simple-diagram">2. HLD (High Level Design) - simple diagram</h2>
+<div class="cv-diagram"><pre class="mermaid">flowchart TD
+    U[👤 User requirement] --&gt; P
+
+    subgraph ORCH[&quot;Orchestration layer (humara Java code - PlannerAgent.run)&quot;]
+        P[🧠 PlannerAgent&lt;br/&gt;tool: savePlan]
+        C[👨‍💻 CoderAgent&lt;br/&gt;tools: writeFile / readFile / listFiles]
+        T[🧪 TesterAgent&lt;br/&gt;tools: writeTestFile / runTests]
+        D{Tests pass?&lt;br/&gt;ya 3 fix ho gaye?}
+        P -- plan --&gt; C
+        C -- code ready --&gt; T
+        T -- mvn result --&gt; D
+        D -- &quot;FAIL (iteration &lt; 3)&lt;br/&gt;failure logs&quot; --&gt; C
+        D -- PASS --&gt; R[📋 Planner final report]
+    end
+
+    S[(AgentState&lt;br/&gt;plan, files,&lt;br/&gt;testResults, iteration)]
+    P &lt;-.-&gt; S
+    C &lt;-.-&gt; S
+    T &lt;-.-&gt; S
+
+    subgraph LLM[&quot;Model layer (Spring AI ChatModel - swappable)&quot;]
+        M1[Claude / GPT / Gemini / Grok / Ollama / Mock]
+    end
+    P -.-&gt; M1
+    C -.-&gt; M1
+    T -.-&gt; M1
+
+    subgraph WS[&quot;generated-project/ (sandbox)&quot;]
+        F[pom.xml, PaymentService.java,&lt;br/&gt;PaymentServiceTest.java]
+        MVN[mvn -q test]
+    end
+    C --&gt; F
+    T --&gt; F
+    T --&gt; MVN</pre></div>
+<p><strong>Ek line mein samjho:</strong> upar wala box (Orchestration) <em>decide karta hai kaun agent kab chalega</em>; neeche wala box (Model layer) sirf <em>dimaag</em> hai jo text/tool-call return karta hai; sabse neeche wala box (sandbox) wo jagah hai jahan <em>asli kaam</em> (file likhna, mvn chalana) hota hai.</p>
+<h3 id="ek-request-ka-sequence-jo-run-log-mein-dikhta-hai">Ek request ka sequence (jo run-log mein dikhta hai)</h3>
+<div class="cv-diagram"><pre class="mermaid">sequenceDiagram
+    participant P as Planner
+    participant C as Coder
+    participant T as Tester
+    participant FS as generated-project + mvn
+    P-&gt;&gt;P: LLM -&gt; savePlan(6 tasks)
+    P-&gt;&gt;C: hand-off (plan)
+    C-&gt;&gt;FS: writeFile PaymentService.java (v1, bug: no balance check)
+    P-&gt;&gt;T: hand-off
+    T-&gt;&gt;FS: writeTestFile PaymentServiceTest.java (5 tests)
+    T-&gt;&gt;FS: runTests -&gt; 5 tests, 2 failed
+    T--&gt;&gt;P: FAIL
+    P-&gt;&gt;C: failure logs (fix iteration 1/3)
+    C-&gt;&gt;FS: readFile + writeFile PaymentService.java (v2)
+    P-&gt;&gt;T: re-run
+    T-&gt;&gt;FS: runTests -&gt; 5 tests, 0 failed ✅
+    P-&gt;&gt;P: final report</pre></div>
+<hr>
+<h2 id="3-orchestration-layer-kitni-hoti-hai-claude-grok-gemini-chatgpt-ke-paas">3. &quot;Orchestration layer kitni hoti hai? Claude, Grok, Gemini, ChatGPT ke paas?&quot;</h2>
+<p>Seedha jawab: <strong>orchestration layer ek hi hoti hai, aur woh TUMHARA code hota hai</strong> - Claude/GPT/Gemini/Grok ke paas nahi.
+Ye models sirf &quot;brain&quot; hain: input do (messages + tools ki list) → output aata hai (text ya &quot;is tool ko in arguments ke saath call karo&quot;).
+Kaun agent kab chalega, loop kitni baar, kab rukna hai - ye sab orchestration layer decide karti hai.</p>
+<p>Layers ko aise socho (Spring developer ke liye):</p>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>#</th>
+<th>Layer</th>
+<th>Is demo mein</th>
+<th>Spring analogy</th>
+</tr>
+</thead><tbody><tr>
+<td>1</td>
+<td><strong>Model / Provider</strong></td>
+<td>Claude, GPT, Gemini, Grok, Ollama, Mock</td>
+<td>Database vendor (Postgres/MySQL)</td>
+</tr>
+<tr>
+<td>2</td>
+<td><strong>Model abstraction</strong></td>
+<td>Spring AI <code>ChatModel</code> / <code>ChatClient</code></td>
+<td>JDBC / Spring Data - vendor badlo, code same</td>
+</tr>
+<tr>
+<td>3</td>
+<td><strong>Agent</strong> = prompt + tools + model</td>
+<td><code>PlannerAgent</code>, <code>CoderAgent</code>, <code>TesterAgent</code></td>
+<td>Ek <code>@Service</code> jiska ek kaam hai</td>
+</tr>
+<tr>
+<td>4</td>
+<td><strong>Tools</strong></td>
+<td><code>@Tool writeFile</code>, <code>runTests</code></td>
+<td><code>@Repository</code> / external API client</td>
+</tr>
+<tr>
+<td>5</td>
+<td><strong>Orchestration</strong> (workflow + state)</td>
+<td><code>PlannerAgent.run()</code> loop + <code>AgentState</code></td>
+<td>Spring Batch / Saga orchestrator</td>
+</tr>
+</tbody></table></div>
+<ul>
+<li><strong>Ek agent = ek model ho, zaroori nahi.</strong> Is demo mein <code>mixed</code> profile mein Planner Claude pe, Coder GPT pe, Tester Gemini pe chal sakta hai (<code>MixedProviderConfig</code> - 3 alag <code>ChatModel</code> beans). Grok (xAI) bhi OpenAI-compatible hai, bas base-url <code>https://api.x.ai</code>.</li>
+<li><strong>Do style ki orchestration hoti hai:</strong><ol>
+<li><em>Deterministic (code-driven)</em> - jaise yahan: Java <code>while</code> loop / LangGraph ka conditional edge. Predictable, testable, production-friendly. ✅ FDE interviews mein yahi recommend karo.</li>
+<li><em>LLM-driven (supervisor agent)</em> - Planner ko <code>callCoder()</code> / <code>callTester()</code> tools de do aur LLM khud decide kare. Flexible, par unpredictable aur mehenga.</li>
+</ol>
+</li>
+<li>Is demo mein <strong>hybrid</strong> hai: LLM <em>plan</em> banata hai aur <em>code/test</em> likhta hai, lekin <em>flow control</em> (kab rukna, max 3 iterations, pass/fail decide karna) Java code ke haath mein hai.</li>
+</ul>
+<hr>
+<h2 id="4-project-structure">4. Project structure</h2>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>multi-agent-demo/
+├── pom.xml                      Spring Boot 3.5.16 + Spring AI 1.1.8 (openai, anthropic, ollama starters)
+├── run-log.txt                  ✅ poora mock run (console output)
+├── run-log-ollama.txt           asli local LLM (qwen2.5-coder:3b) wala run - FAIL, honest log
+├── src/main/java/com/vivek/agents/
+│   ├── MultiAgentDemoApplication.java / DemoRunner.java
+│   ├── agents/  PlannerAgent (orchestrator), CoderAgent, TesterAgent
+│   ├── tools/   PlannerTools, CoderTools, TesterTools, Sandbox
+│   ├── state/   AgentState (shared), TestRunResult, AgentLog
+│   ├── config/  AgentModels, SingleProviderConfig, MixedProviderConfig, MockProviderConfig,
+│   │            TextToolCallRecoveringChatModel (small-model helper)
+│   └── mock/    ScriptedChatModel + MockPlannerModel / MockCoderModel / MockTesterModel
+├── src/main/resources/application*.yml   profiles: mock | ollama | openai | anthropic | mixed
+├── generated-project/           agents ka banaya hua project (har run pe reset hota hai)
+└── python/                      same design in LangGraph (multi_agent_graph.py + mock_llm.py)</code></pre></div>
+<hr>
+<h2 id="5-kaise-chalayein">5. Kaise chalayein</h2>
+<p>Requirements: Java 21, Maven 3.9+ (<code>mvn</code> PATH mein hona chahiye kyunki Tester <code>mvn -q test</code> chalata hai).</p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-bash">mvn -q package -DskipTests
+JAR=target/multi-agent-demo-0.0.1-SNAPSHOT.jar
+
+# 1) Mock - koi key nahi chahiye (default profile)
+java -jar $JAR --spring.profiles.active=mock
+
+# 2) Local LLM via Ollama
+ollama pull qwen2.5-coder:3b
+java -jar $JAR --spring.profiles.active=ollama
+OLLAMA_MODEL=qwen2.5-coder:7b java -jar $JAR --spring.profiles.active=ollama   # bada model = behtar result
+
+# 3) Ek hi cloud provider sab agents ke liye
+OPENAI_API_KEY=sk-...      java -jar $JAR --spring.profiles.active=openai
+ANTHROPIC_API_KEY=sk-ant-.. java -jar $JAR --spring.profiles.active=anthropic
+
+# 4) Har agent alag provider: Planner=Claude, Coder=GPT, Tester=Gemini
+ANTHROPIC_API_KEY=.. OPENAI_API_KEY=.. GEMINI_API_KEY=.. java -jar $JAR --spring.profiles.active=mixed
+
+# Apni requirement do (non-option args):
+java -jar $JAR --spring.profiles.active=openai &quot;Build an InventoryService with reserve(sku, qty) that never goes below zero&quot;</code></pre></div>
+<p>(Note: mock profile ka script PaymentService ke liye hi likha hai, custom requirement ke liye real LLM chahiye.)</p>
+<h3 id="provider-switch-kaise-hota-hai-code-mein">Provider switch kaise hota hai (code mein)</h3>
+<ul>
+<li><code>application.yml</code> mein <code>spring.ai.model.chat: none</code> - by default koi auto-config nahi.</li>
+<li><code>application-openai.yml</code> → <code>spring.ai.model.chat: openai</code>, aur <code>SingleProviderConfig</code> wahi ek <code>ChatModel</code> teeno agents ko de deta hai.</li>
+<li><code>MixedProviderConfig</code> (profile <code>mixed</code>) teen <strong>alag <code>ChatModel</code> beans</strong> banata hai: <code>plannerChatModel</code> (AnthropicChatModel), <code>coderChatModel</code> (OpenAiChatModel), <code>testerChatModel</code> (OpenAiChatModel pointed at Gemini ka OpenAI-compatible endpoint).</li>
+<li>Agents sirf <code>AgentModels</code> record inject karte hain → unhe pata hi nahi peeche kaunsa provider hai. <strong>Yahi loose coupling interview mein bolna.</strong></li>
+</ul>
+<hr>
+<h2 id="6-same-design-python-langgraph-mein">6. Same design Python LangGraph mein</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Java / Spring AI (yeh demo)</th>
+<th>Python LangGraph</th>
+</tr>
+</thead><tbody><tr>
+<td><code>AgentState</code> class</td>
+<td><code>class AgentState(TypedDict)</code> - graph ka state</td>
+</tr>
+<tr>
+<td><code>PlannerAgent</code>, <code>CoderAgent</code>, <code>TesterAgent</code></td>
+<td><code>planner()</code>, <code>coder()</code>, <code>tester()</code> <strong>nodes</strong></td>
+</tr>
+<tr>
+<td><code>@Tool</code> methods</td>
+<td><code>@tool</code> functions</td>
+</tr>
+<tr>
+<td><code>PlannerAgent.run()</code> ka <code>while (!passed &amp;&amp; iter &lt; 3)</code></td>
+<td><code>add_conditional_edges(&quot;tester&quot;, route_after_tests)</code></td>
+</tr>
+<tr>
+<td>Spring profiles (mock/openai/...)</td>
+<td><code>init_chat_model(&quot;anthropic:...&quot;)</code> per node</td>
+</tr>
+</tbody></table></div>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-python">g = StateGraph(AgentState)
+g.add_node(&quot;planner&quot;, planner); g.add_node(&quot;coder&quot;, coder); g.add_node(&quot;tester&quot;, tester)
+g.add_edge(START, &quot;planner&quot;); g.add_edge(&quot;planner&quot;, &quot;coder&quot;); g.add_edge(&quot;coder&quot;, &quot;tester&quot;)
+g.add_conditional_edges(&quot;tester&quot;, route_after_tests, {&quot;coder&quot;: &quot;coder&quot;, END: END})   # &lt;- feedback loop
+graph = g.compile(); graph.invoke({&quot;requirement&quot;: &quot;...&quot;, &quot;files&quot;: {}})</code></pre></div>
+<p>Chalane ke liye:</p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-bash">cd python
+python3 -m venv .venv &amp;&amp; .venv/bin/pip install langgraph pytest
+.venv/bin/python multi_agent_graph.py      # mock LLM, asli pytest; Python project generate karta hai</code></pre></div>
+<p>Output <code>python/run-log-python.txt</code> mein hai: pehle <code>1 failed, 2 passed -&gt; back to Coder</code>, phir fix ke baad <code>3 passed</code>.</p>
+<hr>
+<h2 id="7-limitations-seedhi-baat">7. Limitations (seedhi baat)</h2>
+<ol>
+<li><strong>Mock mode mein &quot;intelligence&quot; scripted hai.</strong> Plan, code, aur jaan-boojh kar daala gaya bug (<code>// TODO: validate balance</code>) pehle se likha hai. Jo asli hai: Spring AI ka tool-calling loop (<code>ToolCallingManager</code>), <code>@Tool</code> methods, sandbox, disk pe files, <code>mvn -q test</code>, surefire report parsing, aur Planner ka retry loop.</li>
+<li><strong>Ollama run</strong> (qwen2.5-coder:3b, sirf CPU): poora loop asli LLM ke saath chala (~4 min, Ollama 0.40 + qwen2.5-coder:3b Q4_K_M, sirf CPU), par <strong>result FAIL</strong> hai (<code>run-log-ollama.txt</code>):<ul>
+<li>Planner ne sahi 6-task plan diya; Coder ne <code>PaymentService.java</code> likha aur test file bhi <code>src/main/java</code> mein likhne ki koshish ki → sandbox ne <strong>REFUSE</strong> kiya (guardrail kaam aaya).</li>
+<li>Tester ne har baar test file mein <code>import org.junit.jupiter.api.Test;</code> bhool gaya → compile error → <code>0 tests</code>. Planner ne sahi routing ki (&quot;no tests ran → Tester likhe dobara&quot;), 3 iterations ke baad <strong>GIVING UP</strong>.</li>
+<li>Sabse bada sabak: final report mein model ne likha &quot;all tests passed&quot; - <strong>jhooth / hallucination</strong>. Isi liye pass/fail hamesha surefire report se decide hota hai, LLM ke text se nahi.</li>
+<li>CPU pe slow hai: har LLM call 10-70 sec. Ollama ki model registry is box se download nahi ho payi (CDN redirect block), isliye GGUF HuggingFace se <code>curl</code> karke <code>ollama create</code> kiya.</li>
+<li>Asli result ke liye 7B+ model (qwen2.5-coder:7b/14b) ya GPT/Claude/Gemini use karo - wahan proper tool calling milti hai.</li>
+</ul>
+</li>
+<li>Chhote local models tool call ko aksar proper <code>tool_calls</code> field ki jagah text (<code>```json {&quot;name&quot;: ...} ```</code>) mein likh dete hain. Isliye <code>ollama</code> profile mein <code>TextToolCallRecoveringChatModel</code> decorator lagaya hai jo aise text ko asli tool call mein badal deta hai. GPT/Claude/Gemini ko iski zaroorat nahi.</li>
+<li><code>openai</code>, <code>anthropic</code>, <code>mixed</code> profiles compile hote hain par is box pe test nahi hue (keys nahi thi). Model names (<code>gpt-4.1-mini</code>, <code>claude-sonnet-4-5</code>, <code>gemini-2.5-flash</code>) yml mein hain, apne account ke hisaab se badal lena.</li>
+<li>Ek run = ek process; state memory mein hai (no DB / checkpointing). LangGraph mein checkpointer laga ke resume kar sakte ho; Spring mein <code>AgentState</code> ko DB/Redis mein daal sakte ho.</li>
+<li>Real production mein add karna: token/cost limits, timeouts per agent, human-approval step before merging code, observability (Spring AI Micrometer observations already built-in hain).</li>
+</ol>
+</article></div></div>
+<footer><div class="wrap"><p><a href="../index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+<script src="../assets/mermaid.min.js"></script>
+<script>if(window.mermaid){mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"neutral"});mermaid.run({querySelector:"pre.mermaid"}).catch(function(e){console.warn(e)});}</script>
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

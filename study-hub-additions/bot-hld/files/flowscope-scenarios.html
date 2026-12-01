@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlowScope — Interview-style scenarios (measured) · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">Ready file · FlowScope · source: Old · My Thinking</p>
+<h1>FlowScope — Interview-style scenarios (measured)</h1>
+<p class="meta">Converted from Markdown (box: flowscope/docs/SCENARIOS.md), Dec 2026. Text unchanged.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>On this page</strong><ol><li><a href="#0-baseline-what-does-normal-look-like">0. Baseline — &quot;what does normal look like?&quot;</a></li><li><a href="#1-the-admin-order-list-gets-slower-every-week-n-1-found-not-injected">1. &quot;The admin order list gets slower every week&quot; — N+1 (found, not injected)</a></li><li><a href="#2-everything-got-slow-after-the-db-moved-round-trips-latency">2. &quot;Everything got slow after the DB moved&quot; — round trips × latency</a></li><li><a href="#3-checkout-p95-jumped-to-430-ms-and-admin-status-updates-sometimes-hang-slow-sql-lock-waits">3. &quot;Checkout p95 jumped to 430 ms, and admin status updates sometimes hang&quot; — slow SQL + lock waits</a></li><li><a href="#4-checkout-takes-300-ms-but-no-query-is-slow-time-that-is-in-no-span">4. &quot;Checkout takes 300 ms but no query is slow&quot; — time that is in no span</a></li><li><a href="#5-orders-are-confirmed-but-fulfilment-is-minutes-behind-consumer-lag">5. &quot;Orders are confirmed but fulfilment is minutes behind&quot; — consumer lag</a></li><li><a href="#6-customers-stopped-getting-order-e-mails-threads-pile-up-slow-downstream-without-a-timeout">6. &quot;Customers stopped getting order e-mails / threads pile up&quot; — slow downstream without a timeout</a></li><li><a href="#changes-to-the-local-clone">Changes to the local clone</a></li><li><a href="#8-observability-overhead-sampling-and-async-export-phase-2">8. Observability overhead, sampling and async export (phase 2)</a></li><li><a href="#9-something-just-got-slow-what-is-it-live-fault-real-data">9. &quot;Something just got slow — what is it?&quot; (live fault, real data)</a></li></ol></nav><article class="md-body"><h1 id="interview-style-scenarios-measured-on-shree-anandam-storefront">Interview-style scenarios — measured on shree-anandam-storefront</h1>
+<p>All numbers below were measured on this box (8 vCPU, 15 GB RAM) with <code>scenarios/run_scenario.py</code>: storefront jar</p>
+<ul>
+<li>OpenTelemetry Java agent 2.33.1, PostgreSQL 17 and Kafka 4.1 in Docker, load from <code>scenarios/loadgen.py</code>
+(45 s, 4 workers, 100 ms pause between actions; mix: browse 40 / checkout 25 (half cancelled) / staff 15 /
+track 10 / consult 10). Latencies are server-side span durations from flowscope; client-side numbers are in each
+<code>docs/validation/&lt;scenario&gt;/loadgen.txt</code>. Full tables: <code>docs/validation/SUMMARY.md</code>. Raw JSON:
+<code>docs/validation/&lt;scenario&gt;/</code>. Screenshots: <code>docs/screens/</code>.</li>
+</ul>
+<p>One run per scenario, no repetition, so treat differences of a few ms between runs as noise. Order tables are
+truncated before each run; the order count still grows <em>during</em> a run, which matters for scenario 1.</p>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>#</th>
+<th>scenario</th>
+<th>how it is switched on (local clone / box only)</th>
+<th>default app behaviour changed?</th>
+</tr>
+</thead><tbody><tr>
+<td>0</td>
+<td>baseline</td>
+<td><code>--spring.profiles.active=dev,flowscope-kafka</code></td>
+<td>no (adds the demo Kafka producer/consumer)</td>
+</tr>
+<tr>
+<td>1</td>
+<td>N+1 (real, already in the code)</td>
+<td>nothing — fix: <code>--spring.jpa.properties.hibernate.default_batch_fetch_size=100</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>2</td>
+<td>DB further away</td>
+<td><code>DB_URL</code> through <code>scenarios/latency_proxy.py --delay-ms 2</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>3</td>
+<td>slow SQL + lock waits</td>
+<td>a <code>pg_sleep(0.2)</code> trigger on <code>order_event</code> insert (DB object, dropped after)</td>
+<td>no</td>
+</tr>
+<tr>
+<td>4</td>
+<td>slow method</td>
+<td>profile <code>flowscope-faults</code> + <code>--flowscope.fault.pricing-delay-ms=300</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>5</td>
+<td>slow consumer → lag</td>
+<td><code>FLOWSCOPE_CONSUMER_DELAY_MS=200</code> — fix: <code>--spring.kafka.listener.concurrency=3</code></td>
+<td>no</td>
+</tr>
+<tr>
+<td>6</td>
+<td>slow downstream (mail)</td>
+<td><code>scenarios/fake_smtp.py --delay-ms 3000</code> — fix: JavaMail timeouts 1 s</td>
+<td>no</td>
+</tr>
+</tbody></table></div>
+<hr>
+<h2 id="0-baseline-what-does-normal-look-like">0. Baseline — &quot;what does normal look like?&quot;</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>endpoint</th>
+<th>n</th>
+<th>p50 ms</th>
+<th>p95 ms</th>
+<th>DB calls / request</th>
+</tr>
+</thead><tbody><tr>
+<td><code>GET /api/admin/orders</code></td>
+<td>220</td>
+<td>23.6</td>
+<td>43.7</td>
+<td><strong>190.3</strong></td>
+</tr>
+<tr>
+<td><code>GET /api/products</code></td>
+<td>625</td>
+<td>11.33</td>
+<td>21.23</td>
+<td><strong>74.0</strong></td>
+</tr>
+<tr>
+<td><code>GET /api/search</code></td>
+<td>625</td>
+<td>4.1</td>
+<td>11.03</td>
+<td>30.3</td>
+</tr>
+<tr>
+<td><code>POST /api/orders</code> (checkout)</td>
+<td>361</td>
+<td>12.77</td>
+<td>31.96</td>
+<td>13.0</td>
+</tr>
+<tr>
+<td><code>POST /api/orders/{orderNo}/cancel</code></td>
+<td>188</td>
+<td>5.28</td>
+<td>11.32</td>
+<td>8.0</td>
+</tr>
+<tr>
+<td><code>POST /api/consult</code></td>
+<td>128</td>
+<td>7.84</td>
+<td>23.02</td>
+<td>6.0</td>
+</tr>
+<tr>
+<td><code>KAFKA order-events (fulfilment)</code></td>
+<td>549</td>
+<td>0.83</td>
+<td>1.76</td>
+<td>1.0</td>
+</tr>
+</tbody></table></div>
+<p>Kafka: produced 549, consumed 549, lag 0, produce→consume p50 7.47 ms / p95 9.66 ms.
+<code>POST /api/auth/login</code> (9 logins per run, load-generator setup) p95 between 449 and 541 ms across the runs:
+<code>high-self-time</code> on <code>AuthService.login</code> (BCrypt password check, by design — a finding you explain, not fix). Screens: <code>01-baseline-*.png</code>.</p>
+<p><strong>Incident seen while setting this up (first baseline attempt).</strong> After restarting the app, the Kafka consumer
+needed 28 s to join its group (log: subscribed 11:19:08, &quot;partitions assigned&quot; 11:19:36). Messages produced
+meanwhile waited: produce→consume p95 <strong>19,380 ms</strong> with lag 0 at the end. Q: <em>&quot;Lag is 0 but users say order
+e-mails/fulfilment are late after each deploy — why?&quot;</em> A: lag is a point-in-time number; the delay histogram shows
+the rebalance stall. The driver now waits for &quot;partitions assigned&quot; before loading so it is not counted again.</p>
+<h2 id="1-the-admin-order-list-gets-slower-every-week-n-1-found-not-injected">1. &quot;The admin order list gets slower every week&quot; — N+1 (found, not injected)</h2>
+<ul>
+<li><strong>Symptom</strong>: <code>GET /api/admin/orders</code> p50 23.6 ms, p95 43.7 ms, and growing with the number of orders.</li>
+<li><strong>flowscope</strong>: <code>n-plus-one</code> [high] — <em>N+1 on order_item: avg 194.5 identical queries per request</em>, max 360 in one
+request (the run ended with 361 orders: one query per order). Statement <code>select … from order_item i1_0 where i1_0.order_id=?</code>, issued from
+<code>Mapper.order</code>, loop owner <code>AdminController.allOrders</code> →
+<code>src/main/java/com/shreeanandam/web/AdminController.java:60-63</code>, <code>Mapper.java:58</code>, <code>Mapper.java:63-78</code>
+(codegraph, with callers and source). Flow graph shows the red ×N edge <code>Mapper.order → SQL SELECT order_item</code>.
+Same rule also found <code>product_variant</code>, <code>product_intent</code>, <code>product_rashi</code> ×24 on <code>GET /api/products</code>
+(<code>CatalogueService.search</code> → <code>Mapper.product</code>, <code>Mapper.java:18-37</code>) and ×17 on <code>GET /api/search</code>.</li>
+<li><strong>Root cause</strong>: <code>CustomerOrder.items</code> (<code>@OneToMany</code>) and <code>Product</code>&#39;s <code>@ElementCollection</code>s are lazy; the mapper
+touches them per row; the admin list is not paged, so query count = number of orders.</li>
+<li><strong>Fix tried (config only)</strong>: <code>spring.jpa.properties.hibernate.default_batch_fetch_size=100</code> (scenario
+<code>n1-fix-batch-fetch</code>):</li>
+</ul>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>endpoint</th>
+<th>DB calls/req before → after</th>
+<th>p50 ms before → after</th>
+<th>p95 ms before → after</th>
+</tr>
+</thead><tbody><tr>
+<td><code>GET /api/admin/orders</code></td>
+<td>190.3 → <strong>3.4</strong></td>
+<td>23.6 → 7.27</td>
+<td>43.7 → 10.54</td>
+</tr>
+<tr>
+<td><code>GET /api/products</code></td>
+<td>74.0 → <strong>5.0</strong></td>
+<td>11.33 → 6.04</td>
+<td>21.23 → 11.02</td>
+</tr>
+<tr>
+<td><code>GET /api/search</code></td>
+<td>30.3 → <strong>4.0</strong></td>
+<td>4.1 → 2.61</td>
+<td>11.03 → 5.2</td>
+</tr>
+</tbody></table></div>
+<p>  All N+1 findings disappeared (only <code>AuthService.login</code> remained). The list is still unpaged — the proper code
+  fix is paging + <code>@EntityGraph</code>/fetch join; the prompt from <em>Suggest fix</em> asks for exactly that.
+  Screens: <code>01-baseline-admin-orders.png</code>, <code>01-baseline-trace-graph.png</code>, <code>01-baseline-findings-n1-fix.png</code>,
+  <code>02-n1-fix-*.png</code>.</p>
+<h2 id="2-everything-got-slow-after-the-db-moved-round-trips-latency">2. &quot;Everything got slow after the DB moved&quot; — round trips × latency</h2>
+<ul>
+<li><strong>Setup</strong>: every DB response chunk delayed 2 ms by <code>latency_proxy.py</code> (≈ a cross-AZ hop).</li>
+<li><strong>Symptom</strong>: every endpoint slower, but very unevenly:</li>
+</ul>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>endpoint</th>
+<th>DB calls/req</th>
+<th>p50 baseline → db-latency</th>
+</tr>
+</thead><tbody><tr>
+<td><code>GET /api/categories</code></td>
+<td>1.0</td>
+<td>1.28 → 9.68 ms</td>
+</tr>
+<tr>
+<td><code>GET /api/products</code></td>
+<td>74.0</td>
+<td>11.33 → <strong>240.86 ms</strong></td>
+</tr>
+<tr>
+<td><code>GET /api/admin/orders</code></td>
+<td>64.6 (fewer orders this run)</td>
+<td>23.6 → 192.74 ms</td>
+</tr>
+<tr>
+<td><code>POST /api/orders</code></td>
+<td>13.1</td>
+<td>12.77 → 69.99 ms</td>
+</tr>
+</tbody></table></div>
+<p>  Throughput fell too (140 orders in 45 s vs 361) because the load workers are synchronous.</p>
+<ul>
+<li><strong>flowscope</strong>: breakdown bars turn almost all <code>db</code> (products: avg db self time 229.39 ms per request); the same N+1 findings, now
+costing ~3 ms per query. No <code>slow-sql</code> fires — each query is &quot;fast&quot;; the count is the problem.</li>
+<li><strong>Root cause / fix</strong>: latency × round trips. Fix the N+1s (scenario 1) or keep the DB close. Interview line:
+<em>&quot;per-query latency hides; per-request query count is the metric to watch.&quot;</em> Screens: <code>03-db-latency-*.png</code>.</li>
+</ul>
+<h2 id="3-checkout-p95-jumped-to-430-ms-and-admin-status-updates-sometimes-hang-slow-sql-lock-waits">3. &quot;Checkout p95 jumped to 430 ms, and admin status updates sometimes hang&quot; — slow SQL + lock waits</h2>
+<ul>
+<li><strong>Setup</strong>: a trigger that sleeps 200 ms on every <code>order_event</code> insert (stands in for a slow audit trigger / disk).</li>
+<li><strong>Symptom</strong>: <code>POST /api/orders</code> p50 220.69 / p95 431.68 ms; cancel p50 211.95 / p95 423.77 ms;
+<code>POST /api/admin/orders/{orderNo}/status</code> p50 4.57 but <strong>p95 212.13 ms</strong>.</li>
+<li><strong>flowscope</strong>: two <code>slow-sql</code> findings:<ul>
+<li><code>insert into order_event …</code> p50 202.0 / p95 202.5 ms over 344 executions — called from <code>OrderService.create</code>
+(200), <code>cancelByCustomer</code> (106), <code>advance</code> (38) → <code>OrderService.java:56-126</code>, <code>:239-253</code>.</li>
+<li><code>update product set …</code> <strong>p50 0.44 ms, p95 202.27 ms</strong> over 320 executions — flagged <code>fast_median_slow_tail</code>;
+the suggestion says: cheap statement, waits on a row lock held by another transaction.
+The checkout waterfall shows <code>INSERT order_event</code> 405 ms = <code>update product</code> 202 ms (waiting) + <code>insert order_event</code> 202 ms (trigger).</li>
+</ul>
+</li>
+<li><strong>Root cause</strong>: row locks are held until commit; the slow step at the end of one checkout makes the stock
+<code>UPDATE</code> of every concurrent checkout/cancel for the same product wait. One slow statement → contention elsewhere.</li>
+<li><strong>Fix</strong>: remove/speed up the trigger (or make the audit write async / outside the stock-locking transaction).
+Verify with <code>pg_stat_activity.wait_event</code> = <code>Lock</code> during the slow window. Screens: <code>04-slow-sql-*.png</code>.</li>
+</ul>
+<h2 id="4-checkout-takes-300-ms-but-no-query-is-slow-time-that-is-in-no-span">4. &quot;Checkout takes 300 ms but no query is slow&quot; — time that is in no span</h2>
+<ul>
+<li><strong>Setup</strong>: profile <code>flowscope-faults</code> adds a 300 ms sleep in an aspect <em>before</em> <code>PricingService.price</code>.</li>
+<li><strong>Symptom</strong>: <code>POST /api/orders</code> p50 318.38 / p95 330.22 ms (baseline 12.77 / 31.96). DB calls unchanged (13.0).</li>
+<li><strong>flowscope</strong>: breakdown <code>code 302.41 ms</code>; <code>high-self-time</code> — <em>OrderService.create: self time p95 302 ms in 214
+spans</em> → <code>OrderService.java:56-126</code>. The <code>PricingService.price</code> span itself is ~0 ms.</li>
+<li><strong>Root cause</strong>: the delay runs in a Spring proxy (aspect) around <code>price</code>, i.e. after <code>OrderService.create</code> called
+the proxy but before the instrumented target method starts — so it is <em>self time of the caller</em>. Real-life
+equivalents: interceptors, AOP security/logging, <code>synchronized</code>, <code>Thread.sleep</code> retries, uninstrumented I/O.</li>
+<li><strong>Fix</strong>: find what <code>create</code> calls (codegraph callees / JFR / async-profiler on that method); here: remove the
+aspect (<code>--spring.profiles.active</code> without <code>flowscope-faults</code>). Screens: <code>05-pricing-delay-*.png</code>.</li>
+</ul>
+<h2 id="5-orders-are-confirmed-but-fulfilment-is-minutes-behind-consumer-lag">5. &quot;Orders are confirmed but fulfilment is minutes behind&quot; — consumer lag</h2>
+<ul>
+<li><strong>Setup</strong>: the fulfilment <code>@KafkaListener</code> takes 200 ms per record, 1 consumer thread for 3 partitions.</li>
+<li><strong>Symptom</strong>: HTTP looks healthy (checkout p50 12.56 ms) but fulfilment falls behind.</li>
+<li><strong>flowscope</strong> (<code>slow-consumer</code>): <code>consumer-lag</code> [high] — produced 535 vs consumed 345 when read, lag
+(span offsets) 190, <strong>admin lag 329</strong>, produce→consume p50 22,009 ms / p95 46,179 ms / max 47,060 ms;
+consumer <code>process</code> p95 203.43 ms → <code>FulfilmentListener.onEvent</code> (<code>FulfilmentListener.java:35</code>) via codegraph topics.
+The Kafka panel&#39;s backlog chart climbs while load runs, then falls linearly (~5 records/s). Screens:
+<code>06-slow-consumer-*.png</code>.</li>
+<li><strong>Three lag numbers disagree — sampled every 5 s</strong> (<code>slow-consumer-probe/probe.json</code>):</li>
+</ul>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>t (s)</th>
+<th>produced (spans)</th>
+<th>consumed (spans)</th>
+<th>lag from span offsets</th>
+<th>broker committed lag</th>
+<th><code>records_lag_max</code> metric</th>
+</tr>
+</thead><tbody><tr>
+<td>10.3</td>
+<td>85</td>
+<td>29</td>
+<td>56</td>
+<td>62</td>
+<td>0.0</td>
+</tr>
+<tr>
+<td>30.9</td>
+<td>344</td>
+<td>130</td>
+<td>214</td>
+<td>257</td>
+<td>0.0</td>
+</tr>
+<tr>
+<td>51.7 (load over)</td>
+<td>534</td>
+<td>234</td>
+<td>300</td>
+<td>352</td>
+<td>0.0</td>
+</tr>
+<tr>
+<td>61.9</td>
+<td>534</td>
+<td>284</td>
+<td>250</td>
+<td>290</td>
+<td>0.0</td>
+</tr>
+<tr>
+<td>92.7</td>
+<td>534</td>
+<td>436</td>
+<td>98</td>
+<td>290</td>
+<td>0.0</td>
+</tr>
+</tbody></table></div>
+<ul>
+<li>Committed lag stayed at 290 for 40 s while the consumer processed ~200 more records: offsets were committed only
+after a whole poll batch. This is consistent with Spring Kafka&#39;s default <code>AckMode.BATCH</code> and a large poll
+(<code>max.poll.records</code> default 500); I did not read those settings from the running app.</li>
+<li><code>kafka.consumer.records_lag_max</code> stayed 0: it measures how far the consumer&#39;s <em>fetch position</em> is behind the log
+end, and the consumer had already fetched the records into its batch — it does not see processing lag.</li>
+<li>Interview answer: <em>alert on committed-offset lag and on produce→consume delay; fetch-lag metrics alone can
+show 0 while users wait a minute.</em></li>
+<li><strong>Fix tried (config only)</strong>: <code>--spring.kafka.listener.concurrency=3</code> (= partitions), <code>slow-consumer-fix</code>:
+consumed 556 of 556, lag 0, produce→consume p50 731.6 ms / p95 2,639 ms / max 4,300 ms (still above the 2 s
+rule, reported <code>low</code>): capacity ~15 records/s vs ~12/s arriving, so it barely keeps up. A real fix also makes the
+handler cheaper or adds partitions.</li>
+</ul>
+<h2 id="6-customers-stopped-getting-order-e-mails-threads-pile-up-slow-downstream-without-a-timeout">6. &quot;Customers stopped getting order e-mails / threads pile up&quot; — slow downstream without a timeout</h2>
+<ul>
+<li><strong>Setup</strong>: <code>fake_smtp.py --delay-ms 3000</code> (mail server answers after 3 s). Mail is sent from <code>@Async</code> methods on
+virtual threads.</li>
+<li><strong>Symptom</strong>: HTTP is fine (consult p50 8.42 ms, checkout p50 13.24 ms) — the problem is invisible in endpoint
+latency.</li>
+<li><strong>flowscope</strong>: <code>high-self-time</code> [high] — <em>NotificationService.send: async self time p95 3004 ms in 1302 spans</em> →
+<code>NotificationService.java:272-286</code>. The trace waterfall shows an 8.4 ms request with an <code>async</code> branch
+<code>enquiryReceived → sendTeam → send</code> of 3.00 s. SMTP has no span, so it is self time of <code>send</code>.</li>
+<li><strong>Root cause</strong>: no <code>mail.smtp.connectiontimeout/timeout/writetimeout</code> → each send waits as long as the server
+wants (with a hung server: forever, and a span that never ends is never exported — flowscope would see nothing).</li>
+<li><strong>Fix tried</strong>: 1 s JavaMail timeouts (<code>slow-smtp-fix</code>): <code>send</code> self p95 1005 ms, but the app log shows
+<strong>0 sent / 1205 &quot;Could not send&quot;</strong> (vs 1302 sent, 0 failed without timeouts; baseline 1226 sent). The timeout
+bounds the damage but loses mail because <code>NotificationService.send</code> catches the exception (so spans are not
+marked as errors — flowscope&#39;s <code>errors</code> rule cannot see it). Real fix: timeouts + retry/outbox, and alert on the
+<code>Could not send</code> rate. Screens: <code>07-slow-smtp-*.png</code>.</li>
+</ul>
+<hr>
+<h2 id="changes-to-the-local-clone">Changes to the local clone</h2>
+<p>Clone: <code>/workspace/flowscope-target/shree-anandam-storefront</code> at <code>1c33c1e</code> (main). Nothing committed, pushed or
+opened as a PR. <code>git status --short</code> at the end:</p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code> M backend/pom.xml
+?? backend/src/main/java/com/shreeanandam/flowscope/
+?? backend/src/main/resources/application-flowscope-kafka.yml</code></pre></div>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>file</th>
+<th>change</th>
+<th>active when</th>
+</tr>
+</thead><tbody><tr>
+<td><code>backend/pom.xml</code></td>
+<td>+3 lines: <code>spring-boot-starter-kafka</code>, <code>spring-boot-starter-aspectj</code> (and a comment)</td>
+<td>always on the classpath (Kafka auto-config creates beans but connects only when used)</td>
+</tr>
+<tr>
+<td><code>backend/src/main/java/com/shreeanandam/flowscope/OrderEventsPublisher.java</code> (new)</td>
+<td>aspect: after <code>OrderService.create</code> / <code>cancelByCustomer</code> / <code>cancel</code> returns, send <code>order-events</code></td>
+<td>profile <code>flowscope-kafka</code></td>
+</tr>
+<tr>
+<td><code>.../flowscope/FulfilmentListener.java</code> (new)</td>
+<td><code>@KafkaListener(order-events, group fulfilment)</code>, reads the order, optional sleep <code>flowscope.kafka.consumer-delay-ms</code>; creates the topic with 3 partitions</td>
+<td>profile <code>flowscope-kafka</code></td>
+</tr>
+<tr>
+<td><code>.../flowscope/FaultInjection.java</code> (new)</td>
+<td>aspect: sleep <code>flowscope.fault.pricing-delay-ms</code> before <code>PricingService.price</code></td>
+<td>profile <code>flowscope-faults</code> and delay &gt; 0</td>
+</tr>
+<tr>
+<td><code>backend/src/main/resources/application-flowscope-kafka.yml</code> (new)</td>
+<td>bootstrap <code>localhost:9092</code>, String (de)serializers, <code>auto-offset-reset: earliest</code></td>
+<td>profile <code>flowscope-kafka</code></td>
+</tr>
+</tbody></table></div>
+<p>No existing source file was edited. The jar was rebuilt with <code>./mvnw -q -DskipTests package</code> (the repo&#39;s own tests
+were not run; they need Testcontainers).</p>
+<p>Run-time settings used (not files): <code>RATE_LIMIT_ENABLED=false</code> (load comes from one IP), <code>MEDIA_ROOT</code>,
+<code>SMTP_HOST/PORT</code> → local fake SMTP (set in <code>scenarios/run_app.sh</code>); scenario flags in the table at the top.
+Local-container data: a staff account (<code>staff1@example.test</code>, role ADMIN), 8 customer accounts, product stock set to
+100000 for 14 products by the load generator, order tables truncated before each run, a temporary trigger
+(scenario 3, dropped after).</p>
+<hr>
+<h2 id="8-observability-overhead-sampling-and-async-export-phase-2">8. Observability overhead, sampling and async export (phase 2)</h2>
+<p>Full tables: <code>docs/validation/overhead/SUMMARY.md</code> (raw JSON per run next to it). Single box: the load generator,
+the app, Postgres, Kafka and flowscope share 8 vCPUs, so these are relative numbers for this box, not benchmarks.
+Table A ran on the first box instance; B and C ran after the box was replaced (same size) — compare modes within a
+table only.</p>
+<p><strong>Q: How much does the agent slow the app down?</strong></p>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th></th>
+<th>none</th>
+<th>full (always on)</th>
+<th>low-overhead (10% head + RED metrics)</th>
+</tr>
+</thead><tbody><tr>
+<td>A. paced load (4 workers, 100 ms pause), 3 runs each: throughput req/s</td>
+<td>80.4</td>
+<td>78.9</td>
+<td>78.5</td>
+</tr>
+<tr>
+<td>A. app CPU % of one core during load</td>
+<td>91.2</td>
+<td>100.9</td>
+<td>96.1</td>
+</tr>
+<tr>
+<td>A. <code>POST /api/orders</code> client p50 / p95 ms</td>
+<td>11.7 / 24.5</td>
+<td>12.6 / 25.5</td>
+<td>11.9 / 21.5</td>
+</tr>
+<tr>
+<td>A. <code>GET /api/products</code> client p50 / p95 ms</td>
+<td>10.7 / 20.0</td>
+<td>11.5 / 23.6</td>
+<td>11.1 / 20.9</td>
+</tr>
+<tr>
+<td>A. startup to healthy, s</td>
+<td>7.81</td>
+<td>11.58</td>
+<td>11.26</td>
+</tr>
+<tr>
+<td>A. app RSS max MB</td>
+<td>641</td>
+<td>837</td>
+<td>828</td>
+</tr>
+<tr>
+<td>C. saturation (8 workers, no pause), 1 run each: throughput req/s</td>
+<td>327.1</td>
+<td>289.4 (−11.5%)</td>
+<td>298.9 (−8.6%)</td>
+</tr>
+<tr>
+<td>C. <code>GET /api/products</code> client p50 / p95 ms</td>
+<td>16.2 / 33.2</td>
+<td>20.3 / 43.9</td>
+<td>18.1 / 38.3</td>
+</tr>
+<tr>
+<td>C. spans the app exported in ~55 s</td>
+<td>0</td>
+<td>1,742,343 received (+130 requests dropped by flowscope)</td>
+<td>106,927</td>
+</tr>
+<tr>
+<td>C. flowscope CPU s / RSS max MB</td>
+<td>0.1 / 53</td>
+<td>49.8 / 647</td>
+<td>13.9 / 394</td>
+</tr>
+</tbody></table></div>
+<p>A: when the app is not CPU-bound, the agent costs about 1–2 ms on most routes&#39; p50 and ~4 s of startup;
+throughput is set by the pacing. C: under saturation, always-on tracing cost 11.5% throughput, the low-overhead
+profile 8.6% (B, the first two runs: 14.6% and 9.1%). Low-overhead cut exported spans ~16×; it did not make the
+agent free: bytecode advice, context propagation and non-recording spans still run on every request; both agent modes
+cost ~150–170 MB more idle RSS and ~3.5–3.8 s more startup than no agent (table A).</p>
+<p><strong>Q: Why not simply sample 1% and be done?</strong> Head sampling decides before the request runs, so it keeps 1% of the
+slow and failing requests too. Percentiles from 1% of traces are noisy for low-traffic endpoints. Here head sampling
+is paired with the agent&#39;s <code>http.server.request.duration</code> histogram, recorded for every request: counts, error
+rates and p95 come from it (exact counts — 95 of 95 admin-orders calls in the first try vs 12 spans — and ≈4%
+percentile error from exponential buckets), traces are used for <em>why</em>.</p>
+<p><strong>Q: Head vs tail sampling?</strong> Tail sampling decides after the trace finished, so it can keep every slow/error trace,
+but every span must be created and exported first — app cost is the full profile&#39;s. flowscope implements tail keep
+in its receiver (<code>--tail-ratio</code>): buffer a trace 5 s, keep it if any span is ERROR / 5xx or an entry span ≥ 500 ms,
+else keep <code>ratio</code>. Rollups are updated before the decision, so counts stay complete. In run sat-full-3 it stored
+195,115 of 1,742,343 spans. It needs a single receiver that sees the whole trace (true here; with many services you
+would need a Collector&#39;s tail sampler).</p>
+<p><strong>Q: Can telemetry export block a request?</strong> In the agent: no — <code>BatchSpanProcessor.onEnd</code> offers to a bounded
+queue and drops when full (counted; the <code>dropped-spans</code> rule reports it — the first full-profile test dropped
+102,043 spans with the default 2,048 queue). In flowscope: the OTLP handler only enqueues bytes; when the queue
+(2,000 requests / 64 MB) is full it answers 200 and counts the drop so the agent does not retry and grow memory.</p>
+<p><strong>Q: What broke in flowscope itself under load, and what was changed?</strong> At saturation with the full profile the
+first version fell behind: one Python writer decoding protobuf via JSON conversion (17k spans/s on a 4,096-span
+batch), batches of up to 200 requests taking 17.5 s, a tail buffer of 167k spans and an unbounded byte backlog —
+RSS 1.6–1.9 GB. Changes: direct protobuf decode (69k spans/s, same output, tested), cached SQL normalisation
+(pipeline 47–51k spans/s on that batch), 16-request batches, a 64 MB byte bound on the queue, 100k-span tail
+buffer. Run C: RSS 647 MB, 1.74 M spans processed, 130 requests (191 MB) dropped by design rather than buffered.
+The honest conclusion: the full profile at saturation is beyond a single Python receiver; the low-overhead profile
+is not (0 drops, 394 MB, 13.9 CPU-s over ~55 s).</p>
+<p><strong>Q: When would you move to a Collector + Prometheus/Tempo/Grafana?</strong> Many services and hosts whose traces must be
+joined; ingest beyond one process; retention/HA; shared dashboards, alerting and on-call; cross-service tail
+sampling. For one service on a dev/staging box or a small deployment, one agent flag + one process answers the same
+questions (DESIGN.md §8.1).</p>
+<h2 id="9-something-just-got-slow-what-is-it-live-fault-real-data">9. &quot;Something just got slow — what is it?&quot; (live fault, real data)</h2>
+<p><code>scenarios/now_demo.py</code>, results in <code>docs/validation/now-demo/</code>: low-overhead agent profile, 6 min normal load
+(4 workers, 100 ms pause), then — without restarting anything — the slow-sql trigger (200 ms sleep on every
+<code>order_event</code> insert), 5 more minutes. Client side (<code>loadgen-*.txt</code>): <code>POST /api/orders</code> p50 9.6 → 211.2 ms,
+cancel 4.7 → 207.4 ms; <code>GET /api/admin/orders</code> 209.8 → 898.5 ms (it is unpaged with an N+1, and the order table
+kept growing: 2,364 orders in the first phase).</p>
+<p><strong>Q: How fast do you see it?</strong> The landing panel ranked, for the 5 minutes ending at the end of the fault phase
+(<code>now-5-at-fault-end.json</code>, screenshot <code>09-now-slow-sql-fault.png</code>; baseline = the normal minutes of the same hour):</p>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>#</th>
+<th>item</th>
+<th>now vs baseline</th>
+</tr>
+</thead><tbody><tr>
+<td>1</td>
+<td>latency-up <code>GET /api/admin/orders</code> (high)</td>
+<td>p95 534.67 → 1166.12 ms; likely cause listed: N+1 on order_item, 2,863.5 queries per request</td>
+</tr>
+<tr>
+<td>2</td>
+<td>latency-up <code>POST /api/orders</code> (high)</td>
+<td>p95 18.22 → 346.69 ms (×19.0), handler <code>OrderController.create</code> @ <code>OrderController.java:33</code></td>
+</tr>
+<tr>
+<td>3</td>
+<td>latency-up <code>POST /api/orders/{orderNo}/cancel</code> (high)</td>
+<td>p95 7.66 → 412.29 ms (×53.8)</td>
+</tr>
+<tr>
+<td>4</td>
+<td>latency-up <code>POST /api/admin/orders/{orderNo}/status</code> (high)</td>
+<td>p95 5.91 → 206.14 ms (×34.9)</td>
+</tr>
+<tr>
+<td>5</td>
+<td>sql-slower <code>insert into order_event …</code> (high)</td>
+<td>p95 0.44 → 202.54 ms</td>
+</tr>
+<tr>
+<td>6</td>
+<td>n-plus-one order_item in admin orders (high)</td>
+<td>2,863.5 identical queries per request</td>
+</tr>
+<tr>
+<td>7</td>
+<td>sql-slower <code>update product …</code> (high)</td>
+<td>p95 0.62 → 206.14 ms — the lock-wait side effect from scenario 3</td>
+</tr>
+</tbody></table></div>
+<p>The root cause (row 5) is on the first screen; row 7 explains why <code>status</code> and <code>cancel</code> got slow too. Rank 1 is
+the admin list because its &quot;ms lost&quot; is largest (few calls, each ~0.6 s slower) — part of that is the order table
+growing during the run, not the fault: the ranking measures user time lost, not causality.</p>
+<p><strong>Q: How long does the panel take?</strong> Live mode (findings from the background snapshot, rollups only):
+<code>GET /api/now?window=5</code>, 20 calls right after the load (first-version analyzer): 19 calls 10.7–27.0 ms server-side (median 15.1), one 1,007 ms
+while the first-version analyzer held the GIL (<code>meta.json</code>: 10.7–1,007.2 ms server, 13.4–1,010.9 ms client); with
+the fixed analyzer on the same data: 6.1–8.2 ms server, 7.6–10.1 ms client (<code>timings-capped-analyzer.json</code>).
+<code>GET /api/hourly</code> 3.3–5.5 ms. Looking back (<code>&amp;at=</code>) computes findings on demand: 5.0 s for the first call over this
+5-minute window, 9.6–13.0 ms for repeats (cached until new data arrives).</p>
+<p><strong>Q: What did this run show about flowscope itself?</strong> The first version of the background analyzer computed
+findings over 5 and 15 minutes of raw traces every 30 s, loading every trace twice (once for endpoint breakdowns,
+once for rules). With admin-orders traces of ~2,900 spans that kept one core ~80% busy and pushed flowscope to a
+3.7 GB peak RSS (1.77 GB at the end; <code>meta.json</code> → <code>ingest.process</code>). Fixes: traces loaded once, at most 30 traces
+per endpoint analysed (slowest quarter + error requests + a trace-id spread; latency percentiles still use every
+entry span), and no recomputation when no new data arrived. Same 5-minute fault window, separate process: 3.24 s /
+376 MB peak with the cap vs 6.33 s / 642 MB uncapped.</p>
+<p>Full re-run with the fixes (<code>docs/validation/now-demo-2/</code>, same script, same load, sampled every 10 s in
+<code>flowscope_footprint.json</code>): flowscope peak RSS 478 MB (vs 3.7 GB), 98.3 CPU-seconds over 713 s = 13.8% of one
+core on average (vs 80%), 385,753 spans received and written, 0 dropped requests, queue depth 0 at every sample,
+longest writer batch 2.09 s. <code>/api/now?window=5</code> right after the load: 7.3–12.8 ms server-side for 19 of 20 calls
+(one 71.2 ms), client median 10.7 ms; <code>/api/hourly</code> 4.3 ms. The live 5-minute panel (<code>now-5.json</code>) ranked:
+POST /api/orders p95 21.67 → 378.07 ms, cancel 9.11 → 412.29, admin status 5.42 → 206.14, <strong>insert into
+order_event 0.48 → 203.03 ms</strong>, the admin-orders N+1 (2,879.6 queries/request), <code>update product</code> 0.68 → 206.14
+(lock waits), then medium items. One <code>POST /api/orders</code> returned HTTP 500 during this fault phase (client log);
+one error is below the errors-up threshold, so it is not ranked.</p>
+<p><strong>Q: Caveat on baselines?</strong> The baseline is &quot;earlier minutes of this hour + previous hours&quot;. When a fault started
+inside the baseline period (live 15-minute view taken ~12 minutes after the load ended, <code>09-now-live-after-load.png</code>)
+the baseline already contains slow minutes: cancel shows &quot;206 → 412 ms&quot; instead of &quot;7.7 → 412 ms&quot;. With hours
+of history the previous hours dominate; on a fresh install there is little to compare against.</p>
+</article></div></div>
+<footer><div class="wrap"><p><a href="../index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

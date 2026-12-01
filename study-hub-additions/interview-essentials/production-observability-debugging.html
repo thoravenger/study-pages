@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Production Observability & Incident Debugging — Micrometer, OpenTelemetry, JVM Triage — Interview Essentials · Study Hub</title>
+<meta name="description" content="Observability, SLOs, JVM production debugging and incident handling for senior/lead and FDE interviews.">
+<link rel="stylesheet" href="assets/ie.css">
+</head>
+<body>
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../index.html">⌂ Study Hub</a> / <a href="index.html">Interview Essentials</a></p>
+<p class="kicker">Interview Essentials · Production</p>
+<h1>Production Observability & Incident Debugging — Micrometer, OpenTelemetry, JVM Triage</h1>
+<p class="lede">"Prod mein issue aaya to kya karoge?" — Senior Java aur FDE dono loops mein aata hai. Ye page measurement se lekar thread dump aur postmortem tak ka poora toolkit deta hai.</p>
+<p class="meta">Written 1 Dec 2026 for the Study Hub · Version numbers are linked to official docs at the bottom.</p>
+</div></header>
+<div class="wrap layout">
+<main>
+
+<h2 id="signals">Kya measure karein: Golden signals, RED, USE</h2>
+<div class="tw"><table><thead><tr><th>Framework</th><th>Kiske liye</th><th>Signals</th></tr></thead><tbody><tr><td>Four golden signals (Google SRE)</td><td>User-facing service</td><td>Latency, Traffic, Errors, Saturation</td></tr><tr><td>RED</td><td>Har request-driven service/endpoint</td><td>Rate, Errors, Duration</td></tr><tr><td>USE</td><td>Resources (CPU, memory, pools, disks, queues)</td><td>Utilization, Saturation, Errors</td></tr></tbody></table></div>
+<ul><li>Latency hamesha <b>percentiles</b> mein (p50/p95/p99) — average outliers chhupa deta hai. Percentiles ko instances ke across average mat karo; histograms aggregate karo.</li><li>Errors aur latency ko alag dekho: fast failures latency average ko "achha" dikha sakte hain.</li><li>Saturation early warning hai: thread pool queue, Hikari pending connections, Kafka consumer lag, GC time.</li></ul>
+
+<h2 id="slo">SLI, SLO, error budget</h2>
+<ul><li><b>SLI</b>: measured ratio, e.g. "successful payment API requests under 500 ms / total".</li><li><b>SLO</b>: target, e.g. 99.9% over 30 days.</li><li><b>Error budget</b> = 1 − SLO. 99.9% of 30 days = 43,200 min × 0.001 = <b>43.2 minutes</b> "bad" time allowed. Budget khatam → feature releases slow, reliability work pehle.</li><li>Alert <b>symptoms</b> pe (SLO burn rate), causes pe nahi (CPU 80% khud mein problem nahi).</li></ul>
+
+<h2 id="spring">Spring Boot mein: Actuator + Micrometer + tracing</h2>
+<pre><code class="language-yaml"># application.yml
+management:
+  endpoints.web.exposure.include: health,info,prometheus,metrics
+  endpoint.health.probes.enabled: true        # /actuator/health/liveness &amp; /readiness
+  metrics.distribution.percentiles-histogram.http.server.requests: true
+  tracing.sampling.probability: 0.1           # sample 10% of traces (tune per traffic)
+logging:
+  structured.format.console: ecs              # JSON logs (Spring Boot 3.4+ structured logging)</code></pre>
+<pre><code class="language-java">@Service
+class PayoutService {
+    private final ObservationRegistry registry;
+    private final Counter failures;
+
+    PayoutService(ObservationRegistry registry, MeterRegistry meters) {
+        this.registry = registry;
+        this.failures = Counter.builder("payout.failures").tag("reason", "psp").register(meters);
+    }
+
+    Payout send(PayoutRequest r) {
+        // One Observation =&gt; timer metric + trace span (+ log correlation)
+        return Observation.createNotStarted("payout.send", registry)
+            .lowCardinalityKeyValue("corridor", r.corridor())     // low cardinality only!
+            .observe(() -&gt; psp.send(r));
+    }
+}</code></pre>
+<ul><li><b>Micrometer</b> = metrics facade (Prometheus, OTLP, etc.). <b>Observation API</b> ek instrumentation se metrics + traces dono deta hai.</li><li>Tracing: Micrometer Tracing → OpenTelemetry bridge → OTLP collector (Jaeger/Tempo/etc.). traceId/spanId logs (MDC) mein aate hain — log se trace pe jump.</li><li><b>Cardinality</b> trap: userId/paymentId ko metric tag mat banao (time-series explode). High-cardinality data logs/traces mein.</li><li>Liveness ≠ readiness: liveness fail = restart; readiness fail = traffic band. DB down pe liveness fail mat karo (restart loop).</li></ul>
+
+<h2 id="triage">JVM production triage runbook</h2>
+<div class="tw"><table><thead><tr><th>Symptom</th><th>Pehle dekho</th><th>Commands / tools</th></tr></thead><tbody><tr><td>High CPU</td><td>Kaunsa thread? Hot method? GC?</td><td><code>top -H -p &lt;pid&gt;</code> → thread id hex → <code>jcmd &lt;pid&gt; Thread.print</code>; JFR / async-profiler flame graph</td></tr><tr><td>Latency spike, CPU normal</td><td>Waiting on what? pools, locks, downstream</td><td>Thread dump (BLOCKED/WAITING threads), Hikari <code>hikaricp.connections.pending</code>, downstream latency, traces</td></tr><tr><td>OutOfMemoryError: Java heap space</td><td>Leak ya sizing?</td><td><code>-XX:+HeapDumpOnOutOfMemoryError</code>, <code>jcmd &lt;pid&gt; GC.heap_dump /tmp/h.hprof</code>, Eclipse MAT dominator tree</td></tr><tr><td>OOM: Metaspace / Direct buffer</td><td>Classloader leak, Netty/NIO buffers</td><td><code>jcmd &lt;pid&gt; VM.metaspace</code>, Native Memory Tracking (<code>-XX:NativeMemoryTracking=summary</code>, <code>jcmd VM.native_memory</code>)</td></tr><tr><td>Container killed (OOMKilled), no Java OOM</td><td>Heap + non-heap &gt; container limit</td><td><code>-XX:MaxRAMPercentage</code>, thread stacks, direct memory, NMT</td></tr><tr><td>Long GC pauses</td><td>Allocation rate, heap too small, humongous objects</td><td>GC logs <code>-Xlog:gc*:file=gc.log</code>, JFR GC events; consider G1 tuning / ZGC</td></tr><tr><td>Kafka consumer lag growing</td><td>Slow processing, rebalances, poison message</td><td>Lag per partition, rebalance logs, processing time metric, DLT count</td></tr></tbody></table></div>
+<pre><code class="language-bash">jcmd &lt;pid&gt; VM.flags                               # effective JVM flags
+jcmd &lt;pid&gt; Thread.print &gt; threads-1.txt           # take 3 dumps ~5s apart, compare
+jcmd &lt;pid&gt; GC.heap_info
+jcmd &lt;pid&gt; GC.heap_dump /tmp/heap.hprof           # large file; can pause the app
+jcmd &lt;pid&gt; JFR.start name=prod duration=60s filename=/tmp/rec.jfr settings=profile</code></pre>
+<div class="box pit"><b>Production safety</b><ul><li>Heap dump app ko pause karta hai aur PII contain karta hai — customer data policies follow karo, secure jagah store karo.</li><li>Ek thread dump se conclusion mat nikalo; 3 dumps compare karo (same stack pe atke threads = culprit).</li></ul></div>
+
+<h2 id="incident">Incident ke time kya karein (process)</h2>
+<div class="mermaid">
+flowchart LR
+  D[Detect: alert / customer report] --&gt; T[Triage: severity, blast radius]
+  T --&gt; IC[Assign incident commander + comms owner]
+  IC --&gt; M[Mitigate first: rollback / feature flag / scale / failover]
+  M --&gt; V[Verify recovery via SLIs]
+  V --&gt; RC[Root cause analysis]
+  RC --&gt; PM[Blameless postmortem + action items with owners]
+</div>
+<ol><li><b>Mitigate before root cause</b>: last deploy rollback, feature flag off, traffic shift. Customers ko pehle bachao.</li><li><b>Roles</b>: incident commander (decisions), comms (status updates every N min), operators (hands on keyboard). Lead ko aksar IC banna padta hai.</li><li><b>Timeline</b> live likho (kya dekha, kya kiya, kab) — postmortem ke liye gold.</li><li><b>Postmortem</b>: impact, timeline, root cause(s) + contributing factors, kya achha gaya, action items (owner + date). Blameless: "system ne ye galti kyun hone di?"</li><li>5 Whys useful hai par single root cause mein mat atko — multiple contributing factors hote hain.</li></ol>
+<pre><code class="language-text">POSTMORTEM — [title]           Severity: [S1/S2]      Date: [dd-mm-yyyy]
+Impact     : [who/what was affected, duration, transactions/users impacted — measured]
+Detection  : [how we found out; time to detect]
+Timeline   : [hh:mm IST — event] ...
+Root cause : [technical cause]
+Contributing factors: [missing alert, no timeout, risky deploy window ...]
+What went well / badly: ...
+Action items: [ ] [owner] [due date] [prevent | detect | mitigate]</code></pre>
+
+<h2 id="scenario">Scenario drill: "deploy ke baad p99 200ms → 2s"</h2>
+<ol><li>Scope: sab endpoints ya ek? sab instances ya kuch? traffic badha? (RED dashboards)</li><li>Correlate with change: deploy time = spike start → <b>rollback</b> pehle (mitigation), phir investigate.</li><li>Traces: slow span kaunsa — DB query, downstream call, ya app code?</li><li>Saturation: Hikari pending, thread pool queue, GC pause time, CPU throttling (container limits).</li><li>Diff the release: new query (N+1? missing index), new sync call, config change (timeouts, pool size), library upgrade.</li><li>Fix forward with test + canary; postmortem action: alert on p99 SLO burn, load test in CI for hot path.</li></ol>
+
+<h2 id="qa">Interview Q&amp;A</h2>
+<p class="qa-note">Sawaal pe click karo, jawab khulega. Pehle khud bolke try karo.</p><details><summary>Metrics, logs aur traces mein kya fark hai?</summary><div>Metrics: aggregated numbers over time (cheap, alerting). Logs: discrete events with detail (debug, audit). Traces: ek request ka path across services (latency breakdown). traceId se teeno correlate karo.</div></details><details><summary>Average latency pe alert kyun nahi?</summary><div>Average tail ko chhupa deta hai; users p99 feel karte hain. Percentile histograms + SLO-based burn-rate alerts better.</div></details><details><summary>High-cardinality tags se kya problem?</summary><div>Har unique tag value = naya time-series → memory/cost explode, queries slow. IDs logs/traces mein, metrics mein bounded tags (status, endpoint template, corridor).</div></details><details><summary>Memory leak kaise dhoondhoge?</summary><div>Heap usage after GC badhta ja raha (sawtooth ka base upar). Heap dump (do dumps time gap se), MAT dominator tree/leak suspects — usually unbounded cache/map, listeners, ThreadLocal.</div></details><details><summary>Liveness aur readiness probes ka fark?</summary><div>Liveness: process healthy hai ya restart chahiye. Readiness: traffic lene ke liye ready (warm-up, dependency). Dependency failure pe readiness fail karo, liveness nahi.</div></details><details><summary>Incident mein aapka pehla kaam?</summary><div>Impact samjho aur mitigate karo (rollback/flag), roles assign karo, regular comms. Root cause baad mein; postmortem blameless with tracked action items.</div></details>
+<h2 id="related">Related pages in this hub</h2><ul class="related"><li><a href="../system-design-hinglish-site/library/system-design/outage-pathshala.html">Outage Pathshala</a> — real outage stories</li><li><a href="../system-design-hinglish-site/library/system-design/latency-p99-throughput-hld-lld.html">Latency Lab — p99, throughput</a></li><li><a href="../system-design-hinglish-site/library/java-dsa/java-garbage-collection-guide.html">Java Garbage Collection — Deep Dive</a></li><li><a href="../system-design-hinglish-site/library/spring-boot/spring-boot-internals-cpu-threads-hikaricp.html">Spring Boot internals: threads, HikariCP</a></li><li><a href="java-concurrency-jmm-completablefuture.html">Java concurrency</a> — deadlocks, pools</li></ul><h2 id="sources">Official sources</h2><ol class="sources"><li><a href="https://sre.google/sre-book/monitoring-distributed-systems/" target="_blank" rel="noopener">Google SRE book — Monitoring Distributed Systems (four golden signals)</a></li><li><a href="https://sre.google/sre-book/service-level-objectives/" target="_blank" rel="noopener">Google SRE book — Service Level Objectives</a></li><li><a href="https://docs.spring.io/spring-boot/reference/actuator/index.html" target="_blank" rel="noopener">Spring Boot reference — Actuator</a></li><li><a href="https://docs.spring.io/spring-boot/reference/features/logging.html" target="_blank" rel="noopener">Spring Boot reference — Logging (structured logging)</a></li><li><a href="https://docs.micrometer.io/micrometer/reference/observation.html" target="_blank" rel="noopener">Micrometer — Observation API</a></li><li><a href="https://opentelemetry.io/docs/languages/java/" target="_blank" rel="noopener">OpenTelemetry — Java</a></li><li><a href="https://docs.oracle.com/en/java/javase/21/docs/specs/man/jcmd.html" target="_blank" rel="noopener">JDK 21 — jcmd</a></li><li><a href="https://docs.oracle.com/en/java/javase/21/troubleshoot/" target="_blank" rel="noopener">JDK 21 — Troubleshooting Guide</a></li></ol>
+</main>
+<nav class="toc" aria-label="On this page"><b>Is page par</b><ol><li><a href="#signals">Kya measure karein: Golden signals, RED, USE</a></li><li><a href="#slo">SLI, SLO, error budget</a></li><li><a href="#spring">Spring Boot mein: Actuator + Micrometer + tracing</a></li><li><a href="#triage">JVM production triage runbook</a></li><li><a href="#incident">Incident ke time kya karein (process)</a></li><li><a href="#scenario">Scenario drill: "deploy ke baad p99 200ms → 2s"</a></li><li><a href="#qa">Interview Q&amp;A</a></li><li><a href="#related">Related pages</a></li><li><a href="#sources">Official sources</a></li></ol></nav>
+</div>
+<footer><div class="wrap"><p><a href="index.html">← All Interview Essentials</a> · <a href="../index.html">⌂ Study Hub</a></p></div></footer>
+<script src="../_runtime/mermaid-11.16.1.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true,theme:"neutral",securityLevel:"strict",flowchart:{useMaxWidth:true},sequence:{useMaxWidth:true}});</script>
+<!-- study-hub-kit --><script src="../_hub/kit.js" defer></script>
+</body>
+</html>

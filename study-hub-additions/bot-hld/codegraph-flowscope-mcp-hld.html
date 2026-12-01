@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CodeGraph + FlowScope MCP Server: HLD · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../index.html">⌂ Study Hub</a> / <a href="index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">LLM Cost HLDs · made by bot: LLM Cost HLD</p>
+<h1>CodeGraph + FlowScope MCP Server: HLD</h1>
+<p class="meta">Rebuilt as a static page from the original Grok Bot Page (id af15094e), Dec 2026. Personal job/company details were removed; technical content kept as written.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide"><header class="cv-head"><h1>CodeGraph + FlowScope MCP Server: HLD</h1><p class="cv-summary">A small Python MCP server that exposes CodeGraph (tree-sitter + SQLite code graph of a Java/Spring Boot codebase) and FlowScope (per-API traces) as read-only tools for Claude Code, the Qwen coding-agent CLI, Cursor and VS Code. It covers the tool contracts, transports, how to register it in each client, security for client code, caching, failure handling and a code skeleton.</p></header><div class="cv-body"><nav class="cv-toc"><strong>On this page</strong><ol><li class="dep0"><a href="#related-designs">Related designs</a></li><li class="dep0"><a href="#goals">Goals</a></li><li class="dep0"><a href="#where-it-sits-in-the-architecture">Where it sits in the architecture</a></li><li class="dep0"><a href="#tool-catalogue">Tool catalogue</a></li><li class="dep0"><a href="#json-input-and-output-schemas">JSON input and output schemas</a></li><li class="dep0"><a href="#flowscope-trace-shape-assumed">FlowScope trace shape (assumed)</a></li><li class="dep0"><a href="#resources-and-prompts">Resources and prompts</a></li><li class="dep0"><a href="#transports-stdio-vs-streamable-http">Transports: stdio vs Streamable HTTP</a></li><li class="dep0"><a href="#registering-the-server-in-each-client">Registering the server in each client</a></li><li class="dep0"><a href="#auth-and-security-for-client-code">Auth and security for client code</a></li><li class="dep0"><a href="#caching">Caching</a></li><li class="dep0"><a href="#failure-handling">Failure handling</a></li><li class="dep0"><a href="#observability">Observability</a></li><li class="dep0"><a href="#python-skeleton-mcp-python-sdk">Python skeleton (MCP Python SDK)</a></li><li class="dep0"><a href="#2-minute-interview-explanation">2-minute interview explanation</a></li><li class="dep0"><a href="#likely-follow-up-questions">Likely follow-up questions</a></li><li class="dep0"><a href="#docs-checked">Docs checked</a></li></ol></nav><section class="cv-sec d0" id="related-designs"><h2>Related designs</h2><div class="cv-stack"><div class="cv-links"><a class="cv-linkcard" href="https://cursor.com/canvas/store-a47a1608-b461-41d4-b4b4-f2ca252b71aa/73981963-0e55-44f1-9de2-3e26ffdc7ebc" target="_blank" rel="noopener"><span><strong>LLM Cost-Optimisation Gateway: HLD</strong><span class="site">Page</span></span></a><a class="cv-linkcard" href="https://cursor.com/canvas/store-a47a1608-b461-41d4-b4b4-f2ca252b71aa/bb9cb39b-c5a4-4671-a151-978366b2bc4a" target="_blank" rel="noopener"><span><strong>Qwen Coding Agent CLI: HLD + LLD</strong><span class="site">Page</span></span></a><a class="cv-linkcard" href="https://cursor.com/canvas/store-a47a1608-b461-41d4-b4b4-f2ca252b71aa/8c89bbe1-a97e-449e-b64c-b7b851acc710" target="_blank" rel="noopener"><span><strong>AI Coding Workflow: CodeGraph + Qwen + Claude Code (HLD)</strong><span class="site">Page</span></span></a></div><p class="cv-text">Every number on this page is an ILLUSTRATIVE EXAMPLE (limits, timeouts, cache sizes), not a measured result.</p></div></section><section class="cv-sec d0" id="goals"><h2>Goals</h2><div class="cv-stack"><div class="cv-grid c2"><div class="cv-cell"><section class="cv-sec d1" id="goals"><h3>Goals</h3><div class="cv-stack"><ul class="cv-ul"><li>One server, many clients: Claude Code, the Qwen CLI, Cursor and VS Code all use the same tools.</li><li>Small answers: return symbols, signatures, edges and summaries, not whole files.</li><li>Precise questions: who calls X, what does API Y touch, what breaks if I change Z.</li><li>Code stays local by default: stdio, no network port, nothing sent to external APIs by the server.</li><li>Read-only by design, with one mutating tool (reindex) that only writes the index.</li><li>Honest about freshness: every result says which commit the index was built from.</li><li>Predictable failures: typed errors the model can act on, paging instead of huge outputs.</li></ul></div></section></div><div class="cv-cell"><section class="cv-sec d1" id="non-goals"><h3>Non-goals</h3><div class="cv-stack"><ul class="cv-ul"><li>No code editing or shell access; the client&#x27;s own tools do that behind its approvals.</li><li>No embeddings or vector search in v1; the graph answers structural questions exactly.</li><li>No production trace access by default (dev, SIT, UAT only).</li><li>No multi-tenant SaaS; at most one shared instance inside the client network.</li><li>Not a replacement for FlowScope&#x27;s own UI or CodeGraph&#x27;s CLI.</li></ul></div></section></div></div></div></section><section class="cv-sec d0" id="where-it-sits-in-the-architecture"><h2>Where it sits in the architecture</h2><div class="cv-stack"><div class="cv-diagram"><div class="mmd"></div><div class="fallback"><ul class="cv-ul"><li>Developer<!-- --> → <!-- -->Claude Code</li><li>Developer<!-- --> → <!-- -->Qwen coding CLI</li><li>Developer<!-- --> → <!-- -->Cursor / VS Code</li><li>Claude Code<!-- --> → <!-- -->MCP server (Python)<!-- --> (stdio)</li><li>Qwen coding CLI<!-- --> → <!-- -->MCP server (Python)<!-- --> (stdio)</li><li>Cursor / VS Code<!-- --> → <!-- -->MCP server (Python)<!-- --> (stdio)</li><li>MCP server (Python)<!-- --> → <!-- -->CodeGraph index<!-- --> (read-only)</li><li>MCP server (Python)<!-- --> → <!-- -->Cache</li><li>MCP server (Python)<!-- --> → <!-- -->FlowScope<!-- --> (adapter)</li><li>Java / Spring Boot repo<!-- --> → <!-- -->Indexer</li><li>Indexer<!-- --> → <!-- -->CodeGraph index</li><li>MCP server (Python)<!-- --> → <!-- -->Self-hosted Qwen<!-- --> (optional)</li><li>Claude Code<!-- --> → <!-- -->Claude API<!-- --> (focused prompt)</li></ul></div></div><p class="cv-text">Everything inside the developer machine or client VDI stays there. The only traffic that leaves is Claude Code&#x27;s own prompt, which now holds small, redacted tool results instead of whole files.</p><ol class="cv-steps"><li><span class="n">1</span><div><strong>Index</strong><div class="d">The indexer parses the repo with tree-sitter and writes classes, methods, endpoints and call edges to SQLite, stamped with the git commit.</div></div></li><li><span class="n">2</span><div><strong>Ask</strong><div class="d">Claude Code or the Qwen CLI calls find_symbol, then get_callers, get_api_flow or get_class_summary.</div></div></li><li><span class="n">3</span><div><strong>Answer small</strong><div class="d">The server returns ids, signatures, locations and short summaries, paged and redacted, with meta.stale.</div></div></li><li><span class="n">4</span><div><strong>Code</strong><div class="d">Claude reads only the few files it needs and edits them; the developer reviews the diff.</div></div></li><li><span class="n">5</span><div><strong>Refresh</strong><div class="d">After edits, reindex re-parses changed files and clears the query cache.</div></div></li></ol></div></section><section class="cv-sec d0" id="mermaid-source"><details><summary><h2>Mermaid source</h2></summary><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:360px"><code>flowchart LR
+  subgraph DEV[&quot;Developer machine / client VDI (code stays here)&quot;]
+    CC[Claude Code] --&gt;|MCP stdio| S
+    QC[Qwen coding-agent CLI] --&gt;|MCP stdio| S
+    IDE[Cursor / VS Code] --&gt;|MCP stdio| S
+    S[&quot;CodeGraph + FlowScope MCP server&lt;br/&gt;Python, MCP SDK&quot;]
+    S --&gt; DB[(&quot;CodeGraph index&lt;br/&gt;SQLite: classes, methods, APIs, call edges&quot;)]
+    S --&gt; CA[(&quot;Cache&lt;br/&gt;SQLite: summaries, query results&quot;)]
+    S --&gt; AU[(Audit log JSONL)]
+    S --&gt; FS[FlowScope&lt;br/&gt;per-API traces]
+    REPO[(Java / Spring Boot repo)] --&gt; IX[Indexer&lt;br/&gt;tree-sitter Java]
+    IX --&gt; DB
+  end
+  S -. &quot;summary on cache miss (optional)&quot; .-&gt; QW[Self-hosted Qwen&lt;br/&gt;vLLM / Ollama]
+  CC -. &quot;minimal, redacted context only&quot; .-&gt; CL[Claude API]
+  T[Team clients] -. &quot;Streamable HTTP + TLS + token/OAuth (optional)&quot; .-&gt; GW[Reverse proxy] -.-&gt; S</code></pre></div></div></details></section><section class="cv-sec d0" id="tool-catalogue"><h2>Tool catalogue</h2><div class="cv-stack"><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Tool</th><th>Answers</th><th>Key inputs</th><th>Returns</th><th>Hints</th></tr></thead><tbody><tr class=""><td><code>find_symbol</code></td><td>Where is X?</td><td>query, kind, module, limit, cursor</td><td>SymbolRef list + meta</td><td>read-only, idempotent</td></tr><tr class=""><td><code>get_callers</code></td><td>Who calls X?</td><td>symbol_id, depth 1-3, include_tests</td><td>edges with call sites</td><td>read-only, idempotent</td></tr><tr class=""><td><code>get_callees</code></td><td>What does X call?</td><td>symbol_id, depth 1-3</td><td>edges with call sites</td><td>read-only, idempotent</td></tr><tr class=""><td><code>get_api_flow</code></td><td>What does this endpoint do?</td><td>api (&#x27;POST /v1/payments&#x27;), depth</td><td>controller-to-repository chain, tables, topics, outbound HTTP</td><td>read-only, idempotent</td></tr><tr class=""><td><code>get_class_summary</code></td><td>What is this class for?</td><td>fqn, detail</td><td>annotations, public methods, deps, 2-5 line summary</td><td>read-only, idempotent</td></tr><tr class=""><td><code>get_trace</code></td><td>What really ran?</td><td>api or trace_id, env, max_spans</td><td>FlowScope trace, redacted and truncated</td><td>read-only; client asks first</td></tr><tr class=""><td><code>impact_analysis</code></td><td>What could break?</td><td>symbol_ids or changed_files, depth</td><td>impacted symbols, APIs, modules, tests to run</td><td>read-only, idempotent</td></tr><tr class=""><td><code>index_status</code></td><td>Can I trust the index?</td><td>none</td><td>index vs HEAD commit, stale files, parse errors</td><td>read-only</td></tr><tr class=""><td><code>reindex</code></td><td>Refresh after edits</td><td>paths or full</td><td>files parsed, parse errors, new commit</td><td>writes index only; client asks first</td></tr></tbody></table></div><ul class="cv-ul"><li>Tool descriptions tell the model the intended order: find_symbol first, then graph tools; summaries before raw files.</li><li>Every tool carries MCP annotations (readOnlyHint, idempotentHint, openWorldHint) so clients can auto-allow the read-only ones.</li><li>Keep the tool list and descriptions byte-stable between releases; clients put them in the prompt prefix, so churn defeats prompt caching.</li></ul></div></section><section class="cv-sec d0" id="json-input-and-output-schemas"><details><summary><h2>JSON input and output schemas</h2></summary><div class="cv-stack"><p class="cv-text">With the Python SDK these schemas come from type hints and Pydantic models, so the code is the source of truth. This listing is the contract to review and to quote in an interview.</p><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:620px"><code>// ---------- shared ----------
+// Every successful result carries &quot;meta&quot;; list results are paged.
+&quot;ResultMeta&quot;: {
+  &quot;type&quot;: &quot;object&quot;,
+  &quot;required&quot;: [&quot;index_commit&quot;, &quot;head_commit&quot;, &quot;stale&quot;, &quot;truncated&quot;],
+  &quot;properties&quot;: {
+    &quot;index_commit&quot;: { &quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;git commit the index was built from&quot; },
+    &quot;head_commit&quot;:  { &quot;type&quot;: &quot;string&quot; },
+    &quot;stale&quot;:        { &quot;type&quot;: &quot;boolean&quot;, &quot;description&quot;: &quot;true when head_commit != index_commit&quot; },
+    &quot;stale_files&quot;:  { &quot;type&quot;: &quot;array&quot;, &quot;items&quot;: { &quot;type&quot;: &quot;string&quot; } },
+    &quot;truncated&quot;:    { &quot;type&quot;: &quot;boolean&quot; },
+    &quot;next_cursor&quot;:  { &quot;type&quot;: [&quot;string&quot;, &quot;null&quot;], &quot;description&quot;: &quot;opaque; bound to index_commit&quot; }
+  }
+}
+&quot;SymbolRef&quot;: {
+  &quot;type&quot;: &quot;object&quot;,
+  &quot;required&quot;: [&quot;id&quot;, &quot;kind&quot;, &quot;fqn&quot;, &quot;file&quot;, &quot;line_start&quot;, &quot;line_end&quot;],
+  &quot;properties&quot;: {
+    &quot;id&quot;:         { &quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;stable id, e.g. sha1(fqn + signature)&quot; },
+    &quot;kind&quot;:       { &quot;enum&quot;: [&quot;class&quot;, &quot;interface&quot;, &quot;enum&quot;, &quot;record&quot;, &quot;method&quot;, &quot;constructor&quot;, &quot;api&quot;] },
+    &quot;fqn&quot;:        { &quot;type&quot;: &quot;string&quot;, &quot;example&quot;: &quot;com.bank.payments.PaymentService#authorise(PaymentRequest)&quot; },
+    &quot;signature&quot;:  { &quot;type&quot;: [&quot;string&quot;, &quot;null&quot;] },
+    &quot;file&quot;:       { &quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;repo-relative path&quot; },
+    &quot;line_start&quot;: { &quot;type&quot;: &quot;integer&quot; },
+    &quot;line_end&quot;:   { &quot;type&quot;: &quot;integer&quot; },
+    &quot;module&quot;:     { &quot;type&quot;: [&quot;string&quot;, &quot;null&quot;], &quot;description&quot;: &quot;Maven/Gradle module&quot; }
+  }
+}
+
+// ---------- find_symbol ----------
+input:  { &quot;type&quot;: &quot;object&quot;, &quot;required&quot;: [&quot;query&quot;], &quot;properties&quot;: {
+  &quot;query&quot;:  { &quot;type&quot;: &quot;string&quot;, &quot;minLength&quot;: 2, &quot;maxLength&quot;: 200 },
+  &quot;kind&quot;:   { &quot;enum&quot;: [&quot;any&quot;, &quot;class&quot;, &quot;method&quot;, &quot;api&quot;], &quot;default&quot;: &quot;any&quot; },
+  &quot;module&quot;: { &quot;type&quot;: &quot;string&quot; },
+  &quot;limit&quot;:  { &quot;type&quot;: &quot;integer&quot;, &quot;minimum&quot;: 1, &quot;maximum&quot;: 50, &quot;default&quot;: 20 },   // ILLUSTRATIVE EXAMPLE cap
+  &quot;cursor&quot;: { &quot;type&quot;: &quot;string&quot; } } }
+output: { &quot;items&quot;: [SymbolRef], &quot;meta&quot;: ResultMeta }
+
+// ---------- get_callers / get_callees ----------
+input:  { &quot;type&quot;: &quot;object&quot;, &quot;required&quot;: [&quot;symbol_id&quot;], &quot;properties&quot;: {
+  &quot;symbol_id&quot;:     { &quot;type&quot;: &quot;string&quot; },
+  &quot;depth&quot;:         { &quot;type&quot;: &quot;integer&quot;, &quot;minimum&quot;: 1, &quot;maximum&quot;: 3, &quot;default&quot;: 1 },
+  &quot;include_tests&quot;: { &quot;type&quot;: &quot;boolean&quot;, &quot;default&quot;: false },
+  &quot;limit&quot;:         { &quot;type&quot;: &quot;integer&quot;, &quot;minimum&quot;: 1, &quot;maximum&quot;: 50, &quot;default&quot;: 25 },
+  &quot;cursor&quot;:        { &quot;type&quot;: &quot;string&quot; } } }
+output: { &quot;root&quot;: SymbolRef,
+          &quot;edges&quot;: [{ &quot;from&quot;: SymbolRef, &quot;to&quot;: SymbolRef, &quot;file&quot;: &quot;string&quot;, &quot;line&quot;: &quot;integer&quot;,
+                      &quot;depth&quot;: &quot;integer&quot;, &quot;resolution&quot;: &quot;exact | by-name | interface-dispatch&quot; }],
+          &quot;meta&quot;: ResultMeta }
+
+// ---------- get_api_flow ----------
+input:  { &quot;type&quot;: &quot;object&quot;, &quot;required&quot;: [&quot;api&quot;], &quot;properties&quot;: {
+  &quot;api&quot;:   { &quot;type&quot;: &quot;string&quot;, &quot;description&quot;: &quot;&#x27;POST /v1/payments&#x27; or an operationId&quot; },
+  &quot;depth&quot;: { &quot;type&quot;: &quot;integer&quot;, &quot;minimum&quot;: 1, &quot;maximum&quot;: 8, &quot;default&quot;: 5 },
+  &quot;include_trace_ref&quot;: { &quot;type&quot;: &quot;boolean&quot;, &quot;default&quot;: false } } }
+output: { &quot;entrypoint&quot;: SymbolRef,                  // @RestController method
+          &quot;chain&quot;: [{ &quot;symbol&quot;: SymbolRef, &quot;layer&quot;: &quot;controller | service | repository | client | other&quot;, &quot;depth&quot;: &quot;integer&quot; }],
+          &quot;touches&quot;: { &quot;db_tables&quot;: [&quot;string&quot;], &quot;kafka_topics&quot;: [&quot;string&quot;], &quot;outbound_http&quot;: [&quot;string&quot;] },
+          &quot;trace_ref&quot;: { &quot;type&quot;: [&quot;string&quot;, &quot;null&quot;], &quot;description&quot;: &quot;latest FlowScope trace id, if asked&quot; },
+          &quot;meta&quot;: ResultMeta }
+
+// ---------- get_class_summary ----------
+input:  { &quot;type&quot;: &quot;object&quot;, &quot;required&quot;: [&quot;fqn&quot;], &quot;properties&quot;: {
+  &quot;fqn&quot;:    { &quot;type&quot;: &quot;string&quot; },
+  &quot;detail&quot;: { &quot;enum&quot;: [&quot;brief&quot;, &quot;full&quot;], &quot;default&quot;: &quot;brief&quot; } } }
+output: { &quot;fqn&quot;: &quot;string&quot;, &quot;file&quot;: &quot;string&quot;, &quot;file_sha256&quot;: &quot;string&quot;,
+          &quot;stereotype&quot;: &quot;controller | service | repository | config | entity | other&quot;,
+          &quot;annotations&quot;: [&quot;string&quot;],
+          &quot;public_methods&quot;: [{ &quot;name&quot;: &quot;string&quot;, &quot;signature&quot;: &quot;string&quot; }],
+          &quot;depends_on&quot;: [&quot;fqn&quot;], &quot;used_by_count&quot;: &quot;integer&quot;,
+          &quot;summary&quot;: &quot;string&quot;,                         // 2-5 lines
+          &quot;summary_source&quot;: &quot;cache | local-qwen | static&quot;,
+          &quot;generated_at&quot;: &quot;date-time&quot;, &quot;meta&quot;: ResultMeta }
+
+// ---------- get_trace (FlowScope) ----------
+input:  { &quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {
+  &quot;api&quot;:       { &quot;type&quot;: &quot;string&quot; },
+  &quot;trace_id&quot;:  { &quot;type&quot;: &quot;string&quot; },
+  &quot;env&quot;:       { &quot;enum&quot;: [&quot;dev&quot;, &quot;sit&quot;, &quot;uat&quot;], &quot;default&quot;: &quot;sit&quot; },   // no prod by default
+  &quot;max_spans&quot;: { &quot;type&quot;: &quot;integer&quot;, &quot;minimum&quot;: 1, &quot;maximum&quot;: 200, &quot;default&quot;: 100 } },
+  &quot;oneOf&quot;: [{ &quot;required&quot;: [&quot;api&quot;] }, { &quot;required&quot;: [&quot;trace_id&quot;] }] }
+output: Trace (shape ASSUMED, see section below) + { &quot;redactions&quot;: &quot;integer&quot;, &quot;truncated&quot;: &quot;boolean&quot; }
+
+// ---------- impact_analysis (extra) ----------
+input:  { &quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {
+  &quot;symbol_ids&quot;:    { &quot;type&quot;: &quot;array&quot;, &quot;items&quot;: { &quot;type&quot;: &quot;string&quot; }, &quot;maxItems&quot;: 50 },
+  &quot;changed_files&quot;: { &quot;type&quot;: &quot;array&quot;, &quot;items&quot;: { &quot;type&quot;: &quot;string&quot; }, &quot;maxItems&quot;: 200 },
+  &quot;depth&quot;:         { &quot;type&quot;: &quot;integer&quot;, &quot;minimum&quot;: 1, &quot;maximum&quot;: 4, &quot;default&quot;: 2 } } }
+output: { &quot;impacted_symbols&quot;: [SymbolRef], &quot;impacted_apis&quot;: [SymbolRef],
+          &quot;tests_to_run&quot;: [&quot;fqn&quot;], &quot;modules&quot;: [&quot;string&quot;],
+          &quot;counts&quot;: { &quot;symbols&quot;: &quot;integer&quot;, &quot;apis&quot;: &quot;integer&quot;, &quot;tests&quot;: &quot;integer&quot; },
+          &quot;meta&quot;: ResultMeta }
+
+// ---------- index_status (extra) ----------
+input:  {}
+output: { &quot;index_commit&quot;: &quot;string&quot;, &quot;head_commit&quot;: &quot;string&quot;, &quot;stale&quot;: &quot;boolean&quot;,
+          &quot;stale_files&quot;: [&quot;string&quot;], &quot;last_indexed_at&quot;: &quot;date-time&quot;,
+          &quot;files&quot;: &quot;integer&quot;, &quot;symbols&quot;: &quot;integer&quot;, &quot;edges&quot;: &quot;integer&quot;, &quot;parse_errors&quot;: &quot;integer&quot; }
+
+// ---------- reindex (extra; the only mutating tool) ----------
+input:  { &quot;type&quot;: &quot;object&quot;, &quot;properties&quot;: {
+  &quot;paths&quot;: { &quot;type&quot;: &quot;array&quot;, &quot;items&quot;: { &quot;type&quot;: &quot;string&quot; }, &quot;description&quot;: &quot;repo-relative; default = files changed since index_commit&quot; },
+  &quot;full&quot;:  { &quot;type&quot;: &quot;boolean&quot;, &quot;default&quot;: false } } }
+output: { &quot;status&quot;: &quot;ok | partial | failed&quot;, &quot;index_commit&quot;: &quot;string&quot;, &quot;files_parsed&quot;: &quot;integer&quot;,
+          &quot;parse_errors&quot;: [{ &quot;file&quot;: &quot;string&quot;, &quot;line&quot;: &quot;integer&quot;, &quot;message&quot;: &quot;string&quot; }],
+          &quot;duration_ms&quot;: &quot;integer&quot; }
+
+// ---------- error (all tools) ----------
+// Returned as a tool error (isError: true) whose text is this JSON:
+{ &quot;code&quot;: &quot;SYMBOL_NOT_FOUND | SYMBOL_AMBIGUOUS | INDEX_MISSING | INDEX_STALE | PATH_NOT_ALLOWED |
+           UPSTREAM_TIMEOUT | UPSTREAM_UNAVAILABLE | RESULT_TOO_LARGE | CURSOR_EXPIRED | INVALID_ARGUMENT&quot;,
+  &quot;message&quot;: &quot;string&quot;, &quot;retryable&quot;: &quot;boolean&quot;, &quot;hint&quot;: &quot;string&quot;,
+  &quot;candidates&quot;: [SymbolRef] }</code></pre></div></div></details></section><section class="cv-sec d0" id="flowscope-trace-shape-assumed"><h2>FlowScope trace shape (assumed)</h2><div class="cv-stack"><div class="cv-callout info"><strong class="cv-lead">Assumed shape.<!-- --> </strong>FlowScope is described here only as Vivek&#x27;s tool that gives per-API traces. The shape below is an assumed adapter output for get_trace, not FlowScope&#x27;s real internals; replace it with the real fields.</div><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:380px"><code>// ASSUMED trace shape returned by get_trace (adapter output, not FlowScope internals)
+{
+  &quot;trace_id&quot;: &quot;string&quot;,
+  &quot;api&quot;: &quot;POST /v1/payments&quot;,
+  &quot;env&quot;: &quot;sit&quot;,
+  &quot;captured_at&quot;: &quot;2026-11-20T10:15:00Z&quot;,
+  &quot;status&quot;: &quot;OK | ERROR&quot;,
+  &quot;duration_ms&quot;: 0,
+  &quot;spans&quot;: [
+    {
+      &quot;span_id&quot;: &quot;string&quot;,
+      &quot;parent_id&quot;: &quot;string | null&quot;,
+      &quot;service&quot;: &quot;payments-monolith&quot;,
+      &quot;symbol_fqn&quot;: &quot;com.bank.payments.PaymentService#authorise(PaymentRequest)&quot;,
+      &quot;kind&quot;: &quot;HTTP_IN | INTERNAL | DB | KAFKA_OUT | HTTP_OUT&quot;,
+      &quot;start_offset_ms&quot;: 0,
+      &quot;duration_ms&quot;: 0,
+      &quot;status&quot;: &quot;OK | ERROR&quot;,
+      &quot;attributes&quot;: { &quot;db.table&quot;: &quot;PAYMENT&quot;, &quot;http.status&quot;: 201 }   // redacted before return
+    }
+  ],
+  &quot;redactions&quot;: 0,
+  &quot;truncated&quot;: false
+}</code></pre></div><p class="cv-text">Linking spans to graph symbols through <code>symbol_fqn</code> is what makes get_api_flow (static) and get_trace (runtime) comparable, for example to check that a new microservice behaves like the monolith path it replaced.</p></div></section><section class="cv-sec d0" id="resources-and-prompts"><h2>Resources and prompts</h2><div class="cv-stack"><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Type</th><th>Name</th><th>Purpose</th></tr></thead><tbody><tr class=""><td>Resource</td><td><code>codegraph://index/status</code></td><td>Index commit, HEAD, stale files; a user can attach it to a chat.</td></tr><tr class=""><td>Resource template</td><td><code>codegraph://class/{fqn}</code></td><td>Cached class summary as Markdown, attachable like a file.</td></tr><tr class=""><td>Resource template</td><td><code>flowscope://api/{api}/latest</code></td><td>Latest redacted trace for an endpoint (optional).</td></tr><tr class=""><td>Prompt</td><td><code>plan_service_extraction(module)</code></td><td>Guided run: map APIs, shared classes, tables and topics, then propose service boundaries.</td></tr><tr class=""><td>Prompt</td><td><code>explain_api(api)</code></td><td>Static flow plus runtime trace, flag spans with no matching symbol.</td></tr><tr class=""><td>Prompt</td><td><code>impact_review(changed_files)</code></td><td>Impact analysis and tests to run before review.</td></tr></tbody></table></div><p class="cv-text">Tools are for the model to call; resources and prompts are for the human to pick (in Claude Code, MCP prompts appear as slash commands).</p></div></section><section class="cv-sec d0" id="transports-stdio-vs-streamable-http"><h2>Transports: stdio vs Streamable HTTP</h2><div class="cv-stack"><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Aspect</th><th>stdio (default)</th><th>Streamable HTTP</th></tr></thead><tbody><tr class=""><td>Who starts it</td><td>The client spawns it as a child process</td><td>You run it as a service</td></tr><tr class=""><td>Users</td><td>One developer, one process per client</td><td>Many clients and developers</td></tr><tr class=""><td>Network exposure</td><td>None; JSON-RPC over stdin/stdout</td><td>An HTTP endpoint (default path <code>/mcp</code>)</td></tr><tr class=""><td>Auth</td><td>OS user; nothing to configure</td><td>Bearer token or OAuth, TLS, ideally behind a reverse proxy</td></tr><tr class=""><td>Index location</td><td>Next to the repo on the same machine</td><td>Central copy; must be kept in sync with each branch</td></tr><tr class=""><td>Ops</td><td>Nothing to deploy; restarts with the client</td><td>Health checks, logs, scaling, upgrades</td></tr><tr class=""><td>Pitfalls</td><td>Never print to stdout; log to stderr</td><td>Bind 127.0.0.1 locally; DNS-rebinding protection; request size limits</td></tr><tr class=""><td>Use when</td><td>Client code, laptop or VDI, personal workflow</td><td>Shared index for a team, or clients that cannot spawn processes</td></tr></tbody></table></div><div class="cv-callout "><strong class="cv-lead">Recommendation<!-- --> </strong>Use stdio for bank-client code. Add Streamable HTTP only for a team instance inside the client network, behind TLS and token or OAuth auth, and only if policy allows it. SSE is deprecated in the MCP spec and clients; do not build on it.</div><p class="cv-text">SDK notes (v2): <code>mcp.run()</code> defaults to stdio; <code>mcp.run(transport=&quot;streamable-http&quot;, host=..., port=...)</code> serves HTTP. Options such as stateless_http and json_response also go on run(). In v1.x, host and port were constructor settings.</p></div></section><section class="cv-sec d0" id="registering-the-server-in-each-client"><h2>Registering the server in each client</h2><div class="cv-stack"><section class="cv-sec d1" id="claude-code-cli"><h3>Claude Code: CLI</h3><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code># stdio, local scope (only you, this project). Options go before the name; the server command goes after --
+claude mcp add --transport stdio --env CODEGRAPH_DB=.codegraph/graph.db codegraph -- python /opt/codegraph-mcp/server.py
+
+# same server, shared with the team through the repo&#x27;s .mcp.json
+claude mcp add --transport stdio --scope project codegraph -- python /opt/codegraph-mcp/server.py
+
+# shared Streamable HTTP instance (only if one is approved)
+claude mcp add --transport http codegraph-shared https://codegraph.internal.example/mcp \
+  --header &quot;Authorization: Bearer $CODEGRAPH_TOKEN&quot;
+
+# check
+claude mcp list            # shows Connected / Failed to connect / Pending approval
+claude mcp get codegraph
+# inside a session: /mcp</code></pre></div><p class="cv-text">Scopes: local (default, only you in this project), project (written to <code>.mcp.json</code> in the repo root, shared through git), user (all your projects, in <code>~/.claude.json</code>). Startup timeout is set with the <code>MCP_TIMEOUT</code> environment variable.</p></div></section><section class="cv-sec d1" id="claude-code-project-mcp-json"><h3>Claude Code: project .mcp.json</h3><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>// &lt;repo&gt;/.mcp.json  (project scope, committed; Claude Code asks each user to approve it)
+{
+  &quot;mcpServers&quot;: {
+    &quot;codegraph&quot;: {
+      &quot;type&quot;: &quot;stdio&quot;,
+      &quot;command&quot;: &quot;python&quot;,
+      &quot;args&quot;: [&quot;/opt/codegraph-mcp/server.py&quot;],
+      &quot;env&quot;: { &quot;CODEGRAPH_DB&quot;: &quot;.codegraph/graph.db&quot; },
+      &quot;timeout&quot;: 30000
+    },
+    &quot;codegraph-shared&quot;: {
+      &quot;type&quot;: &quot;http&quot;,
+      &quot;url&quot;: &quot;https://codegraph.internal.example/mcp&quot;,
+      &quot;headers&quot;: { &quot;Authorization&quot;: &quot;Bearer ${CODEGRAPH_TOKEN}&quot; }
+    }
+  }
+}
+// Claude Code sets CLAUDE_PROJECT_DIR in the server&#x27;s environment, so the server
+// finds the repo root itself. &quot;timeout&quot; is the per-tool-call limit in ms (ILLUSTRATIVE EXAMPLE value).</code></pre></div><p class="cv-text">A remote entry needs <code>&quot;type&quot;: &quot;http&quot;</code>; an entry with a url but no type is treated as stdio and skipped. <code>${VAR}</code> expansion keeps tokens out of the file.</p></div></section><section class="cv-sec d1" id="qwen-coding-agent-cli"><h3>Qwen coding-agent CLI</h3><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code># ~/.agent/config.yaml or &lt;repo&gt;/.agent/config.yaml  (Qwen coding-agent CLI, format from its LLD)
+mcp-servers:
+  codegraph:
+    transport: stdio                      # or streamable-http
+    command: [&quot;python&quot;, &quot;/opt/codegraph-mcp/server.py&quot;]
+    env:
+      CODEGRAPH_REPO: &quot;.&quot;
+      CODEGRAPH_DB: &quot;.codegraph/graph.db&quot;
+    timeout: 10s                          # ILLUSTRATIVE EXAMPLE
+    fallback: grep                        # if the server is down
+    # url: https://codegraph.internal.example/mcp
+    # headers: { Authorization: &quot;Bearer ${CODEGRAPH_TOKEN}&quot; }
+
+permissions:
+  allow:
+    - &quot;codegraph:find_symbol&quot;
+    - &quot;codegraph:get_callers&quot;
+    - &quot;codegraph:get_callees&quot;
+    - &quot;codegraph:get_api_flow&quot;
+    - &quot;codegraph:get_class_summary&quot;
+    - &quot;codegraph:impact_analysis&quot;
+    - &quot;codegraph:index_status&quot;
+  ask:
+    - &quot;codegraph:get_trace&quot;               # trace data, even redacted
+    - &quot;codegraph:reindex&quot;                 # writes the index</code></pre></div><p class="cv-text">This is Vivek&#x27;s own CLI, so the format follows its LLD config. Its earlier example launched a Java jar; the command is now the Python server.</p></div></section><div class="cv-grid c2"><div class="cv-cell"><section class="cv-sec d1" id="cursor-cursor-mcp-json"><h3>Cursor: .cursor/mcp.json</h3><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>// &lt;repo&gt;/.cursor/mcp.json  (project)   or   ~/.cursor/mcp.json  (global)
+{
+  &quot;mcpServers&quot;: {
+    &quot;codegraph&quot;: {
+      &quot;type&quot;: &quot;stdio&quot;,
+      &quot;command&quot;: &quot;python&quot;,
+      &quot;args&quot;: [&quot;/opt/codegraph-mcp/server.py&quot;],
+      &quot;env&quot;: { &quot;CODEGRAPH_REPO&quot;: &quot;${workspaceFolder}&quot; }
+    },
+    &quot;codegraph-shared&quot;: {
+      &quot;url&quot;: &quot;https://codegraph.internal.example/mcp&quot;,
+      &quot;headers&quot;: { &quot;Authorization&quot;: &quot;Bearer ${env:CODEGRAPH_TOKEN}&quot; }
+    }
+  }
+}</code></pre></div></div></section></div><div class="cv-cell"><section class="cv-sec d1" id="vs-code-vscode-mcp-json"><h3>VS Code: .vscode/mcp.json</h3><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:420px"><code>// &lt;repo&gt;/.vscode/mcp.json  (VS Code editor format: top-level &quot;servers&quot;, supports &quot;inputs&quot;)
+{
+  &quot;inputs&quot;: [
+    { &quot;type&quot;: &quot;promptString&quot;, &quot;id&quot;: &quot;codegraph-token&quot;, &quot;description&quot;: &quot;CodeGraph MCP token&quot;, &quot;password&quot;: true }
+  ],
+  &quot;servers&quot;: {
+    &quot;codegraph&quot;: {
+      &quot;type&quot;: &quot;stdio&quot;,
+      &quot;command&quot;: &quot;python&quot;,
+      &quot;args&quot;: [&quot;/opt/codegraph-mcp/server.py&quot;],
+      &quot;env&quot;: { &quot;CODEGRAPH_REPO&quot;: &quot;${workspaceFolder}&quot; }
+    },
+    &quot;codegraph-shared&quot;: {
+      &quot;type&quot;: &quot;http&quot;,
+      &quot;url&quot;: &quot;https://codegraph.internal.example/mcp&quot;,
+      &quot;headers&quot;: { &quot;Authorization&quot;: &quot;Bearer ${input:codegraph-token}&quot; }
+    }
+  }
+}
+
+// Newer Copilot setups: workspace-root .mcp.json with &quot;mcpServers&quot; (portable format, no &quot;inputs&quot;)
+{
+  &quot;mcpServers&quot;: {
+    &quot;codegraph&quot;: { &quot;type&quot;: &quot;stdio&quot;, &quot;command&quot;: &quot;python&quot;, &quot;args&quot;: [&quot;/opt/codegraph-mcp/server.py&quot;], &quot;tools&quot;: [&quot;*&quot;] }
+  }
+}</code></pre></div></div></section></div></div><ul class="cv-ul"><li>Cursor reads <code>.cursor/mcp.json</code> (project) and <code>~/.cursor/mcp.json</code> (global), and interpolates <code>${env:NAME}</code> and <code>${workspaceFolder}</code>.</li><li>VS Code&#x27;s <code>.vscode/mcp.json</code> uses a top-level <code>servers</code> key and supports password <code>inputs</code>. Current VS Code docs say this format belongs to the Local harness, which is deprecated and goes away in February 2027; for new Copilot setups they point to a workspace-root <code>.mcp.json</code> with <code>mcpServers</code>.</li><li>Use an absolute path to the right Python (a venv or <code>uv run</code>), because IDEs often start servers with a minimal PATH.</li></ul></div></section><section class="cv-sec d0" id="auth-and-security-for-client-code"><h2>Auth and security for client code</h2><div class="cv-stack"><div class="cv-callout warning"><strong class="cv-lead">The real boundary is the tool result.<!-- --> </strong>Whatever a tool returns goes into the client&#x27;s prompt, and for Claude Code that prompt goes to Anthropic. Redaction and small results on the server are the egress control. Confirm with the client and employer what may be sent to Claude before using this on client code.</div><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Control</th><th>How</th></tr></thead><tbody><tr class=""><td>Local by default</td><td>stdio only; no listening port; index and cache on the same machine as the repo.</td></tr><tr class=""><td>HTTP only behind auth</td><td>TLS plus a bearer token or OAuth (SDK <code>auth=</code> / <code>token_verifier=</code>, or a gateway); bind 127.0.0.1 when local; per-user tokens, short-lived.</td></tr><tr class=""><td>Read-only tools</td><td>SQLite opened with <code>mode=ro</code>; no file writes, no shell; readOnlyHint on every tool except reindex.</td></tr><tr class=""><td>One mutating tool</td><td>reindex writes only <code>.codegraph/</code>, runs the indexer as a subprocess, and clients are set to ask before calling it.</td></tr><tr class=""><td>Path allowlist</td><td>Every path resolved under the repo root; <code>..</code> and symlinks out of it rejected; deny globs for <code>.env</code>, <code>*secret*</code>, prod configs, keystores.</td></tr><tr class=""><td>Source minimisation</td><td>Tools return signatures, locations and summaries; any snippet is capped in lines and opt-in.</td></tr><tr class=""><td>Secret and PII redaction</td><td>Recursive masking of sensitive keys and patterns (keys, tokens, private keys, emails, card or account-like numbers) on every result, trace attributes included.</td></tr><tr class=""><td>No external calls</td><td>The server calls only local SQLite, FlowScope and optionally self-hosted Qwen; never an external LLM.</td></tr><tr class=""><td>Audit log</td><td>JSONL per call: time, client, tool, hash of args, result size, duration, redaction count, error code; no code or trace payloads.</td></tr><tr class=""><td>Prompt-injection hygiene</td><td>Comments and strings from the codebase are data; summaries strip instruction-like text and the tool descriptions say so.</td></tr><tr class=""><td>Supply chain</td><td>Pinned dependencies, the SDK from PyPI, server code reviewed, run under the developer&#x27;s own account.</td></tr><tr class=""><td>Policy confirmation</td><td>Written OK from the client on: running a local MCP server, what may reach Claude, trace environments allowed, audit retention.</td></tr></tbody></table></div></div></section><section class="cv-sec d0" id="caching"><h2>Caching</h2><div class="cv-stack"><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Cache</th><th>Key</th><th>Value</th><th>Invalidation</th><th>Size (ILLUSTRATIVE EXAMPLE)</th></tr></thead><tbody><tr class=""><td>Class summary</td><td>fqn + file SHA-256 + summariser version</td><td>summary text, source (local-qwen or static)</td><td>File hash changes or summariser version bumps</td><td>Persistent, SQLite</td></tr><tr class=""><td>Query result</td><td>tool + normalised args + index_commit</td><td>result pages</td><td>Cleared on reindex (new index_commit); LRU</td><td>500 entries in memory</td></tr><tr class=""><td>Trace</td><td>api + env, or trace_id</td><td>redacted trace</td><td>TTL for &#x27;latest&#x27;; by-id entries do not change</td><td>15 min TTL for latest</td></tr><tr class=""><td>Parse</td><td>file SHA-256</td><td>symbols and edges for that file</td><td>File content changes; incremental reindex re-parses only changed files</td><td>Part of the index</td></tr></tbody></table></div><ul class="cv-ul"><li>Keying summaries by file hash, not commit, means a commit that does not touch a file keeps its summary.</li><li>Paging cursors embed index_commit, so a cursor from before a reindex fails cleanly with CURSOR_EXPIRED.</li><li>Summaries are generated by self-hosted Qwen in a background job or on first request; Claude never pays for them.</li><li>Client-side prompt caching benefits from a stable tool list, so tool schemas change only with a version bump.</li></ul></div></section><section class="cv-sec d0" id="failure-handling"><h2>Failure handling</h2><div class="cv-stack"><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Failure</th><th>Detection</th><th>Behaviour</th></tr></thead><tbody><tr class=""><td>Stale index</td><td>index_commit differs from git HEAD; stale_files from git diff</td><td>Answer anyway with meta.stale and stale_files; the model can call reindex (approved) or read those files directly.</td></tr><tr class=""><td>Index missing</td><td>No SQLite file at startup</td><td>Tools return INDEX_MISSING with hint to call reindex(full=true).</td></tr><tr class=""><td>Parse failure</td><td>tree-sitter error nodes per file</td><td>Keep the last good rows for that file, record it in parse_errors, mark edges from it as by-name; reindex returns status partial.</td></tr><tr class=""><td>Ambiguous name</td><td>More than one match for an exact lookup</td><td>SYMBOL_AMBIGUOUS with up to 10 candidates; the model retries with an id.</td></tr><tr class=""><td>Not found</td><td>No rows</td><td>SYMBOL_NOT_FOUND with a hint to try find_symbol with a shorter query.</td></tr><tr class=""><td>Timeouts</td><td>Per-call deadline (FlowScope 10 s, ILLUSTRATIVE EXAMPLE)</td><td>UPSTREAM_TIMEOUT, retryable; get_trace suggests get_api_flow as the static fallback.</td></tr><tr class=""><td>FlowScope down</td><td>Connection error</td><td>UPSTREAM_UNAVAILABLE; graph tools keep working.</td></tr><tr class=""><td>Large results</td><td>Item cap and character budget (50 items, 8,000 chars, ILLUSTRATIVE EXAMPLE)</td><td>Truncate, set truncated=true and next_cursor; depth caps on graph walks; never one huge blob.</td></tr><tr class=""><td>Index swap during a query</td><td>reindex in progress</td><td>Indexer writes a new file and swaps atomically; readers keep the old snapshot until done.</td></tr><tr class=""><td>Bad arguments</td><td>Schema validation in the SDK</td><td>Validation error naming the field; INVALID_ARGUMENT for cross-field rules.</td></tr><tr class=""><td>Server crash</td><td>Client sees the process exit</td><td>Client restarts it on next use; Qwen CLI falls back to grep; Claude Code shows the server as failed in /mcp.</td></tr></tbody></table></div><p class="cv-text">Errors are raised as tool errors (the model sees them and can recover), with a JSON body: code, message, retryable, hint and optional candidates. Protocol-level errors are kept for real protocol faults.</p></div></section><section class="cv-sec d0" id="observability"><h2>Observability</h2><div class="cv-stack"><dl class="cv-props"><div><dt>Per call</dt><dd>tool, client name, duration, result size, items, truncated, cache hit, redactions, error code</dd></div><div><dt>Index health</dt><dd>index age in commits, stale file count, parse error count, last reindex duration</dd></div><div><dt>Usefulness</dt><dd>share of sessions where Claude read a whole file after a graph call (a sign the answer was not enough)</dd></div><div><dt>Export</dt><dd>Audit JSONL locally; optional OpenTelemetry spans with metadata only</dd></div></dl></div></section><section class="cv-sec d0" id="python-skeleton-mcp-python-sdk"><h2>Python skeleton (MCP Python SDK)</h2><div class="cv-stack"><div class="cv-callout info"><strong class="cv-lead">SDK version check.<!-- --> </strong>The official SDK&#x27;s v2 renamed FastMCP to MCPServer (<code>from mcp.server.mcpserver import MCPServer</code>). v1.x still uses <code>from mcp.server.fastmcp import FastMCP</code> with the same decorators, and stays in maintenance. Pin one: <code>mcp&gt;=2</code> for new code, or <code>mcp&gt;=1.28,&lt;2</code> to stay on FastMCP.</div><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:720px"><code>&quot;&quot;&quot;CodeGraph + FlowScope MCP server (skeleton).
+
+Install:  pip install &quot;mcp[cli]&quot;        (MCP Python SDK v2, Python 3.11+)
+Inspect:  uv run mcp dev server.py      (MCP Inspector)
+Run:      python server.py              (stdio, default)
+          MCP_TRANSPORT=http python server.py
+&quot;&quot;&quot;
+from __future__ import annotations
+
+import asyncio, base64, fnmatch, hashlib, json, logging, os, re, sqlite3, subprocess, sys, time
+from collections import OrderedDict
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, Field
+
+# SDK v2 (FastMCP was renamed MCPServer). On SDK v1.x use instead:
+#   from mcp.server.fastmcp import FastMCP as MCPServer, Context
+#   from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.mcpserver import MCPServer, Context
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import ToolAnnotations
+
+# stdio carries JSON-RPC on stdout: log to stderr only.
+logging.basicConfig(stream=sys.stderr, level=logging.INFO)
+log = logging.getLogger(&quot;codegraph-mcp&quot;)
+
+REPO_ROOT = Path(os.environ.get(&quot;CODEGRAPH_REPO&quot;) or os.environ.get(&quot;CLAUDE_PROJECT_DIR&quot;, &quot;.&quot;)).resolve()
+DB_PATH = Path(os.environ.get(&quot;CODEGRAPH_DB&quot;, REPO_ROOT / &quot;.codegraph&quot; / &quot;graph.db&quot;))
+AUDIT_LOG = REPO_ROOT / &quot;.codegraph&quot; / &quot;audit.jsonl&quot;
+MAX_ITEMS = 50        # ILLUSTRATIVE EXAMPLE
+MAX_CHARS = 8_000     # ILLUSTRATIVE EXAMPLE result budget per call
+FLOWSCOPE_TIMEOUT_S = 10   # ILLUSTRATIVE EXAMPLE
+DENY_GLOBS = (&quot;*/.env&quot;, &quot;*secret*&quot;, &quot;*/application-prod*.yml&quot;, &quot;*.jks&quot;, &quot;*.p12&quot;, &quot;*.pem&quot;)
+
+
+# ---------------------------------------------------------------- state
+class QueryCache:
+    &quot;&quot;&quot;LRU keyed by (tool, args, index_commit). Cleared on reindex.&quot;&quot;&quot;
+    def __init__(self, max_entries: int = 500):   # ILLUSTRATIVE EXAMPLE
+        self._d: OrderedDict[str, Any] = OrderedDict()
+        self._max = max_entries
+
+    @staticmethod
+    def key(tool: str, args: dict, commit: str) -&gt; str:
+        return hashlib.sha256(json.dumps([tool, args, commit], sort_keys=True).encode()).hexdigest()
+
+    def get(self, k: str) -&gt; Any | None:
+        if k in self._d:
+            self._d.move_to_end(k)
+            return self._d[k]
+        return None
+
+    def put(self, k: str, v: Any) -&gt; None:
+        self._d[k] = v
+        self._d.move_to_end(k)
+        if len(self._d) &gt; self._max:
+            self._d.popitem(last=False)
+
+    def clear(self) -&gt; None:
+        self._d.clear()
+
+
+class FlowScopeClient:
+    &quot;&quot;&quot;Thin adapter over FlowScope. Maps its output to the assumed Trace shape.&quot;&quot;&quot;
+    def __init__(self, base_url: str | None):
+        self.base_url = base_url
+
+    def latest_trace(self, api: str, env: str) -&gt; dict: ...
+    def trace_by_id(self, trace_id: str) -&gt; dict: ...
+
+
+@dataclass
+class AppState:
+    db: sqlite3.Connection | None
+    cache: QueryCache
+    flowscope: FlowScopeClient
+    index_commit: str
+
+
+def git_head() -&gt; str:
+    try:
+        return subprocess.run([&quot;git&quot;, &quot;-C&quot;, str(REPO_ROOT), &quot;rev-parse&quot;, &quot;HEAD&quot;],
+                              capture_output=True, text=True, timeout=5).stdout.strip() or &quot;unknown&quot;
+    except Exception:
+        return &quot;unknown&quot;
+
+
+def open_index() -&gt; tuple[sqlite3.Connection | None, str]:
+    if not DB_PATH.exists():
+        return None, &quot;none&quot;
+    db = sqlite3.connect(f&quot;file:{DB_PATH}?mode=ro&quot;, uri=True, check_same_thread=False)  # read-only
+    db.row_factory = sqlite3.Row
+    row = db.execute(&quot;select value from meta where key = &#x27;index_commit&#x27;&quot;).fetchone()
+    return db, (row[0] if row else &quot;unknown&quot;)
+
+
+@asynccontextmanager
+async def lifespan(server: MCPServer) -&gt; AsyncIterator[AppState]:
+    db, commit = open_index()
+    if db is None:
+        log.warning(&quot;No index at %s; call reindex(full=true) or run the indexer&quot;, DB_PATH)
+    try:
+        yield AppState(db, QueryCache(), FlowScopeClient(os.environ.get(&quot;FLOWSCOPE_URL&quot;)), commit)
+    finally:
+        if db:
+            db.close()
+
+
+mcp = MCPServer(
+    &quot;codegraph&quot;,
+    instructions=(&quot;Read-only code graph of a Java/Spring Boot repo plus per-API traces. &quot;
+                  &quot;Start with find_symbol, then get_callers/get_callees or get_api_flow. &quot;
+                  &quot;Prefer get_class_summary over reading whole files. Check meta.stale.&quot;),
+    version=&quot;0.1.0&quot;,
+    lifespan=lifespan,
+)
+
+READ_ONLY = ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False)
+
+
+# ---------------------------------------------------------------- helpers
+def st(ctx: Context) -&gt; AppState:
+    return ctx.request_context.lifespan_context
+
+
+def fail(code: str, message: str, retryable: bool = False, **extra: Any) -&gt; ToolError:
+    return ToolError(json.dumps({&quot;code&quot;: code, &quot;message&quot;: message, &quot;retryable&quot;: retryable, **extra}))
+
+
+def require_index(s: AppState) -&gt; sqlite3.Connection:
+    if s.db is None:
+        raise fail(&quot;INDEX_MISSING&quot;, &quot;No CodeGraph index yet.&quot;, hint=&quot;Call reindex with full=true.&quot;)
+    return s.db
+
+
+def safe_path(rel: str) -&gt; Path:
+    p = (REPO_ROOT / rel).resolve()
+    if not p.is_relative_to(REPO_ROOT) or any(fnmatch.fnmatch(str(p), g) for g in DENY_GLOBS):
+        raise fail(&quot;PATH_NOT_ALLOWED&quot;, f&quot;{rel} is outside the allowlist&quot;)
+    return p
+
+
+SENSITIVE_KEYS = {&quot;password&quot;, &quot;secret&quot;, &quot;token&quot;, &quot;authorization&quot;, &quot;iban&quot;, &quot;account_number&quot;, &quot;card_number&quot;, &quot;email&quot;}
+PATTERNS = [
+    re.compile(r&quot;(?i)(password|secret|token|api[_-]?key)\s*[:=]\s*\S+&quot;),
+    re.compile(r&quot;-----BEGIN [A-Z ]*PRIVATE KEY-----&quot;),
+    re.compile(r&quot;[\w.+-]+@[\w-]+\.[\w.]+&quot;),       # email
+    re.compile(r&quot;\b\d{12,19}\b&quot;),                   # card / account-like numbers
+]
+
+
+def redact(obj: Any) -&gt; tuple[Any, int]:
+    &quot;&quot;&quot;Recursively mask sensitive keys and patterns. Returns (clean, count).&quot;&quot;&quot;
+    if isinstance(obj, dict):
+        out, n = {}, 0
+        for k, v in obj.items():
+            if k.lower() in SENSITIVE_KEYS:
+                out[k], n = &quot;[REDACTED]&quot;, n + 1
+            else:
+                out[k], m = redact(v)
+                n += m
+        return out, n
+    if isinstance(obj, list):
+        pairs = [redact(v) for v in obj]
+        return [p[0] for p in pairs], sum(p[1] for p in pairs)
+    if isinstance(obj, str):
+        n = 0
+        for p in PATTERNS:
+            obj, k = p.subn(&quot;[REDACTED]&quot;, obj)
+            n += k
+        return obj, n
+    return obj, 0
+
+
+def audit(tool: str, args: dict, chars: int, t0: float, redactions: int = 0, error: str | None = None) -&gt; None:
+    rec = {&quot;ts&quot;: time.time(), &quot;tool&quot;: tool,
+           &quot;args_sha&quot;: hashlib.sha256(json.dumps(args, sort_keys=True).encode()).hexdigest()[:16],
+           &quot;chars&quot;: chars, &quot;ms&quot;: round((time.perf_counter() - t0) * 1000, 1),
+           &quot;redactions&quot;: redactions, &quot;error&quot;: error}           # metadata only, never code
+    AUDIT_LOG.parent.mkdir(parents=True, exist_ok=True)
+    with AUDIT_LOG.open(&quot;a&quot;) as f:
+        f.write(json.dumps(rec) + &quot;\n&quot;)
+
+
+def encode_cursor(offset: int, commit: str) -&gt; str:
+    return base64.urlsafe_b64encode(f&quot;{offset}:{commit}&quot;.encode()).decode()
+
+
+def decode_cursor(cursor: str | None, commit: str) -&gt; int:
+    if not cursor:
+        return 0
+    offset, c = base64.urlsafe_b64decode(cursor).decode().split(&quot;:&quot;, 1)
+    if c != commit:
+        raise fail(&quot;CURSOR_EXPIRED&quot;, &quot;Index changed since this cursor.&quot;, retryable=True, hint=&quot;Repeat the query.&quot;)
+    return int(offset)
+
+
+# ---------------------------------------------------------------- models
+class SymbolRef(BaseModel):
+    id: str
+    kind: Literal[&quot;class&quot;, &quot;interface&quot;, &quot;enum&quot;, &quot;record&quot;, &quot;method&quot;, &quot;constructor&quot;, &quot;api&quot;]
+    fqn: str
+    signature: str | None = None
+    file: str
+    line_start: int
+    line_end: int
+    module: str | None = None
+
+
+class ResultMeta(BaseModel):
+    index_commit: str
+    head_commit: str
+    stale: bool
+    truncated: bool = False
+    next_cursor: str | None = None
+
+
+class FindSymbolResult(BaseModel):
+    items: list[SymbolRef]
+    meta: ResultMeta
+
+
+class Edge(BaseModel):
+    from_: SymbolRef = Field(alias=&quot;from&quot;)
+    to: SymbolRef
+    file: str
+    line: int
+    depth: int
+    resolution: Literal[&quot;exact&quot;, &quot;by-name&quot;, &quot;interface-dispatch&quot;] = &quot;exact&quot;
+
+
+class CallGraphResult(BaseModel):
+    root: SymbolRef
+    edges: list[Edge]
+    meta: ResultMeta
+
+
+def meta(s: AppState, **kw: Any) -&gt; ResultMeta:
+    head = git_head()
+    return ResultMeta(index_commit=s.index_commit, head_commit=head, stale=head != s.index_commit, **kw)
+
+
+# ---------------------------------------------------------------- tools
+@mcp.tool(annotations=READ_ONLY)
+def find_symbol(
+    ctx: Context,
+    query: Annotated[str, Field(min_length=2, max_length=200, description=&quot;Simple or fully-qualified name&quot;)],
+    kind: Literal[&quot;any&quot;, &quot;class&quot;, &quot;method&quot;, &quot;api&quot;] = &quot;any&quot;,
+    module: str | None = None,
+    limit: Annotated[int, Field(ge=1, le=MAX_ITEMS)] = 20,
+    cursor: str | None = None,
+) -&gt; FindSymbolResult:
+    &quot;&quot;&quot;Find classes, methods or REST endpoints by name. Returns locations and signatures, not source.&quot;&quot;&quot;
+    t0, s = time.perf_counter(), st(ctx)
+    db = require_index(s)
+    args = {&quot;query&quot;: query, &quot;kind&quot;: kind, &quot;module&quot;: module, &quot;limit&quot;: limit, &quot;cursor&quot;: cursor}
+    key = s.cache.key(&quot;find_symbol&quot;, args, s.index_commit)
+    if (hit := s.cache.get(key)) is not None:
+        return hit
+    offset = decode_cursor(cursor, s.index_commit)
+    rows = db.execute(
+        &quot;&quot;&quot;select id, kind, fqn, signature, file, line_start, line_end, module
+             from symbols
+            where (name like :q || &#x27;%&#x27; or fqn like &#x27;%&#x27; || :q || &#x27;%&#x27;)
+              and (:kind = &#x27;any&#x27; or kind = :kind or (:kind = &#x27;class&#x27; and kind in (&#x27;interface&#x27;,&#x27;enum&#x27;,&#x27;record&#x27;)))
+              and (:module is null or module = :module)
+            order by length(fqn) limit :lim offset :off&quot;&quot;&quot;,
+        {&quot;q&quot;: query, &quot;kind&quot;: kind, &quot;module&quot;: module, &quot;lim&quot;: limit + 1, &quot;off&quot;: offset},
+    ).fetchall()
+    more = len(rows) &gt; limit
+    result = FindSymbolResult(
+        items=[SymbolRef(**dict(r)) for r in rows[:limit]],
+        meta=meta(s, truncated=more, next_cursor=encode_cursor(offset + limit, s.index_commit) if more else None),
+    )
+    s.cache.put(key, result)
+    audit(&quot;find_symbol&quot;, args, len(result.model_dump_json()), t0)
+    return result
+
+
+@mcp.tool(annotations=READ_ONLY)
+def get_callers(ctx: Context, symbol_id: str,
+                depth: Annotated[int, Field(ge=1, le=3)] = 1,
+                include_tests: bool = False,
+                limit: Annotated[int, Field(ge=1, le=MAX_ITEMS)] = 25,
+                cursor: str | None = None) -&gt; CallGraphResult:
+    &quot;&quot;&quot;Who calls this symbol, up to depth hops. Use the id from find_symbol.&quot;&quot;&quot;
+    ...   # recursive CTE over edges(caller_id, callee_id, file, line); same cache/paging as find_symbol
+
+
+@mcp.tool(annotations=READ_ONLY)
+def get_callees(ctx: Context, symbol_id: str,
+                depth: Annotated[int, Field(ge=1, le=3)] = 1,
+                limit: Annotated[int, Field(ge=1, le=MAX_ITEMS)] = 25,
+                cursor: str | None = None) -&gt; CallGraphResult:
+    &quot;&quot;&quot;What this symbol calls, up to depth hops.&quot;&quot;&quot;
+    ...
+
+
+@mcp.tool(annotations=READ_ONLY)
+def get_api_flow(ctx: Context, api: str, depth: Annotated[int, Field(ge=1, le=8)] = 5,
+                 include_trace_ref: bool = False) -&gt; dict:
+    &quot;&quot;&quot;Static call chain for one endpoint (&#x27;POST /v1/payments&#x27;): controller -&gt; service -&gt; repository/clients,
+    plus DB tables, Kafka topics and outbound HTTP it touches.&quot;&quot;&quot;
+    ...
+
+
+@mcp.tool(annotations=READ_ONLY)
+def get_class_summary(ctx: Context, fqn: str, detail: Literal[&quot;brief&quot;, &quot;full&quot;] = &quot;brief&quot;) -&gt; dict:
+    &quot;&quot;&quot;Facts and a short summary for one class. Cheaper than reading the file.&quot;&quot;&quot;
+    s = st(ctx)
+    db = require_index(s)
+    row = db.execute(&quot;select file, file_sha256 from symbols where fqn = ? and kind in &quot;
+                     &quot;(&#x27;class&#x27;,&#x27;interface&#x27;,&#x27;enum&#x27;,&#x27;record&#x27;)&quot;, (fqn,)).fetchone()
+    if row is None:
+        raise fail(&quot;SYMBOL_NOT_FOUND&quot;, f&quot;No class {fqn}&quot;, hint=&quot;Call find_symbol first.&quot;)
+    # 1) static facts from the graph (annotations, public methods, deps, used_by_count)
+    # 2) summary cache keyed by (fqn, file_sha256, summariser_version)
+    # 3) on miss: optional call to self-hosted Qwen (never an external API), else static summary
+    ...
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+async def get_trace(ctx: Context, api: str | None = None, trace_id: str | None = None,
+                    env: Literal[&quot;dev&quot;, &quot;sit&quot;, &quot;uat&quot;] = &quot;sit&quot;,
+                    max_spans: Annotated[int, Field(ge=1, le=200)] = 100) -&gt; dict:
+    &quot;&quot;&quot;Latest FlowScope trace for an API (or one trace by id), redacted and truncated.&quot;&quot;&quot;
+    t0, s = time.perf_counter(), st(ctx)
+    if not (api or trace_id):
+        raise fail(&quot;INVALID_ARGUMENT&quot;, &quot;Pass api or trace_id.&quot;)
+    fetch = (lambda: s.flowscope.trace_by_id(trace_id)) if trace_id else (lambda: s.flowscope.latest_trace(api, env))
+    try:
+        trace = await asyncio.wait_for(asyncio.to_thread(fetch), timeout=FLOWSCOPE_TIMEOUT_S)
+    except asyncio.TimeoutError:
+        raise fail(&quot;UPSTREAM_TIMEOUT&quot;, &quot;FlowScope did not answer in time.&quot;, retryable=True)
+    except ConnectionError:
+        raise fail(&quot;UPSTREAM_UNAVAILABLE&quot;, &quot;FlowScope is unreachable.&quot;, retryable=True,
+                   hint=&quot;Use get_api_flow for the static view.&quot;)
+    trace, n = redact(trace)
+    spans = trace.get(&quot;spans&quot;, [])
+    trace.update(spans=spans[:max_spans], truncated=len(spans) &gt; max_spans, redactions=n)
+    audit(&quot;get_trace&quot;, {&quot;api&quot;: api, &quot;trace_id&quot;: trace_id, &quot;env&quot;: env}, len(json.dumps(trace)), t0, n)
+    return trace
+
+
+@mcp.tool(annotations=READ_ONLY)
+def impact_analysis(ctx: Context, symbol_ids: list[str] | None = None,
+                    changed_files: list[str] | None = None,
+                    depth: Annotated[int, Field(ge=1, le=4)] = 2) -&gt; dict:
+    &quot;&quot;&quot;What a change could break: impacted symbols, APIs, modules and tests to run.&quot;&quot;&quot;
+    files = [safe_path(f) for f in (changed_files or [])]
+    ...
+
+
+@mcp.tool(annotations=READ_ONLY)
+def index_status(ctx: Context) -&gt; dict:
+    &quot;&quot;&quot;Index commit vs HEAD, stale files, sizes and parse error count.&quot;&quot;&quot;
+    ...
+
+
+@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False,
+                                      idempotentHint=True, openWorldHint=False))
+async def reindex(ctx: Context, paths: list[str] | None = None, full: bool = False) -&gt; dict:
+    &quot;&quot;&quot;Re-parse Java files with tree-sitter and refresh the index. Writes only .codegraph/.&quot;&quot;&quot;
+    s = st(ctx)
+    targets = [str(safe_path(p)) for p in (paths or [])]
+    cmd = [sys.executable, &quot;-m&quot;, &quot;codegraph.indexer&quot;, &quot;--repo&quot;, str(REPO_ROOT), &quot;--db&quot;, str(DB_PATH)]
+    cmd += [&quot;--full&quot;] if full else ([&quot;--files&quot;, *targets] if targets else [&quot;--changed-since&quot;, s.index_commit])
+    proc = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.PIPE,
+                                                stderr=asyncio.subprocess.PIPE)
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), timeout=600)   # ILLUSTRATIVE EXAMPLE
+    except asyncio.TimeoutError:
+        proc.kill()
+        raise fail(&quot;REINDEX_TIMEOUT&quot;, &quot;Indexer took too long.&quot;, retryable=True, hint=&quot;Pass fewer paths.&quot;)
+    report = json.loads(out or b&quot;{}&quot;)   # indexer prints {files_parsed, parse_errors[], index_commit}
+    if s.db:
+        s.db.close()
+    s.db, s.index_commit = open_index()   # swap to the new read-only snapshot
+    s.cache.clear()                       # query cache is bound to index_commit
+    status = &quot;ok&quot; if proc.returncode == 0 and not report.get(&quot;parse_errors&quot;) else &quot;partial&quot;
+    return {&quot;status&quot;: status if proc.returncode in (0, 2) else &quot;failed&quot;, **report}
+
+
+# ---------------------------------------------------------------- resources and prompts
+@mcp.resource(&quot;codegraph://index/status&quot;)
+def status_resource() -&gt; str:
+    &quot;&quot;&quot;Index status as JSON, for clients that attach resources.&quot;&quot;&quot;
+    ...
+
+
+@mcp.resource(&quot;codegraph://class/{fqn}&quot;)
+def class_resource(fqn: str) -&gt; str:
+    &quot;&quot;&quot;Cached class summary as Markdown.&quot;&quot;&quot;
+    ...
+
+
+@mcp.prompt()
+def plan_service_extraction(module: str) -&gt; str:
+    return (f&quot;Map module {module} for extraction into a microservice. Use find_symbol and get_api_flow for each &quot;
+            &quot;endpoint, impact_analysis for shared classes, and list DB tables and Kafka topics it owns. &quot;
+            &quot;Return candidate service boundaries, API contracts and risks. Do not read whole files.&quot;)
+
+
+@mcp.prompt()
+def explain_api(api: str) -&gt; str:
+    return (f&quot;Explain {api}: call get_api_flow, then get_trace in sit, and compare the static chain with the &quot;
+            &quot;runtime spans. Flag any span with no matching symbol.&quot;)
+
+
+# ---------------------------------------------------------------- entry point
+if __name__ == &quot;__main__&quot;:
+    if os.environ.get(&quot;MCP_TRANSPORT&quot;, &quot;stdio&quot;) == &quot;http&quot;:
+        # Streamable HTTP, endpoint /mcp. Bind loopback; put TLS + auth in front for anything shared
+        # (SDK auth=/token_verifier= on the constructor, or a gateway). On SDK v1.x host/port are
+        # constructor settings, not run() arguments.
+        mcp.run(transport=&quot;streamable-http&quot;, host=&quot;127.0.0.1&quot;, port=8765)
+    else:
+        mcp.run()   # stdio</code></pre></div><p class="cv-text">Type hints and Pydantic models become each tool&#x27;s input and output schema. Graph queries other than find_symbol are left as stubs for CodeGraph&#x27;s own SQL.</p></div></section><section class="cv-sec d0" id="2-minute-interview-explanation"><h2>2-minute interview explanation</h2><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:520px"><code>&quot;On a bank&#x27;s monolith-to-microservices migration, the expensive part of using AI wasn&#x27;t the coding, it was context. Claude would read whole 2,000-line classes to answer &#x27;who calls this&#x27;. So I built a small MCP server in Python that sits in front of two of my tools.
+
+The first is CodeGraph. It parses the Java and Spring Boot code with tree-sitter into a SQLite graph of classes, methods, REST endpoints and call edges. The second is FlowScope, which gives me per-API runtime traces.
+
+The MCP server exposes them as about ten read-only tools: find_symbol, get_callers, get_callees, get_api_flow, get_class_summary, get_trace, plus impact_analysis and reindex. Each has a strict JSON schema, returns locations and signatures instead of source, pages large results and tells the model if the index is stale against git HEAD.
+
+Because it&#x27;s MCP, the same server plugs into Claude Code, my self-hosted Qwen coding CLI, Cursor and VS Code with a few lines of config. By default it runs over stdio on the developer&#x27;s machine, so there&#x27;s no network port and client code never leaves the box. Streamable HTTP is only for a shared team instance behind TLS and token auth.
+
+Security was the main design driver. The tools are read-only, the SQLite file is opened read-only, paths are allowlisted, secrets and PII are redacted before anything goes back to the model, and every call is audit-logged without the code itself. That redaction matters because whatever the tool returns ends up in Claude&#x27;s prompt.
+
+For cost, class summaries are cached by file hash and generated by local Qwen, and query results are cached per index commit and cleared on reindex.
+
+The result is that the model asks precise questions of the graph and gets back small answers. Claude does the coding on a focused context, and I review every change.&quot;</code></pre></div></div></section><section class="cv-sec d0" id="likely-follow-up-questions"><h2>Likely follow-up questions</h2><div class="cv-stack"><div class="cv-rows"><div class="cv-row"><div class="main"><strong>Why MCP instead of a REST API or an IDE plugin?</strong><div class="d">One server and one contract work in Claude Code, my Qwen CLI, Cursor and VS Code. Tools come with schemas the model reads directly, and stdio means no port or auth to run for local use.</div></div></div><div class="cv-row"><div class="main"><strong>How do you keep answers correct when the code changes?</strong><div class="d">The index is stamped with a git commit and every result carries meta.stale and the stale files. Reindex only re-parses changed files and clears the query cache, and cursors expire with the index.</div></div></div><div class="cv-row"><div class="main"><strong>How do you stop client code leaking to Claude?</strong><div class="d">The server only talks to local stores and self-hosted Qwen. Tools return signatures and summaries, not files, and everything is redacted before it reaches the model&#x27;s context. Calls are audit-logged, trace access needs approval, and the client&#x27;s policy decides what may go to Claude at all.</div></div></div><div class="cv-row"><div class="main"><strong>Why tree-sitter and SQLite, not a graph database or embeddings?</strong><div class="d">tree-sitter is fast, tolerant of broken code and needs no build. SQLite is one file, needs no server and handles recursive CTEs for call walks. Embeddings answer &#x27;similar&#x27; questions, but migration work needs exact ones like who calls this, so they are a possible add-on, not the base.</div></div></div></div></div></section><section class="cv-sec d0" id="docs-checked"><h2>Docs checked</h2><div class="cv-stack"><p class="cv-text">Syntax on this page was checked against these official docs on 21 Nov 2026.</p><div class="cv-links"><a class="cv-linkcard" href="https://code.claude.com/docs/en/mcp" target="_blank" rel="noopener"><span><strong>Claude Code: connect to tools via MCP</strong><span class="site">code.claude.com</span></span></a><a class="cv-linkcard" href="https://github.com/modelcontextprotocol/python-sdk" target="_blank" rel="noopener"><span><strong>MCP Python SDK (official)</strong><span class="site">github.com</span></span></a><a class="cv-linkcard" href="https://py.sdk.modelcontextprotocol.io/migration/" target="_blank" rel="noopener"><span><strong>MCP Python SDK docs and v2 migration guide</strong><span class="site">py.sdk.modelcontextprotocol.io</span></span></a><a class="cv-linkcard" href="https://cursor.com/docs/context/mcp" target="_blank" rel="noopener"><span><strong>Cursor: Model Context Protocol</strong><span class="site">cursor.com</span></span></a><a class="cv-linkcard" href="https://code.visualstudio.com/docs/copilot/customization/mcp-servers" target="_blank" rel="noopener"><span><strong>VS Code: add and use MCP servers</strong><span class="site">code.visualstudio.com</span></span></a><a class="cv-linkcard" href="https://code.visualstudio.com/docs/copilot/reference/mcp-configuration" target="_blank" rel="noopener"><span><strong>VS Code: MCP configuration reference</strong><span class="site">code.visualstudio.com</span></span></a><a class="cv-linkcard" href="https://modelcontextprotocol.io/specification/latest" target="_blank" rel="noopener"><span><strong>MCP specification</strong><span class="site">modelcontextprotocol.io</span></span></a></div></div></section></div></div></div>
+<footer><div class="wrap"><p><a href="index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../index.html">⌂ Study Hub</a></p></div></footer>
+<script src="assets/mermaid.min.js"></script>
+<script>if(window.mermaid)mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"neutral",flowchart:{htmlLabels:true}});</script>
+<script src="assets/js/codegraph-flowscope-mcp-hld.js" defer></script>
+<!-- study-hub-kit --><script src="../_hub/kit.js" defer></script>
+</body>
+</html>

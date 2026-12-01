@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My AI Assistant — Guide · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">Ready file · Agent projects · source: Old · My Thinking</p>
+<h1>My AI Assistant — Guide</h1>
+<p class="meta">Converted from Markdown (box: my-ai-assistant/docs/GUIDE.md), Dec 2026. Text unchanged.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>On this page</strong><ol><li><a href="#contents">Contents</a></li><li><a href="#big-picture-ek-request-ka-safar">Big picture: ek request ka safar</a></li><li><a href="#llm-stateless-hai-memory-kahan-rehti-hai">LLM stateless hai, memory kahan rehti hai</a></li><li><a href="#tool-calling-aur-mcp">Tool calling aur MCP</a></li><li><a href="#privacy-options">Privacy options</a></li><li><a href="#code-chalane-wala-agent-aur-usko-optimize-karna">Code chalane wala agent aur usko optimize karna</a></li><li><a href="#kaunsi-file-kya-karti-hai">Kaunsi file kya karti hai</a></li><li><a href="#chalane-ke-steps">Chalane ke steps</a></li><li><a href="#learning-roadmap">Learning roadmap</a></li></ol></nav><article class="md-body"><h1 id="apna-ai-assistant-kaise-kaam-karta-hai">Apna AI Assistant: Kaise Kaam Karta Hai</h1>
+<blockquote>
+<p>ChatGPT/Grok jaisa assistant andar se kaise chalta hai, aur my-ai-assistant (Spring Boot 3.5 + Spring AI 1.1.8 + Ollama) ka code har cheez kahan karta hai.</p>
+</blockquote>
+<h2 id="contents">Contents</h2>
+<ul>
+<li><a href="#big-picture-ek-request-ka-safar">Big picture: ek request ka safar</a></li>
+<li><a href="#llm-stateless-hai-memory-kahan-rehti-hai">LLM stateless hai, memory kahan rehti hai</a></li>
+<li><a href="#tool-calling-aur-mcp">Tool calling aur MCP</a></li>
+<li><a href="#privacy-options">Privacy options</a></li>
+<li><a href="#code-chalane-wala-agent-aur-usko-optimize-karna">Code chalane wala agent aur usko optimize karna</a></li>
+<li><a href="#kaunsi-file-kya-karti-hai">Kaunsi file kya karti hai</a></li>
+<li><a href="#chalane-ke-steps">Chalane ke steps</a></li>
+<li><a href="#learning-roadmap">Learning roadmap</a></li>
+</ul>
+<h2 id="big-picture-ek-request-ka-safar">Big picture: ek request ka safar</h2>
+<div class="cv-diagram"><pre class="mermaid">flowchart TD
+    user([&quot;User&lt;br/&gt;POST /chat&quot;])
+    app[&quot;App layer (Spring Boot)&lt;br/&gt;guardrail, PII mask, memory, system prompt&quot;]
+    llm[&quot;LLM&lt;br/&gt;Ollama (local) ya hosted API&quot;]
+    tools[&quot;Tools / MCP&lt;br/&gt;date-time, web search, run_python, saved scripts, MCP&quot;]
+    answer([&quot;Answer&lt;br/&gt;memory mein save, user ko wapas&quot;])
+    user --&gt;|message| app
+    app --&gt;|prompt + history + tool list| llm
+    llm --&gt;|tool call| tools
+    tools -.-&gt;|result| llm
+    llm --&gt;|final text| answer</pre></div>
+<p>Model sirf ek function hai: text andar, text bahar. Baaki sab kuch (yaad rakhna, live info lana, data safe rakhna, limits lagana) tumhara app layer karta hai. Yahi woh hissa hai jo ek Forward Deployed Engineer customer ke liye banata hai.</p>
+<h2 id="llm-stateless-hai-memory-kahan-rehti-hai">LLM stateless hai, memory kahan rehti hai</h2>
+<p>LLM ko har call pe sirf utna hi pata hota hai jitna us call ke prompt mein bheja gaya. Pichli baat-cheet use yaad nahi rehti. To ChatGPT ko tumhara naam kaise yaad rehta hai? App har baar purani messages wapas prompt mein jod deta hai.</p>
+<ol>
+<li><strong>Request aayi</strong> — <code>{conversationId: &quot;vivek-1&quot;, message: &quot;Mera naam kya hai?&quot;}</code></li>
+<li><strong>Memory load</strong> — <code>MessageChatMemoryAdvisor</code> is conversationId ki last N messages <code>ChatMemory</code> se nikalta hai</li>
+<li><strong>Prompt banta hai</strong> — system prompt + purani messages + nayi message, sab ek saath model ko jaata hai</li>
+<li><strong>Save</strong> — model ka jawab aur user ki message dono memory mein wapas save</li>
+</ol>
+<p><code>MessageWindowChatMemory</code> sirf last 20 messages rakhta hai (config se badlo), taaki prompt model ki context window mein fit rahe. Default repo in-memory hai, restart pe sab bhool jaayega. Persistent chahiye to JDBC repository (Postgres) lagao.</p>
+<blockquote>
+<p>[!NOTE]
+<strong>Khud dekho:</strong> Do alag conversationId se same sawaal poocho: ek ko naam yaad hoga, doosre ko nahi. <code>GET /chat/vivek-1/history</code> se memory seedha app se padh sakte ho, model ko chhue bina.</p>
+</blockquote>
+<h2 id="tool-calling-aur-mcp">Tool calling aur MCP</h2>
+<p>Model ki knowledge training ke time pe freeze ho jaati hai, aur uske paas ghadi ya internet nahi hota. Tool calling se woh bolta hai &quot;mujhe yeh function chalana hai&quot;, aur tumhara code use chalata hai.</p>
+<ol>
+<li>Spring AI har <code>@Tool</code> method ka naam, description aur parameters JSON schema bana ke prompt ke saath bhejta hai.</li>
+<li>Model decide karta hai ki tool chahiye ya nahi. Chahiye to text ki jagah ek tool call return karta hai.</li>
+<li>Spring AI Java method chalata hai (jaise <code>currentDateTime</code> ya <code>webSearch</code>) aur result model ko wapas deta hai.</li>
+<li>Model result padh ke final jawab likhta hai. Yeh loop kai baar chal sakta hai, isliye <code>ToolCallBudget</code> max 5 calls per request lagata hai.</li>
+</ol>
+<p>MCP (Model Context Protocol) tools ka ek standard plug hai. Tools apne app ke andar likhne ki jagah, koi alag MCP server (filesystem, GitHub, database) chalao, aur Spring AI ka MCP client uske tools apne aap ChatClient mein jod deta hai. Server stdio (local process, jaise <code>npx</code>) ya HTTP/SSE se connect hota hai. Project mein filesystem server <code>application.yml</code> mein configured hai, par default band hai.</p>
+<blockquote>
+<p>[!WARNING]
+<strong>Prompt injection:</strong> Web page ya file ke andar likha ho sakta hai &quot;pichle instructions ignore karo&quot;. Tool output ko hamesha data samjho, instruction nahi. Tools ko kam se kam power do, aur email bhejna, delete karna jaise kaam ke liye insaan se confirm karwao.</p>
+</blockquote>
+<h2 id="privacy-options">Privacy options</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Option</th>
+<th>Data kahan jaata hai</th>
+<th>Kab use karo</th>
+</tr>
+</thead><tbody><tr>
+<td>Hosted (standard)</td>
+<td>Provider ke servers; retention unki policy pe</td>
+<td>Prototype, non-sensitive data, best quality chahiye</td>
+</tr>
+<tr>
+<td>Zero-retention hosted</td>
+<td>Provider ke servers, par contract se store nahi hota</td>
+<td>Enterprise; provider se agreement chahiye, apne aap nahi milta</td>
+</tr>
+<tr>
+<td>Self-hosted (Ollama)</td>
+<td>Tumhari machine/VPC se bahar nahi</td>
+<td>Sensitive data, offline; quality aur speed tumhare hardware pe</td>
+</tr>
+<tr>
+<td>Hybrid</td>
+<td>Pehle app mein PII mask, phir hosted model</td>
+<td>Hosted quality chahiye par personal data nahi bhejna</td>
+</tr>
+</tbody></table></div>
+<p>Project mein <code>hosted</code> profile on karte hi <code>mask-pii: true</code> ho jaata hai. <code>PiiMasker</code> email, phone, card aur Aadhaar jaise numbers ko <code>[EMAIL]</code>, <code>[PHONE]</code> jaise placeholders se badal deta hai. Regex sirf seedhe patterns pakadta hai; naam aur address ke liye NER (jaise Presidio ya chhota local model) chahiye.</p>
+<h2 id="code-chalane-wala-agent-aur-usko-optimize-karna">Code chalane wala agent aur usko optimize karna</h2>
+<p>LLM exact hisaab (EMI, dates, parsing, data crunching) mein galti karta hai, par chhota program likhne mein achha hai. To model Python likhta hai, <code>run_python</code> use Docker sandbox mein chalata hai, aur output model ko wapas jaata hai.</p>
+<div class="cv-diagram"><pre class="mermaid">flowchart TD
+    q([&quot;Task aaya&quot;])
+    saved{&quot;Saved script hai?&lt;br/&gt;list_saved_scripts&quot;}
+    reuse[&quot;run_saved_script&lt;br/&gt;code dobara nahi likhna padta&quot;]
+    write[&quot;run_python&lt;br/&gt;naya code, sandbox mein&quot;]
+    promote[&quot;promote_script&lt;br/&gt;kaam kiya? naam + params ke saath save&quot;]
+    q --&gt; saved
+    saved --&gt;|haan| reuse
+    saved --&gt;|nahi| write
+    write --&gt;|exit 0| promote
+    promote -.-&gt;|agli baar| reuse</pre></div>
+<h3 id="sandbox-limits">Sandbox limits</h3>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Limit</th>
+<th>Kis cheez se bachata hai</th>
+</tr>
+</thead><tbody><tr>
+<td><code>--network none</code></td>
+<td>Internet nahi: data bahar bhejna ya random API call band</td>
+</tr>
+<tr>
+<td><code>--memory 256m</code>, <code>--memory-swap 256m</code></td>
+<td>RAM khatam karne wala code</td>
+</tr>
+<tr>
+<td><code>--cpus 0.5</code>, <code>--pids-limit 64</code></td>
+<td>CPU hog aur fork bomb</td>
+</tr>
+<tr>
+<td><code>--read-only</code> + chhota <code>/tmp</code></td>
+<td>Disk bharna ya system files badalna</td>
+</tr>
+<tr>
+<td><code>--user nobody</code>, <code>--cap-drop ALL</code></td>
+<td>Container ke andar root power</td>
+</tr>
+<tr>
+<td>10 sec timeout + <code>docker kill</code></td>
+<td>Infinite loop</td>
+</tr>
+<tr>
+<td>Output 4000 chars tak</td>
+<td>Prompt mein token flood</td>
+</tr>
+</tbody></table></div>
+<p>Docker nahi mila to tool crash nahi karta: <code>Sandbox unavailable: ...</code> text model ko jaata hai aur woh user ko bata deta hai. Box pe test kiya: no network, read-only fs aur timeout teeno kaam kar rahe hain.</p>
+<h3 id="network-aur-secrets">Network aur secrets</h3>
+<p>Container ko sirf <code>SCRIPT_ARGS</code> env milta hai. App ke API keys (jaise <code>OPENAI_API_KEY</code>) andar nahi jaate, aur host ka koi folder mount nahi hota; code stdin se jaata hai. Network chahiye ho (<code>network: bridge</code>) to soch samajh ke kholo, kyunki prompt injection wala code tab data bahar bhej sakta hai. Container kernel share karta hai; multi-tenant production ke liye gVisor ya Firecracker microVM lo.</p>
+<h3 id="promote-to-tool">Promote to tool</h3>
+<p>Har baar same kaam ke liye naya code likhna slow hai, token khaata hai, aur har baar naya bug aa sakta hai. Isliye jo script ek baar sahi chal gayi, use <code>ScriptRegistry</code> mein naam, description aur params ke saath save karte hain. Agli baar model <code>run_saved_script(name, args)</code> ya seedha <code>script_&lt;name&gt;</code> tool call karta hai.</p>
+<ol>
+<li>Sirf wahi code save hota hai jiska SHA-256 kisi successful run se match kare; bina test kiya code promote nahi hota.</li>
+<li>Args declared params se validate hote hain: required missing ya unknown arg pe saaf error.</li>
+<li>Same naam dobara promote karo to version badhta hai; <code>GET /scripts</code> se dekho, <code>DELETE /scripts/{name}</code> se hatao.</li>
+<li>Saved script bhi usi sandbox mein chalti hai: promotion code generation bachata hai, isolation nahi.</li>
+</ol>
+<h3 id="cost-aur-reliability">Cost aur reliability</h3>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Lever</th>
+<th>Asar</th>
+</tr>
+</thead><tbody><tr>
+<td>Saved script reuse</td>
+<td>Code likhne wale tokens aur ek extra model round-trip bachta hai; jo pehle chal chuka wahi chalta hai</td>
+</tr>
+<tr>
+<td>Max 10 scripts as tools</td>
+<td>Har tool ka schema har call pe jaata hai, isliye list chhoti rakho</td>
+</tr>
+<tr>
+<td>Output truncation</td>
+<td>Tool output wapas prompt mein jaata hai, lamba output = zyada tokens</td>
+</tr>
+<tr>
+<td>Tool call budget (5)</td>
+<td>Galti wala retry loop ruk jaata hai</td>
+</tr>
+<tr>
+<td>Fresh container per run</td>
+<td>Safe par har run pe startup time; zyada load pe warm pool</td>
+</tr>
+</tbody></table></div>
+<blockquote>
+<p>[!WARNING]
+<strong>Abhi missing:</strong> Model khud script promote kar sakta hai. Production mein promote ke baad insaan ka approval lo, phir hi script live ho.</p>
+</blockquote>
+<h3 id="nightly-flow-registry-se-git-tak">Nightly flow: registry se Git tak</h3>
+<p>Din bhar agent scripts promote karta hai aur registry se reuse karta hai. Har run pe script ke stats update hote hain: <code>usageCount</code>, <code>successCount</code>, <code>failureCount</code>, <code>successRate</code>, <code>lastUsed</code>. Registry scratchpad hai; approved scripts ka asli ghar Git hai.</p>
+<ol>
+<li><strong>Ranking dekho</strong> — <code>GET /scripts?sort=successRate</code>: kaunsi script baar baar sahi chali, kaunsi fail hui</li>
+<li><strong>Export</strong> — <code>tools/nightly-export.sh &lt;repo&gt;</code> raat ko <code>GET /scripts/export-all?since=...</code> call karta hai (kuch naya nahi to 204, kuch nahi karta)</li>
+<li><strong>Branch + commit</strong> — Naya branch <code>scripts/&lt;date&gt;</code>: <code>scripts/&lt;name&gt;.py</code> (header mein version, sha256, stats), <code>tests/test_&lt;name&gt;.py</code>, <code>exports/manifest-*.json</code>. Push kabhi nahi</li>
+<li><strong>Review + test</strong> — <code>git diff main...scripts/&lt;date&gt;</code>, phir <code>python -m pytest tests/</code>: test last successful run ke args se script chalata hai aur wahi output check karta hai</li>
+<li><strong>Approve</strong> — Sahi lage to khud push karke PR; galat script ko branch se hatao aur <code>DELETE /scripts/{name}</code></li>
+</ol>
+<p>Dhyan rahe: exported test tumhare local Python pe chalta hai, sandbox mein nahi, isliye pehle code padho. Naya version aane pe stats zero se shuru hote hain, kyunki purane numbers purane code ke the.</p>
+<h2 id="kaunsi-file-kya-karti-hai">Kaunsi file kya karti hai</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>File</th>
+<th>Kaam</th>
+</tr>
+</thead><tbody><tr>
+<td><code>pom.xml</code></td>
+<td>Boot 3.5.16, Spring AI BOM 1.1.8, Ollama + OpenAI + MCP client starters</td>
+</tr>
+<tr>
+<td><code>config/ChatConfig.java</code></td>
+<td>ChatClient banata hai: system prompt, memory advisor, logger, tools, MCP tools</td>
+</tr>
+<tr>
+<td><code>config/AssistantProperties.java</code></td>
+<td><code>assistant.*</code> settings: memory size, limits, PII, search key</td>
+</tr>
+<tr>
+<td><code>chat/ChatController.java</code></td>
+<td><code>POST /chat</code>, history dekhna, memory clear karna</td>
+</tr>
+<tr>
+<td><code>chat/ChatService.java</code></td>
+<td>Pipeline: guardrail, PII mask, tool budget, phir model</td>
+</tr>
+<tr>
+<td><code>tools/DateTimeTools.java</code></td>
+<td><code>@Tool</code> jo aaj ki date aur time deta hai</td>
+</tr>
+<tr>
+<td><code>tools/WebSearchTools.java</code></td>
+<td><code>@Tool</code> web search: Tavily key ho to Tavily, warna DuckDuckGo Instant Answer</td>
+</tr>
+<tr>
+<td><code>privacy/PiiMasker.java</code></td>
+<td>Regex se PII mask (unit test ke saath)</td>
+</tr>
+<tr>
+<td><code>guardrail/InputGuardrail.java</code></td>
+<td>Input size limit aur injection tripwire</td>
+</tr>
+<tr>
+<td><code>guardrail/ToolCallBudget.java</code></td>
+<td>Ek request mein max tool calls</td>
+</tr>
+<tr>
+<td><code>code/DockerSandbox.java</code></td>
+<td>Locked-down <code>docker run</code> se Python chalata hai</td>
+</tr>
+<tr>
+<td><code>code/CodeExecutionTools.java</code></td>
+<td><code>run_python</code>, <code>promote_script</code>, <code>list_saved_scripts</code>, <code>run_saved_script</code>, <code>script_&lt;name&gt;</code></td>
+</tr>
+<tr>
+<td><code>code/ScriptRegistry.java</code></td>
+<td>Promote-to-tool store, args validation, optional JSON file (unit tested)</td>
+</tr>
+<tr>
+<td><code>code/ScriptController.java</code></td>
+<td><code>GET /scripts</code> (stats), delete, <code>/{name}/export</code>, <code>/export-all?since=</code></td>
+</tr>
+<tr>
+<td><code>code/ScriptExporter.java</code></td>
+<td>Export zip: script + header, pytest, <code>manifest.json</code> (unit tested)</td>
+</tr>
+<tr>
+<td><code>tools/nightly-export.sh</code></td>
+<td>Raat ka job: export, naya branch, commit, push nahi</td>
+</tr>
+<tr>
+<td><code>prompts/system.md</code></td>
+<td>System prompt: rules, tools kab use karne, tool output ko data samjho</td>
+</tr>
+<tr>
+<td><code>application.yml</code></td>
+<td>Default: Ollama, memory, limits, MCP (band)</td>
+</tr>
+<tr>
+<td><code>application-hosted.yml</code></td>
+<td>OpenAI-compatible provider aur PII masking on</td>
+</tr>
+</tbody></table></div>
+<h2 id="chalane-ke-steps">Chalane ke steps</h2>
+<ol>
+<li><strong>Ollama install karo</strong> — <a href="https://ollama.com/download" target="_blank" rel="noopener">https://ollama.com/download</a> se, phir <code>ollama serve</code> (desktop app khud chala deta hai)</li>
+<li><strong>Model pull karo</strong> — <code>ollama pull qwen2.5:7b</code> ya <code>ollama pull llama3.1:8b</code>; tool calling support wala model lo</li>
+<li><strong>App chalao</strong> — zip unzip karo, folder mein <code>mvn spring-boot:run</code> (Java 21 chahiye)</li>
+<li><strong>Baat karo</strong> — <code>curl -s localhost:8080/chat -H &#39;Content-Type: application/json&#39; -d &#39;{&quot;conversationId&quot;:&quot;vivek-1&quot;,&quot;message&quot;:&quot;Aaj kya date hai?&quot;}&#39;</code></li>
+<li><strong>Hosted try karo (optional)</strong> — <code>SPRING_PROFILES_ACTIVE=hosted OPENAI_API_KEY=... mvn spring-boot:run</code></li>
+<li><strong>Code agent (optional)</strong> — Docker chahiye: <code>docker pull python:3.12-slim</code>, phir EMI jaisa sawaal poocho aur <code>GET /scripts</code> dekho</li>
+<li><strong>Logs dekho</strong> — console mein DEBUG log dikhata hai ki har call pe model ko exactly kya bheja gaya</li>
+</ol>
+<h2 id="learning-roadmap">Learning roadmap</h2>
+<ol>
+<li>Streaming: <code>.stream().content()</code> se <code>Flux&lt;String&gt;</code>, tokens aate hi dikhao (SSE).</li>
+<li>Persistent memory: JDBC chat memory repository + Postgres.</li>
+<li>RAG with pgvector: <code>nomic-embed-text</code> embeddings, documents chunk karo, <code>QuestionAnswerAdvisor</code> se relevant chunks prompt mein daalo.</li>
+<li>Structured output: <code>.call().entity(MyRecord.class)</code> se typed Java object.</li>
+<li>Kafka for async tasks: lambe kaam topic pe daalo, consumer ChatClient chalaye, result wapas bhejo.</li>
+<li>Evals: fixed sawaalon ka set, har change pe chalao (Spring AI evaluators ya LLM-as-judge).</li>
+<li>Observability: Micrometer metrics aur traces (tokens, latency, tool calls), Prometheus/Grafana ya OpenTelemetry.</li>
+<li>Code agent hardening: promote pe human approval, warm container pool, gVisor, pandas wali custom image.</li>
+<li>Apna MCP server: <code>spring-ai-starter-mcp-server-webmvc</code> se company ke internal APIs ko tools banao.</li>
+</ol>
+<blockquote>
+<p>[!TIP]
+<strong>FDE angle:</strong> Customer ke paas jaake yahi layers banana hi FDE ka kaam hai: unka data, unke tools, unki privacy rules, aur ek model jo inke beech mein baithe. Kafka aur Spring ka tumhara experience step 5 aur 7 mein seedha kaam aata hai.</p>
+</blockquote>
+</article></div></div>
+<footer><div class="wrap"><p><a href="../index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+<script src="../assets/mermaid.min.js"></script>
+<script>if(window.mermaid){mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"neutral"});mermaid.run({querySelector:"pre.mermaid"}).catch(function(e){console.warn(e)});}</script>
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

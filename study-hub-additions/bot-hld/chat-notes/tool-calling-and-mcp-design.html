@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tool calling, MCP servers &amp; FDE-friendly tool design — chat explainers · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a> / <a href="index.html">Chat notes</a></p>
+<p class="kicker">Chat notes · Spring AI / MCP · source bots: Old · Design Flows, Old · My Thinking</p>
+<h1>Tool calling, MCP servers &amp; FDE-friendly tool design — chat explainers</h1>
+<p class="meta">Compiled 1 Dec 2026 from bot chat replies that were not on any Hub page. Text is the bots' own answers; only greetings, offers ("want me to…") and personal job/company lines were removed.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>Notes on this page</strong><ol><li><a href="#n1">You've got the main idea right: the AI decides when it needs a tool, and an @Tool method o</a></li><li><a href="#n2">Yes</a></li><li><a href="#n3">Sahi abb MCP server ka akoi idea batao integration kaa agar MCP nahi hai par chaiye</a></li><li><a href="#n4">client kee hisaab see dekho fde developer hoo and general monitoring tool hai aesa agar …</a></li></ol></nav>
+<section class="note" id="n1"><p class="note-meta">Note 1 · source bot: <b>Old · Design Flows</b> · chat message #7</p><div class="md-body"><p>You&#39;ve got the main idea right: the AI decides when it needs a tool, and an <code>@Tool</code> method or an MCP server does the actual work. I can&#39;t speak to how I&#39;m built inside, but this is how tool calling works in a typical AI agent, the same way Spring AI does it. A few changes would make the high-level design (HLD) accurate.</p>
+<p><strong>What to fix or add</strong></p>
+<ul>
+<li><strong>The model never runs the method itself.</strong> It replies with a tool call request, which is the tool&#39;s name plus JSON arguments. Your server (Spring AI here) runs the <code>@Tool</code> method and sends the result back to the model. This return loop is the most important arrow, and it&#39;s missing from your diagram.</li>
+<li><strong>It can be a loop, not a single call.</strong> The model might call several tools one after another before it gives the final answer.</li>
+<li><strong>How the model knows &quot;if required&quot;.</strong> Every request includes each tool&#39;s name, description and input schema, and the model chooses based on those. That&#39;s why good <code>@Tool(description=...)</code> text matters.</li>
+<li><strong>MCP servers.</strong> When the client is created, it connects to each MCP server, asks for its list of tools, and registers them the same way as local <code>@Tool</code> methods. To the model, local tools and MCP tools look the same.</li>
+<li><strong>Worth adding for an HLD:</strong> the system prompt, conversation memory (the chat history sent with each request), streaming the response back to the user, and guardrails such as auth checks and timeouts on tool execution.</li>
+</ul>
+<div class="cv-diagram"><pre class="mermaid">sequenceDiagram
+    participant U as User
+    participant S as Server (Spring AI)
+    participant L as LLM
+    participant T as @Tool / MCP server
+    U-&gt;&gt;S: Query
+    S-&gt;&gt;L: Prompt + history + tool schemas
+    L--&gt;&gt;S: Tool call (name, args)
+    S-&gt;&gt;T: Execute method
+    T--&gt;&gt;S: Result
+    S-&gt;&gt;L: Tool result
+    L--&gt;&gt;S: Final answer
+    S--&gt;&gt;U: Response</pre></div>
+<p>If you put that loop between the server and the AI on your board, the design is solid enough for an interview. Want me to turn it into a fuller HLD with components, scaling and failure handling?</p>
+</div></section>
+<section class="note" id="n2"><p class="note-meta">Note 2 · source bot: <b>Old · Design Flows</b> · chat message #12</p><p class="note-q"><b>Question asked:</b> Yes</p><div class="md-body"><h2>HLD: an AI assistant with tool calling (Spring AI + MCP)</h2>
+<p><strong>1. Requirements</strong></p>
+<ul>
+<li><strong>Functional:</strong> users chat with the assistant, the AI calls tools (local <code>@Tool</code> methods and MCP servers) when it needs data or has to take an action, conversations are remembered, and responses stream back.</li>
+<li><strong>Non-functional:</strong> first token in under 2 seconds, horizontal scaling, tools isolated per user, every tool call audited, and the system keeps working when one tool or the model provider fails.</li>
+</ul>
+<p><strong>2. Architecture</strong></p>
+<div class="cv-diagram"><pre class="mermaid">flowchart LR
+    C[Client: web / mobile] --&gt; G[API Gateway&lt;br/&gt;auth, rate limit]
+    G --&gt; O[Chat Orchestrator&lt;br/&gt;Spring AI ChatClient]
+    O --&gt; M[(Conversation Memory&lt;br/&gt;Redis + Postgres)]
+    O --&gt; R[Tool Registry]
+    O --&gt; L[LLM Provider&lt;br/&gt;via model router]
+    R --&gt; LT[&quot;Local @Tool beans&quot;]
+    R --&gt; MC[MCP Client]
+    MC --&gt; MS1[MCP Server: GitHub]
+    MC --&gt; MS2[MCP Server: Payments]
+    O --&gt; K[[Kafka: audit and async events]]
+    K --&gt; A[(Audit / Analytics store)]</pre></div>
+<p><strong>3. Components</strong></p>
+<ul>
+<li><strong>API Gateway:</strong> checks the JWT, applies per-user rate limits, and holds the WebSocket or SSE connection used for streaming.</li>
+<li><strong>Chat Orchestrator:</strong> the core service. It builds the prompt (system prompt, recent history and tool schemas), calls the model, runs the tool loop and streams tokens out. It keeps no state, so it scales horizontally.</li>
+<li><strong>Conversation Memory:</strong> recent messages are cached in Redis and the full history is stored in Postgres. Long chats get summarised so they stay inside the model&#39;s context window.</li>
+<li><strong>Tool Registry:</strong> at startup it collects the <code>@Tool</code> beans, connects to each MCP server and fetches its tool list. It filters which tools each user is allowed to see.</li>
+<li><strong>Model Router:</strong> sends each request to a primary model and falls back to a second one, and can send simple queries to a cheaper model.</li>
+<li><strong>Kafka:</strong> carries tool-call audit events, token usage for billing, and long-r...k to the LLM, and steps 3 to 5 repeat until a final answer comes back. Cap the loop at around 5 to 10 iterations.</li>
+</ul>
+<ol start="6">
+<li>The answer streams to the user, the history is saved, and an audit event goes to Kafka.</li>
+</ol>
+<p><strong>5. Scaling</strong></p>
+<ul>
+<li>Because the orchestrator holds no state, you can autoscale it on the number of open connections.</li>
+<li>Run independent tool calls in parallel, for example with virtual threads or <code>CompletableFuture</code>.</li>
+<li>Cache tool schemas and tool results that rarely change, such as FX rates with a short time-to-live.</li>
+<li>Keep a pool of MCP connections, and put slow tools behind async jobs that report back over Kafka.</li>
+</ul>
+<p><strong>6. Failure handling</strong></p>
+<ul>
+<li><strong>A tool times out or fails:</strong> a Resilience4j circuit breaker trips, and the error goes back to the LLM as the tool result so it can retry or explain the problem to the user.</li>
+<li><strong>The model provider is down:</strong> the router fails over to the backup model, retrying with backoff.</li>
+<li><strong>A runaway loop:</strong> a maximum iteration count and a token budget stop it.</li>
+<li><strong>Prompt injection from tool output:</strong> treat tool results as data only, and require the user&#39;s confirmation before any action that changes something.</li>
+</ul>
+<p><strong>7. Security</strong></p>
+<ul>
+<li>Tools run with the user&#39;s own permissions, never a shared admin account.</li>
+<li>Sensitive data such as PII is masked before the prompt goes to the model.</li>
+<li>Every tool call is logged with the user, the arguments and the result.</li>
+</ul>
+<p><strong>Likely interview follow-ups:</strong> how you&#39;d handle a context window that overflows (summarise or use RAG), how to test something non-deterministic (evaluation sets and mocked tools), and the difference between MCP and plain function calling (MCP is a standard protocol for finding and calling tools that live in another process).</p>
+</div></section>
+<section class="note" id="n3"><p class="note-meta">Note 3 · source bot: <b>Old · My Thinking</b> · chat message #94</p><p class="note-q"><b>Question asked:</b> Sahi abb MCP server ka akoi idea batao integration kaa agar MCP nahi hai par chaiye</p><div class="md-body"><p>Agar kisi service ka MCP server nahi hai, toh aap khud bana sakte ho. Yeh bas ek chhota wrapper hota hai jo us service ki API ko tools ki tarah dikhata hai. Spring AI mein <code>spring-ai-starter-mcp-server</code> hai: apne methods pe <code>@Tool</code> lagao, unhe <code>ToolCallbackProvider</code> se register karo, aur stdio ya HTTP (SSE ya streamable HTTP) pe expose kar do. Phir koi bhi MCP client, jaise aapka assistant, Claude ya Cursor, use use kar sakta hai.</p>
+<p>Aapke kaam se jude kuch ideas:</p>
+<ul>
+<li><strong>Payments/FX MCP:</strong> <code>get_fx_rate</code>, <code>quote_transfer</code>, <code>check_transfer_status</code>, mock ya sandbox API ke upar. Fintech FDE interviews ke liye yeh sabse badiya demo hoga.</li>
+<li><strong>Internal DB MCP:</strong> read-only SQL tools, jaise <code>list_tables</code>, <code>describe_table</code> aur <code>run_select</code>, row limit aur allowed tables ke saath.</li>
+<li><strong>Kafka MCP:</strong> <code>list_topics</code>, <code>peek_messages</code> aur <code>consumer_lag</code>, taaki LLM se debugging ho sake.</li>
+<li><strong>Logs/Incident MCP:</strong> <code>search_logs</code>, <code>get_error_trend</code>, jo production ki dikkatein samjhane mein madad kare.</li>
+<li><strong>Script Registry MCP:</strong> aapki saved scripts ko MCP tools bana do, taaki doosre agents bhi unhe reuse kar sakein.</li>
+</ul>
+<p>Jis service ka API bhi nahi hai, wahan browser automation (Playwright) ya scraping ko MCP tool ke andar wrap kiya ja sakta hai, par woh kam reliable hota hai. Chaho toh main Payments/FX wala MCP server project mein bana ke aapke assistant se jod doon.</p>
+</div></section>
+<section class="note" id="n4"><p class="note-meta">Note 4 · source bot: <b>Old · My Thinking</b> · chat message #157</p><p class="note-q"><b>Question asked:</b> client kee hisaab see dekho fde developer hoo and general monitoring tool hai aesa agar client kuch bola change koo yaa kuch puche that will help</p><div class="md-body"><p>FDE ke liye tool aisa hona chahiye ki har client ke liye code fork na karna pade. Unki maang config ya plugin se jaldi poori ho jaaye, aur unke sawaalon ka jawab data se turant mil sake. Uske liye flowscope mein yeh jodna kaam aayega:</p>
+<ul>
+<li><strong>Config se custom rules:</strong> thresholds, SLO aur findings ek YAML mein hon, jaise &quot;is client ke liye p95 200ms&quot; ya &quot;payment API pe error 0.1% se upar ho toh alert&quot;. Client kuch bole toh bas config badlo, code nahi.</li>
+<li><strong>Custom metrics plugin:</strong> client apne business events tag kar sake, jaise <code>transfer.status</code> ya <code>country</code>. Dashboard un tags pe apne aap group aur filter karne lage.</li>
+<li><strong>Sawaal pucho, jawab pao (LLM + MCP):</strong> flowscope ka data ek MCP server se expose karo, taaki client ya aap seedha pooch sako &quot;kal raat 2 baje kaunsi API slow thi aur kyun?&quot;. Tool spans, findings aur <code>file:line</code> ke saath jawab de. FDE ke liye yeh sabse bada fayda hai.</li>
+<li><strong>Before vs after report:</strong> client ne koi change maanga, deploy hua, toh ek click mein dikh jaaye ki latency, errors aur DB calls pe kya asar pada. Client ko proof dikhana aasaan ho jaata hai.</li>
+<li><strong>Shareable report:</strong> kisi bhi finding ka PDF ya link, jisme graph, root cause aur fix suggestion ho, client ki tech team ko bhejne ke liye.</li>
+<li><strong>Tenant aur environment switch:</strong> ek hi tool mein client A ya B, aur dev, UAT ya prod alag-alag dekh sako.</li>
+<li><strong>PII masking default on:</strong> bank clients pehla sawaal yahi poochte hain.</li>
+</ul>
+<p>Mere hisaab se sabse pehle MCP wala &quot;sawaal pucho&quot; feature aur YAML rules banao. Chaho toh main yeh dono flowscope mein bana ke push kar doon.</p>
+</div></section>
+</div></div>
+<footer><div class="wrap"><p><a href="index.html">← All chat notes</a> · <a href="../index.html">Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+<script src="../assets/mermaid.min.js"></script>
+<script>if(window.mermaid){mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"neutral"});mermaid.run({querySelector:"pre.mermaid"}).catch(function(e){console.warn(e)});}</script>
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

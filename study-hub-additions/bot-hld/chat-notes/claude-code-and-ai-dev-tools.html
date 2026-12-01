@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Code &amp; AI dev tools for an FDE — chat explainers · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a> / <a href="index.html">Chat notes</a></p>
+<p class="kicker">Chat notes · AI dev tools · source bots: Old · claude questiopn, Old · Learning, Old · Graphify And Llm, New Bot 3, OpenSandbox Discussion, Hugging Face Guide, Old · Link</p>
+<h1>Claude Code &amp; AI dev tools for an FDE — chat explainers</h1>
+<p class="meta">Compiled 1 Dec 2026 from bot chat replies that were not on any Hub page. Text is the bots' own answers; only greetings, offers ("want me to…") and personal job/company lines were removed.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>Notes on this page</strong><ol><li><a href="#n1">I have an claude subscription how can I use it efficiently as an fde developer</a></li><li><a href="#n2">is this tool I know how it works fde role</a></li><li><a href="#n3">Claude kaa joo course tha usse bhi d khna</a></li><li><a href="#n4">Reel mein Shivam Shrivastav 4 Claude Code add-ons suggest kar rahe hain jo tokens aur pais</a></li><li><a href="#n5">Is reel mein Naman Soni ka idea ye hai ki 5 tools lagakar Claude Code ko ek akele develope</a></li><li><a href="#n6">Mujhe dono reels koo ek sath padho aur uske baad mujhe samjhao beginner see expert tak k…</a></li><li><a href="#n7">Mujhe dono reels koo ek sath padho aur uske baad mujhe samjhao beginner see expert tak k…</a></li><li><a href="#n8">FDE role mein ye kaise kaam aayenge: Forward Deployed Engineer ko jaldi se customer ka anj</a></li><li><a href="#n9">Reel 1 is [Ponytail](https://github.com/DietrichGebert/ponytail), and its claim is partly </a></li><li><a href="#n10">Abb hinglish main batao kya kya dekha kya hai inn sabhi instagram reels main aur joo daw…</a></li><li><a href="#n11">https://lnkd.in/p/gsrrvMcp what is in this</a></li><li><a href="#n12">How can make this</a></li><li><a href="#n13">Mujhe iss post kee hisaab see batao kii kya kehna chahta hai yeah main apna open sandbox…</a></li><li><a href="#n14">OpenSandbox repo verify ho gaya. Post ke zyada claims sahi hain, bas kuch shartein hain:</a></li><li><a href="#n15">https://www.threads.com/@elizabethmarina7011/post/DfiBWypjxN3 kya hai yeah bhi</a></li><li><a href="#n16">Fde role main iska koi kaam</a></li><li><a href="#n17">type script kaisi language hai yeah ai fde role main chaiye</a></li></ol></nav>
+<section class="note" id="n1"><p class="note-meta">Note 1 · source bot: <b>Old · claude questiopn</b> · chat message #7</p><p class="note-q"><b>Question asked:</b> I have an claude subscription how can I use it efficiently as an fde developer</p><div class="md-body"><p>The biggest win is to treat it as three tools, not one chat window: Claude Code in your terminal for real repo work, Projects for each client engagement, and plain chat for thinking through designs and customer conversations.</p>
+<ul>
+<li><strong>Claude Code for hands-on delivery.</strong> Run it inside the client repo so it can read code, run tests and make changes. Keep a <code>CLAUDE.md</code> at the repo root with build commands, conventions (Java/Spring Boot versions, Kafka topics, test patterns) and &quot;don&#39;t touch&quot; areas, so you don&#39;t have to repeat it every session. It&#39;s great for tracing an unfamiliar monolith, writing migration scaffolding and generating tests before a refactor.</li>
+<li><strong>One Project per client or workstream.</strong> Upload architecture docs, API specs, meeting notes and constraints, and set instructions like &quot;bank-client context, regulated payments, prefer conservative changes.&quot; Every chat in that Project starts already knowing the domain.</li>
+<li><strong>Plan first, then code.</strong> Ask for a plan or a design doc, review it, and only then let it implement. That gives far better results than &quot;build X,&quot; and it&#39;s how you stay in control in front of a customer.</li>
+<li><strong>Use it for the FDE-specific parts too.</strong> Turning a messy customer call into requirements, drafting integration proposals, writing runbooks, preparing demo scripts and turning a POC into a clean handover README.</li>
+<li><strong>Connect your tools with MCP (Model Context Protocol, its plugin system).</strong> Hooking up GitHub, Jira, databases or docs lets it pull real context instead of you pasting things in.</li>
+<li><strong>Save your usage.</strong> Start fresh chats per task instead of one endless thread, keep prompts specific, and use the faster model for routine edits and the strongest one for hard debugging or design.</li>
+<li><strong>Be careful with client data.</strong> Check what your employer/client policy allows before pasting code or data from the client into a personal subscription. That&#39;s the one that can actually get you in trouble.</li>
+</ul>
+</div></section>
+<section class="note" id="n2"><p class="note-meta">Note 2 · source bot: <b>Old · claude questiopn</b> · chat message #34</p><p class="note-q"><b>Question asked:</b> is this tool I know how it works fde role</p><div class="md-body"><p>Yes, it&#39;s worth knowing well for an FDE (forward deployed engineer) role. FDEs are expected to deliver quickly inside unfamiliar customer codebases, and AI coding agents like this are becoming a standard part of that. Being able to just use it is the minimum. Being able to explain how it works and when to trust it is what sets you apart in interviews.</p>
+<p>Here&#39;s what&#39;s worth understanding:</p>
+<ul>
+<li><strong>How the agent works.</strong> It loops: it reads your request, decides on a tool (read a file, search, edit, run a command), looks at the result and repeats until it&#39;s done. It isn&#39;t magic; it&#39;s a model calling tools.</li>
+<li><strong>Context is everything.</strong> It only knows what it has read or what&#39;s in <code>CLAUDE.md</code>. Good results come from giving it the right files, conventions and constraints, the same thing you do when onboarding at a client.</li>
+<li><strong>MCP (Model Context Protocol).</strong> This is how it connects to outside systems like GitHub, Jira or databases. FDEs often build these integrations for customers, so it&#39;s a strong thing to know.</li>
+<li><strong>Permissions and safety.</strong> Manual, auto and plan modes, what it may run, and why you review diffs. In regulated clients like banks, this governance question comes up a lot.</li>
+<li><strong>Subagents, hooks and custom commands.</strong> These let you automate repeatable workflows, which is useful when you&#39;re setting up a team.</li>
+</ul>
+<p>For interviews, the strongest move is a concrete story, for example: &quot;I used Claude Code to map a legacy monolith, plan the migration of one module, generate tests first, then refactor, and I reviewed every change.&quot; If you want, I can help you build a small demo project like the Spring Boot and Kafka transfer service and turn it into an interview talking point.</p>
+</div></section>
+<section class="note" id="n3"><p class="note-meta">Note 3 · source bot: <b>Old · Learning</b> · chat message #47</p><p class="note-q"><b>Question asked:</b> Claude kaa joo course tha usse bhi d khna</p><div class="md-body"><p><strong><code>CLAUDE.md</code> Claude Code ki project memory hai.</strong> Yaad hai maine bataya tha ki LLM stateless hota hai? Har naye session mein Claude ko aapke project ke baare mein kuch nahi pata hota. Claude Code session shuru hote hi <code>CLAUDE.md</code> file apne aap padh ke context mein daal leta hai, toh jo bhi isme likha hai woh har baar &quot;yaad&quot; rehta hai.</p>
+<p>Isme aam taur pe yeh likhte hain:</p>
+<ul>
+<li>Build, test aur run commands (jaise <code>./mvnw test</code>, <code>docker compose up</code>)</li>
+<li>Architecture ka short overview, kaunsa module kya karta hai</li>
+<li>Coding rules, jaise &quot;constructor injection use karo&quot;, &quot;har naye endpoint ka test likho&quot;</li>
+<li>Kya nahi karna, jaise &quot;<code>application-prod.yml</code> mat chhuna&quot;</li>
+</ul>
+<p>Yeh teen jagah reh sakti hai: repo ke root mein (poori team ke liye, git mein commit hoti hai), <code>~/.claude/CLAUDE.md</code> mein (aapke saare projects ke liye personal rules), aur kisi subfolder mein (sirf us module ke liye). Naye project mein <code>/init</code> command chalao toh Claude code padh ke pehla draft khud bana deta hai.</p>
+<p>Ek tip: ise chhota aur kaam ka rakho, kyunki yeh har baar context window mein jagah leta hai. Lambi documentation alag files mein rakho aur <code>CLAUDE.md</code> mein bas unka reference do.</p>
+</div></section>
+<section class="note" id="n4"><p class="note-meta">Note 4 · source bot: <b>Old · Graphify And Llm</b> · chat message #27</p><div class="md-body"><p>Reel mein Shivam Shrivastav 4 Claude Code add-ons suggest kar rahe hain jo tokens aur paisa bachate hain. Unhone install commands sirf comment karne par DM mein dene ki baat ki thi, isliye maine har tool ka official repo dhundh liya:</p>
+<p><strong>1. Omni Route</strong>: jab Claude ki limit khatam ho jaaye, toh ye automatically dusre provider ke model (Gemini, GPT, GLM etc.) par switch kar deta hai, taaki kaam na ruke. Ye ek local gateway hai jise aap Claude Code ke saath launch karte ho (<code>omniroute launch</code>), aur &quot;combos&quot; mein fallback order set karte ho. <a href="https://github.com/diegosouzapw/OmniRoute/blob/HEAD/docs/guides/CLAUDE-CODE-CONFIGURATION.md" target="_blank" rel="noopener">OmniRoute ka Claude Code setup guide</a></p>
+<p><strong>2. Ponytail</strong>: Claude ko utna hi code likhne deta hai jitna zaroori hai. Pehle check karta hai ki kya cheez repo, standard library ya kisi installed dependency mein pehle se hai, aur validation, security aur error handling ko kabhi nahi kaatta. Unke apne benchmark ke hisaab se 53% kam code aur 45% kam tokens lagte hain. Ise Claude Code mein do alag prompts mein install karo: <code>/plugin marketplace add DietrichGebert/ponytail</code> aur phir <code>/plugin install ponytail@ponytail</code>. Iske saath <code>/ponytail-review</code> aur <code>/ponytail-audit</code> bhi milte hain. <a href="https://github.com/DietrichGebert/ponytail" target="_blank" rel="noopener">Ponytail repo</a></p>
+<p><strong>3. Graphify</strong>: poore codebase ka knowledge graph bana deta hai, taaki Claude baar-baar files padhne ki jagah graph se query kare. Code ka analysis locally hota hai. Install karne ke liye <code>uv tool install graphifyy</code> (spelling mein do y hain) aur phir <code>graphify install</code> chalao. Uske baad Claude Code mein <code>/graphify .</code> likho. <a href="https://github.com/Graphify-Labs/graphify" target="_blank" rel="noopener">Graphify repo</a></p>
+<p><strong>4. Agent Skills (Addy Osmani)</strong>: Claude ko ek proper engineer ki tarah kaam karwata hai: spec, plan, build, test, review, ship. Har step ke liye ek command hai: <code>/spec</code>, <code>/plan</code>, <code>/build</code>, <code>/test</code>, <code>/agent-skills:review</code>, <code>/ship</code>. Install karne ke liye <code>/plugin marketplace add addyosmani/agent-skills</code> aur phir <code>/plugin install agent-skills@addy-agent-skills</code> chalao. <a href="https://github.com/addyosmani/agent-skills" target="_blank" rel="noopener">Agent Skills repo</a></p>
+</div></section>
+<section class="note" id="n5"><p class="note-meta">Note 5 · source bot: <b>Old · Graphify And Llm</b> · chat message #47</p><div class="md-body"><p>Is reel mein Naman Soni ka idea ye hai ki 5 tools lagakar Claude Code ko ek akele developer se poori dev team bana do. Unhone links aur setup ki PDF sirf &quot;DEV&quot; comment karne par DM mein dene ki baat ki thi, isliye maine official links aur commands khud dhundh liye:</p>
+<p><strong>1. Superpowers (planner)</strong>: code likhne se pehle brainstorm karta hai, spec aur chhote tasks ka plan banata hai, aur TDD karwata hai, yaani pehle test, phir code. Claude Code mein <code>/plugin install superpowers@claude-plugins-official</code> chalao. Iske baad <code>/brainstorm</code>, <code>/write-plan</code> aur <code>/execute-plan</code> commands mil jaate hain. <a href="https://github.com/obra/superpowers" target="_blank" rel="noopener">Superpowers repo</a></p>
+<p><strong>2. Context7 (researcher)</strong>: libraries ki latest documentation laakar deta hai, taaki Claude purani ya deprecated APIs use na kare. Terminal mein <code>npx ctx7 setup --claude</code> chalao. <a href="https://context7.com/docs/clients/claude-code" target="_blank" rel="noopener">Context7 Claude Code guide</a></p>
+<p><strong>3. <code>/code-review</code> (reviewer)</strong>: ye Claude Code mein pehle se built-in hai, kuch install nahi karna. Ye code mein bugs dhoondhta hai, aur <code>--fix</code> lagane par unhe theek bhi kar deta hai. <a href="https://code.claude.com/docs/en/code-review-local" target="_blank" rel="noopener">/code-review docs</a></p>
+<p><strong>4. <code>/simplify</code> (cleaner)</strong>: ye bhi built-in hai. Bloated code ko chhota aur saaf kar deta hai, aur fixes khud apply karta hai.</p>
+<p><strong>5. gstack (leadership)</strong>: ise Y Combinator ke CEO Garry Tan ne banaya hai. Isme designer, eng manager, QA aur CEO-review jaise roles ki skills hain. Iske liye Bun chahiye. Install karne ke liye <code>git clone --single-branch --depth 1 https://github.com/garrytan/gstack.git ~/.claude/skills/gstack &amp;&amp; cd ~/.claude/skills/gstack &amp;&amp; ./setup</code> chalao. <a href="https://github.com/garrytan/gstack" target="_blank" rel="noopener">gstack repo</a></p>
+</div></section>
+<section class="note" id="n6"><p class="note-meta">Note 6 · source bot: <b>Old · Graphify And Llm</b> · chat message #52</p><p class="note-q"><b>Question asked:</b> Mujhe dono reels koo ek sath padho aur uske baad mujhe samjhao beginner see expert tak kya hai kaise hai</p><div class="md-body"><p>Dono reels mein milakar 9 cheezein hain. Ye sab ek hi problem solve karti hain: Claude Code ko ek jaldbaaz junior developer se ek disciplined senior engineer ki tarah kaam karwana. Inhe aise samjho:</p>
+<p><strong>Pehle basics: ye cheezein hoti kya hain?</strong></p>
+<ul>
+<li><strong>Claude Code</strong> terminal mein chalne wala AI coding agent hai. Ye aapki files padhta hai, code likhta hai aur commands chalata hai.</li>
+<li><strong>Built-in command</strong> pehle se Claude Code ke andar aata hai, jaise <code>/code-review</code> aur <code>/simplify</code>.</li>
+<li><strong>Skill / Plugin</strong> ek instruction pack hai jo Claude ko batata hai ki kaam kaise karna hai, jaise Ponytail, Superpowers, Agent Skills aur gstack. Ye <code>/plugin install</code> se lagte hain.</li>
+<li><strong>MCP server</strong> Claude ko bahar ka data ya tool deta hai. Jaise Context7 latest docs laakar deta hai.</li>
+<li><strong>External tool</strong> Claude ke bahar chalta hai, jaise Graphify (codebase ka graph banata hai) aur Omni Route (models ke beech switch karne wala gateway).</li>
+</ul>
+<p><strong>Level 1, Beginner (week 1):</strong> sirf built-in cheezein use karo.</p>
+<ul>
+<li>Project mein <code>/init</code> chalao. Isse <code>CLAUDE.md</code> file banti hai jisme project ke rules hote hain, jaise Java 21, Spring Boot 3 aur JUnit 5.</li>
+<li>Har feature ke baad <code>/code-review</code> chalao taaki bugs pakde jaayein, aur <code>/simplify</code> chalao taaki bloated code saaf ho jaaye.</li>
+<li>Isse aap seekhoge ki Claude kahan galti karta hai.</li>
+</ul>
+<p><strong>Level 2, Smart user (week 2):</strong> galat aur faltu code rokna.</p>
+<ul>
+<li><strong>Context7</strong> lagao. Ab Claude purane Spring Boot 2 waale APIs nahi likhega, balki latest docs dekh kar code likhega.</li>
+<li><strong>Ponytail</strong> lagao. Ab Claude naya code likhne se pehle dekhega ki cheez repo ya library mein pehle se hai ya nahi. Isse code kam banega, tokens bachenge, aur validation aur security wala code nahi katega.</li>
+</ul>
+</div></section>
+<section class="note" id="n7"><p class="note-meta">Note 7 · source bot: <b>Old · Graphify And Llm</b> · chat message #54</p><p class="note-q"><b>Question asked:</b> Mujhe dono reels koo ek sath padho aur uske baad mujhe samjhao beginner see expert tak kya hai kaise hai</p><div class="md-body"><p><strong>Level 3, Intermediate (week 3–4):</strong> bade codebase aur proper process.</p>
+<ul>
+<li><strong>Graphify</strong> lagao. <code>/graphify .</code> chalane par poore repo ka knowledge graph ban jaata hai. Phir Claude baar-baar files padhne ki jagah graph se pooch leta hai ki payment flow kahan se kahan jaata hai. Ye legacy monolith ke liye bahut kaam ka hai.</li>
+<li><strong>Superpowers</strong> ya <strong>Agent Skills</strong> mein se ek chuno, dono mat lagao. Ye kaam ko spec, plan, build, test, review aur ship mein baant dete hain, aur pehle test likhwate hain, phir code. Isse Claude seedha code likhne mein nahi kood padta.</li>
+</ul>
+<p><strong>Level 4, Advanced (month 2):</strong> ek poori team ki tarah kaam karwana.</p>
+<ul>
+<li><strong>gstack</strong> mein alag-alag roles ki skills hain: designer, eng manager, QA aur CEO-review. Ek feature par alag roles se review karwao.</li>
+<li><strong>Omni Route</strong> se fallback models set karo, taaki Claude ki limit khatam hone par kaam Gemini ya GPT par chalta rahe. Ye sirf personal projects ke liye use karo.</li>
+<li>Subagents use karo, jaise ek agent code likhe aur doosra review kare.</li>
+</ul>
+<p><strong>Level 5, Expert (FDE level):</strong> apna system banao.</p>
+<ul>
+<li>Apni khud ki skills likho, jaise <code>/kafka-consumer-checklist</code> ya <code>/payment-validation-review</code>, jisme aapke domain ke rules hon.</li>
+<li>Team mode mein <code>.claude/</code> folder aur <code>CLAUDE.md</code> ko repo mein commit karo, taaki poori team same setup use kare.</li>
+<li>Measure karo ki kis tool se kitne tokens bache aur kitne bugs pakde gaye. Client ko ye numbers dikhana FDE ka asli kaam hai.</li>
+<li>Guardrails rakho: client ka code bina approval ke third-party models ko nahi jaana chahiye, aur secrets kabhi prompt mein nahi.</li>
+</ul>
+<p><strong>Practice ka tareeka:</strong> ek chhota Spring Boot + Kafka payments demo project lo aur har level ek-ek karke usi par lagao. Mahine ke end tak aapke paas ek portfolio project hoga jo FDE interviews mein dikha sakte ho.</p>
+<p>Kya aap chahoge ki main iske liye ek step-by-step practice plan bana doon jisme har din ke tasks hon?</p>
+</div></section>
+<section class="note" id="n8"><p class="note-meta">Note 8 · source bot: <b>Old · Graphify And Llm</b> · chat message #29</p><div class="md-body"><p><strong>FDE role mein ye kaise kaam aayenge:</strong> Forward Deployed Engineer ko jaldi se customer ka anjaan codebase samajhna padta hai aur kam time mein ek reliable integration ship karna hota hai.</p>
+<ul>
+<li><strong>Graphify</strong> sabse useful hai. Iska <code>GRAPH_REPORT.md</code> client ke saath architecture discussion mein bhi kaam aata hai.</li>
+<li><strong>Agent Skills</strong> ka spec, plan, build, test, review wala flow FDE ki asli delivery jaisa hi hai. <code>/spec</code> se requirements saaf ho jaate hain, aur review step customer ke paas jaane se pehle quality gate ka kaam karta hai.</li>
+<li><strong>Ponytail</strong> ka &quot;pehle se jo hai wahi reuse karo&quot; wala rule client ke code mein kaam karte waqt kaam aata hai, kyunki wahan nayi libraries daalna mushkil hota hai. Payments ke kaam mein validation aur security kabhi kategi nahi.</li>
+<li><strong>Omni Route</strong> personal projects aur prep ke liye theek hai. 
+Interviews mein bhi ye accha point hai: aap bata sakte ho ki AI coding agents ko guardrails aur codebase context ke saath kaise chalate ho. FDE roles mein yahi dekha jaata hai.</li>
+</ul>
+<p>Aap chaho toh main inhe ek sample Spring Boot repo par try karke dikha sakta hoon. Aur kya main aage se aapke Instagram reels padh ke aise hi breakdown deta rahoon?</p>
+</div></section>
+<section class="note" id="n9"><p class="note-meta">Note 9 · source bot: <b>Old · claude questiopn</b> · chat message #93</p><div class="md-body"><p><strong>Reel 1 is <a href="https://github.com/DietrichGebert/ponytail" target="_blank" rel="noopener">Ponytail</a>, and its claim is partly right.</strong> The 54% less code, 20% cheaper and 27% faster numbers are real and published in the repo. But the plugin&#39;s own author measured them, on one template repo (a FastAPI starter project), with 12 tasks and a small model. Results per task range from no change to 94% less code. One date-picker task (335 lines down to about 10) pulls the average up a lot. A larger rerun later showed similar numbers, and the test setup is public, so it&#39;s more honest than most reel claims. For normal Spring Boot CRUD work, though, expect smaller gains.</p>
+<p>It&#39;s a Claude Code plugin that pushes the agent to reuse existing code and the platform&#39;s built-in features instead of adding new libraries. To install, run these inside Claude Code:</p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>/plugin marketplace add DietrichGebert/ponytail
+/plugin install ponytail@ponytail</code></pre></div>
+<p>It runs small scripts at session start and logs the cost of each turn to a file in <code>~/.config/ponytail/</code>. Nothing is sent online unless you set up a webhook yourself.</p>
+<p><strong>Reel 3 is <a href="https://github.com/forrestchang/andrej-karpathy-skills" target="_blank" rel="noopener">andrej-karpathy-skills</a>, about 224k stars.</strong> It&#39;s literally one <code>CLAUDE.md</code> file with four rules based on Andrej Karpathy&#39;s (the AI researcher&#39;s) observations about how AI coding goes wrong:</p>
+<ol>
+<li>Think before coding, and ask when unsure.</li>
+<li>Write the minimum code.</li>
+<li>Make surgical changes only.</li>
+<li>Define tests or success criteria and loop until they pass.</li>
+</ol>
+<p>There are no scripts at all, just text, so it&#39;s zero risk. To try it in a project:</p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>curl -o CLAUDE.md https://raw.githubusercontent.com/forrestchang/andrej-karpathy-skills/main/CLAUDE.md</code></pre></div>
+<p>One correction on reel 2, the advisor: it doesn&#39;t actually save tokens compared with plain Sonnet. It adds some, because Opus re-reads the whole conversation each time it&#39;s consulted. It&#39;s only cheaper than running Opus the whole time. Also, don&#39;t paste the &quot;route through JEV&quot; prompt shown in that reel. JEV isn&#39;t an Anthropic feature; it looks like marketing for another site.</p>
+<p>My suggestion: start with the Karpathy <code>CLAUDE.md</code> and add your own Spring Boot rules to it, then try Ponytail on one project if you want more.</p>
+</div></section>
+<section class="note" id="n10"><p class="note-meta">Note 10 · source bot: <b>Old · claude questiopn</b> · chat message #98</p><p class="note-q"><b>Question asked:</b> Abb hinglish main batao kya kya dekha kya hai inn sabhi instagram reels main aur joo dawee hai usme woo sahi hai</p><div class="md-body"><p><strong>Reel 1, Ponytail plugin: dawa aadha sahi hai.</strong>
+Ye Claude Code ka plugin hai jo AI ko bolta hai ki faltu code mat likho. Pehle check karo codebase mein already hai kya, ya Java/platform mein built-in hai kya, aur naya library mat ghusao. Dawa tha 54% kam code, 20% sasta aur 27% fast. Ye numbers repo mein sach mein published hain, fake nahi hain. Lekin:</p>
+<ul>
+<li>Test plugin banane wale ne khud kiya hai, kisi independent bande ne nahi.</li>
+<li>Sirf ek template repo (ek FastAPI starter project) pe 12 tasks chalaye gaye, aur chhota model use hua.</li>
+<li>Ek date-picker task mein code 335 lines se 10 lines ho gaya, usi ne average bahut upar kheencha. Kuch tasks mein zero fark pada.</li>
+</ul>
+<p>Matlab dawa jhooth nahi hai, par har project mein 54% mat expect karna. Spring Boot CRUD mein fayda kam hoga.</p>
+<p><strong>Reel 2, Advisor tool: feature asli hai, par &quot;paisa bachata hai&quot; wala dawa misleading hai.</strong>
+Koi GitHub repo nahi hai, ye Claude Code ka official feature hai. Sonnet kaam karta hai, aur mushkil jagah pe (plan banane se pehle, same error do baar aaye toh, ya kaam khatam karne se pehle) Opus se salah leta hai. Ise <code>/advisor opus</code> se on karte hain. Par ye tokens bachata nahi, balki thode extra kharch karta hai, kyunki Opus har baar poori conversation padhta hai. Sasta sirf tab hai jab tum warna poora time Opus chalate. Aur reel mein jo &quot;JEV&quot; wala prompt dikhaya hai, wo Anthropic ka feature nahi hai, kisi aur site ki marketing lagti hai. Use paste mat karna.</p>
+<p><strong>Reel 3, Karpathy CLAUDE.md: dawa sahi hai.</strong>
+Ye ek single <code>CLAUDE.md</code> file hai, Andrej Karpathy ki baaton pe based. Uske 4 rules hain:</p>
+<ol>
+<li>Code se pehle socho, doubt ho toh poocho.</li>
+<li>Kam se kam code likho.</li>
+<li>Sirf utna badlo jitna zaroori hai.</li>
+<li>Test ya success criteria pehle tay karo.</li>
+</ol>
+<p>Reel mein bola &quot;2.2 lakh stars&quot;, aur GitHub pe sach mein lagbhag 2.24 lakh hain. Isme koi script nahi, sirf text hai, toh bilkul safe hai.</p>
+<p><strong>Meri salah:</strong> sabse pehle Karpathy wali <code>CLAUDE.md</code> daalo aur usme apne Spring Boot rules jodo. Advisor tabhi use karo jab bada refactor ya tough debugging ho. Ponytail ek project pe try karke dekh lo.</p>
+</div></section>
+<section class="note" id="n11"><p class="note-meta">Note 11 · source bot: <b>New Bot 3</b> · chat message #13</p><p class="note-q"><b>Question asked:</b> https://lnkd.in/p/gsrrvMcp what is in this</p><div class="md-body"><p>It&#39;s a LinkedIn post by Panos Kostakos about agent observability. He took one Claude Code session and turned it into a knowledge graph, so you can see what the AI did and why.</p>
+<p>The graph has two layers. The first is what happened, in order: 26 turns, 62 tool calls (Bash, Read, Write and so on) and the files they touched, all pulled straight from Claude Code&#39;s session log. The second is what the session meant: 21 topics, 8 decisions and 7 questions, which the model tagged itself. Each decision is marked accepted, rejected or deferred, arrows show when one decision replaced another, and questions still open are drawn differently from resolved ones. A small script loads the log into Relate, an open-source embedded graph database, and he says you could link many sessions into one graph you can query.</p>
+<p>The comments make two good points. Self-tagging is fragile, since re-running the same session gives different topics. And one person asked what the graph is actually for beyond looking cool. It&#39;s very close to your CodeGraph idea, just applied to agent sessions instead of code.</p>
+</div></section>
+<section class="note" id="n12"><p class="note-meta">Note 12 · source bot: <b>New Bot 3</b> · chat message #16</p><p class="note-q"><b>Question asked:</b> How can make this</p><div class="md-body"><p>You can build this in four steps, and none of them is hard.</p>
+<ol>
+<li><strong>Read the session log.</strong> Claude Code saves every session as a JSONL file (one JSON object per line) under <code>~/.claude/projects/&lt;project&gt;/</code>. Each line is a user message, an assistant message or a tool call and its result, with timestamps and parent ids.</li>
+<li><strong>Build the &quot;what happened&quot; layer straight from that log.</strong> Make a <code>Turn</code> node for each message, linked in order, plus a <code>ToolCall</code> node for each tool use, linked to a <code>Tool</code> node (Bash, Read, Write) and to <code>File</code> nodes for the paths it touched. No AI is needed for this part.</li>
+<li><strong>Build the &quot;what it meant&quot; layer with an LLM.</strong> Send the conversation to a model and ask for strict JSON: topics, decisions (accepted, rejected or deferred, and which earlier decision each one replaces) and questions (open or resolved), each tied to the turn ids it came from. Then add those as <code>Topic</code>, <code>Decision</code> and <code>Question</code> nodes with edges back to the turns. This is the fragile part, so fix the prompt, set temperature to 0 and keep a fixed list of allowed labels.</li>
+<li><strong>Store and draw it.</strong> He used Relate, but Kùzu (an embedded graph database) or Neo4j works too. You&#39;d query it with Cypher, for example &quot;show all deferred decisions across sessions&quot;. For the ring picture, export to JSON and render it with Cytoscape.js or D3, or use Neo4j Bloom.</li>
+</ol>
+<p>With your stack, a small Spring Boot app with Spring AI for the tagging and Neo4j for storage would also work, and it ties in nicely with CodeGraph. Want me to write a working Python prototype on my computer that turns one of your sessions into a graph and an HTML view?</p>
+</div></section>
+<section class="note" id="n13"><p class="note-meta">Note 13 · source bot: <b>OpenSandbox Discussion</b> · chat message #13</p><p class="note-q"><b>Question asked:</b> Mujhe iss post kee hisaab see batao kii kya kehna chahta hai yeah main apna open sandbox kaise bana sakta huu</p><div class="md-body"><p>Post ka point simple hai: AI agents ko code chalane, browse karne ya desktop control karne ke liye ek alag sandbox do, taaki woh aapke host ya secrets tak na pahunch sakein. Har agent ka apna disposable environment hota hai, aur API keys ek vault ya proxy mein rehti hain, agent ko kabhi dikhti nahi.</p>
+<p>Apna banane ke liye ye 4 parts chahiye:</p>
+<ol>
+<li><strong>Isolation:</strong> shuruaat Docker se karo, aur strong security chahiye toh gVisor ya Firecracker microVM lagao.</li>
+<li><strong>Control API:</strong> ek chhota service jo sandbox create, exec aur destroy kare (Spring Boot ya FastAPI).</li>
+<li><strong>Secret proxy:</strong> sandbox se jaane wali saari requests ek egress proxy se guzrein, jo bahar jaate waqt <code>Authorization</code> header inject kare.</li>
+<li><strong>Egress allowlist:</strong> sirf approved domains khule rahein, aur CPU, memory aur time ki limits lagi hon.</li>
+</ol>
+<p>Docker Java se minimal create-and-exec aisa dikhta hai:</p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>var c = docker.createContainerCmd(&quot;python:3.12-slim&quot;)
+    .withHostConfig(HostConfig.newHostConfig()
+        .withNetworkMode(&quot;sandbox-net&quot;)   // sirf proxy tak route
+        .withMemory(512L &lt;&lt; 20).withReadonlyRootfs(true))
+    .withCmd(&quot;sleep&quot;, &quot;300&quot;).exec();
+docker.startContainerCmd(c.getId()).exec();
+// execCreateCmd se agent ka code chalao, phir removeContainerCmd</code></pre></div>
+<p>Repo verify hote hi main OpenSandbox ka actual architecture bataunga, uske baad ise step by step bana sakte hain.</p>
+</div></section>
+<section class="note" id="n14"><p class="note-meta">Note 14 · source bot: <b>OpenSandbox Discussion</b> · chat message #16</p><div class="md-body"><p>OpenSandbox repo verify ho gaya. Post ke zyada claims sahi hain, bas kuch shartein hain:</p>
+<ul>
+<li><strong>64 ms spin-up:</strong> sach hai, lekin sirf warm path pe. Firecracker microVMs ka pre-warmed pool tha, 2-node Alibaba Cloud Kubernetes cluster pe, aur templates pehle se cached the. Cold boot ka number repo mein nahi hai.</li>
+<li><strong>Isolation:</strong> by default ye plain container hai (runc), jo host ka kernel share karta hai. Hypervisor wale commenter ki baat yahin fit hoti hai. gVisor aur Kata (Firecracker ya QEMU) optional hain.</li>
+<li><strong>Credential vault:</strong> sabse solid part yahi hai. Sandbox ko fake env vars milte hain. Ek egress sidecar outbound HTTPS ko intercept karke asli header inject karta hai, bas default-deny network policy on honi chahiye.</li>
+<li><strong>Docker se local aur Kubernetes pe scale, Apache 2.0:</strong> ye dono confirmed hain. Ab ye Linux Foundation ke under AAIF project hai, ~17k stars ke saath.</li>
+</ul>
+<p>Aapke liye kaam ki baat: Java SDK (<code>com.alibaba.opensandbox</code>) hai, aur ek MCP server bhi hai. Toh Spring AI agent ko seedha wire kar sakte ho, apna sandbox scratch se banana zaroori nahi. Agla step kya karein, Spring AI wiring ya apna mini version (Docker plus egress proxy)?</p>
+</div></section>
+<section class="note" id="n15"><p class="note-meta">Note 15 · source bot: <b>Hugging Face Guide</b> · chat message #26</p><p class="note-q"><b>Question asked:</b> https://www.threads.com/@elizabethmarina7011/post/DfiBWypjxN3 kya hai yeah bhi</p><div class="md-body"><p>Sabhi 6 dekh liye. Short mein bolun toh sirf GitNexus wala kaam ka hai, baaki zyada tar AI hype wale engagement posts hain.</p>
+<ul>
+<li><a href="https://www.threads.com/@simplifyinai/post/DfjpVgWCVFa" target="_blank" rel="noopener">GitNexus post</a> mein ek open-source tool hai jo GitHub repo ko knowledge graph bana deta hai, taaki AI agents code ke relationships samajh sakein. Ye tumhare CodeGraph idea se bahut milta hai, toh iska repo dekhna worth it hai. Post mein sirf claim hai, repo maine abhi verify nahi kiya.</li>
+<li><a href="https://www.threads.com/@christianmaddison2026/post/DfkTO8lpcrG" target="_blank" rel="noopener">Night Shift blueprint</a> mein bola hai ki 17 agents ne raat bhar mein 1,284 tasks kiye aur ek verifier agent ne output check kiya. Worker plus verifier wala pattern real aur useful hai, lekin &quot;0 errors shipped&quot; jaise numbers ka koi proof nahi diya.</li>
+<li><a href="https://www.threads.com/@dragon.83719/post/Dfk0nhYAonC" target="_blank" rel="noopener">Probabilistic Decision Stack</a> aur <a href="https://www.threads.com/@christianmaddison2026/post/Dfk7cvFCM2J" target="_blank" rel="noopener">Risk Warning</a> ek hi idea bol rahe hain. Agent ka confidence kam ho toh woh action na le aur &quot;I don&#39;t know&quot; bole. Concept theek hai, lekin &quot;eliminates hallucinations&quot; bolna overclaim hai. Confidence gates sirf risk kam karte hain, poori tarah khatam nahi karte.</li>
+<li><a href="https://www.threads.com/@elizabethmarina7011/post/DfiBWypjxN3" target="_blank" rel="noopener">Quantum Terminal</a> ko scam signal samjho. Isme $247 se $6,783 banane ka claim hai, &quot;127 qubits&quot; hain aur fake wavefunction maths hai. Isse door hi raho.</li>
+<li><a href="https://www.threads.com/@growwithivyy/post/DfiBWypjxN3" target="_blank" rel="noopener">Notion post</a> ka text sirf ek line hai: Notion ko notes ke liye nahi, poora din plan karne ke liye use karo. Asli content image carousel mein hai, jo main nahi padh paya.</li>
+</ul>
+<p>Ek FDE ke liye ye kaam ki baat hai: client ko verifier agent aur confidence gate ka pattern pitch karna real value hai, lekin post mein jo numbers diye hain unhe kabhi as-is quote mat karna.</p>
+</div></section>
+<section class="note" id="n16"><p class="note-meta">Note 16 · source bot: <b>Old · Link</b> · chat message #103</p><p class="note-q"><b>Question asked:</b> Fde role main iska koi kaam</p><div class="md-body"><p>Haan, FDE role mein ye kaafi kaam ka hai, do tarah se.</p>
+<p><strong>1. Portfolio project ki tarah.</strong> FDE ka kaam hi ye hota hai ki customer ki messy problem samjho, jaldi kaam karne waala AI solution banao aur use production tak le jaao. Ye project bilkul wahi dikhata hai:</p>
+<ul>
+<li><strong>Cost-aware AI design:</strong> Deterministic linking pehle hoti hai aur LLM sirf unclear cases ke liye, jisse estimate ke hisaab se kharcha lagbhag $22 se ghatkar $3 mahine ka ho jaata hai. Interview mein ye bahut strong point hai.</li>
+<li><strong>Pluggable LLM:</strong> Offline, Ollama ya cloud, koi bhi chal sakta hai. - <strong>Incremental processing:</strong> Hash aur manifest se sirf badla hua data hi process hota hai, jo enterprise data pipelines mein bhi isi tarah hota hai.</li>
+<li><strong>RAG with citations:</strong> Q&amp;A ke jawab mein <code>[[citations]]</code> aate hain, toh har answer ka source dikhta hai. Ye har FDE use case mein poocha jaata hai.</li>
+<li><strong>CodeGraph ke saath impact analysis:</strong> Change hone par sirf impacted code test hota hai. Ye bada differentiator hai, kyunki ek tool aapne khud banaya aur doosre project mein use kiya.</li>
+</ul>
+<p><strong>2. Rozana ke FDE kaam mein.</strong> FDE alag-alag customers ke saath kaam karta hai, toh har client ke meeting notes, architecture decisions, integration issues aur fixes ek vault mein jude rahenge. Naye client ke kaam se pehle <code>ask &quot;pichle client mein Kafka retry kaise solve kiya tha?&quot;</code> jaisa sawaal poochoge toh turant jawab mil jaayega.</p>
+<p>Interview mein ise kaise pitch karna hai, iske liye main aapke liye 2-minute ka STAR story bana sakta hoon.</p>
+</div></section>
+<section class="note" id="n17"><p class="note-meta">Note 17 · source bot: <b>Old · Learning</b> · chat message #204</p><p class="note-q"><b>Question asked:</b> type script kaisi language hai yeah ai fde role main chaiye</p><div class="md-body"><p>Haan, FDE role mein TypeScript kaafi kaam aati hai. Expert banne ki zaroorat nahi hai, par itna aana chahiye ki tum khud kaam kar sako.</p>
+<p><strong>TypeScript kya hai:</strong> yeh JavaScript hi hai, bas usme types jud jaate hain. Tum <code>string</code>, <code>number</code>, <code>interface</code> jaise types likhte ho, compiler galtiyan pehle hi pakad leta hai, aur phir code normal JavaScript ban ke browser ya Node.js mein chalta hai. Java wale ke liye yeh aasaan hai, kyunki interface, generics aur classes sab jaane-pehchane lagenge.</p>
+<p><strong>FDE mein kyun chahiye:</strong></p>
+<ul>
+<li><strong>Client demo aur UI:</strong> FDE ko aksar client ke liye jaldi se ek dashboard ya chat UI banana padta hai, aur yeh zyada tar React ya Next.js (TypeScript) mein banta hai. Jaise humara <code>MerchantDashboard.tsx</code>.</li>
+<li><strong>AI tooling:</strong> MCP ka official SDK, Anthropic ka TypeScript SDK aur Vercel AI SDK, sab TypeScript mein hain, aur bahut se MCP servers ke examples bhi TS mein hote hain.</li>
+<li><strong>Client ka stack:</strong> bahut si companies ka frontend aur kuch backend Node.js/TypeScript mein hota hai. FDE ko unke code mein jaa ke kaam karna padta hai.</li>
+</ul>
+<p><strong>Tumhare liye kitna:</strong> Java/Spring tumhari main taakat rahegi, aur Python AI/evals ke liye. TypeScript teesri language hai, jo working level tak aani chahiye. Yeh seekho:</p>
+<ol>
+<li>Basics: types, interfaces, union types, generics, aur <code>async/await</code> jo Promises ke upar chalta hai.</li>
+<li>Node.js aur npm, aur <code>zod</code> jisse JSON ka schema validate karte hain (LLM output check karne mein kaam aata hai).</li>
+<li>React ki basics: components, state aur ek API call karna.</li>
+<li>Ek chhota project: TypeScript mein ek MCP server ya ek Claude chat UI jo tumhare Java backend ko call kare.</li>
+</ol>
+<p>Roz 1 ghanta do toh 2-3 hafte kaafi hain. Chaho toh main ise <code>fde-prep</code> ke <code>STUDY-PLAN.md</code> mein 3 hafte ke TypeScript track ki tarah add kar doon.</p>
+</div></section>
+</div></div>
+<footer><div class="wrap"><p><a href="index.html">← All chat notes</a> · <a href="../index.html">Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

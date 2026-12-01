@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring AI in Production — RAG, Tools, MCP, Evals & Guardrails — Interview Essentials · Study Hub</title>
+<meta name="description" content="Production RAG, agents, MCP, evals and guardrails with Spring AI for Java engineers.">
+<link rel="stylesheet" href="assets/ie.css">
+</head>
+<body>
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../index.html">⌂ Study Hub</a> / <a href="index.html">Interview Essentials</a></p>
+<p class="kicker">Interview Essentials · AI Engineer</p>
+<h1>Spring AI in Production — RAG, Tools, MCP, Evals & Guardrails</h1>
+<p class="lede">Hub mein AI architecture pages hain, par Spring AI ka Java-engineer view aur ek production checklist nahi tha. Ye page RAG, tools, MCP, evals aur guardrails ko interview-ready form mein jodta hai.</p>
+<p class="meta">Written 1 Dec 2026 for the Study Hub · Version numbers are linked to official docs at the bottom.</p>
+</div></header>
+<div class="wrap layout">
+<main>
+
+<h2 id="arch">Production LLM feature ka shape</h2>
+<div class="mermaid">
+flowchart LR
+  U[User / channel] --&gt; G1[Input guardrails&lt;br/&gt;authZ, PII redaction, injection checks]
+  G1 --&gt; R[Retriever&lt;br/&gt;hybrid search + metadata filter + rerank]
+  R --&gt; P[Prompt assembly&lt;br/&gt;system rules + context + question]
+  P --&gt; M[LLM via ChatClient&lt;br/&gt;model routing, timeout, budget]
+  M --&gt;|tool call| T[Tools&lt;br/&gt;read-only first, idempotent, allow-listed]
+  T --&gt; M
+  M --&gt; G2[Output checks&lt;br/&gt;schema, citations, policy]
+  G2 --&gt; U
+  M -.-&gt; O[(Traces, token cost,&lt;br/&gt;eval logs)]
+</div>
+<div class="box say"><b>Core principle (fintech)</b><p>"Facts aur money movement deterministic systems se aate hain; LLM sirf samjhaata, route karta ya draft karta hai. Side-effecting tools human approval ya strict policy ke peeche."</p></div>
+
+<h2 id="rag">RAG pipeline — har step pe kya galat ho sakta hai</h2>
+<div class="tw"><table><thead><tr><th>Step</th><th>Decisions</th><th>Typical failure</th></tr></thead><tbody><tr><td>Ingest / parse</td><td>PDF/HTML cleaning, tables, versioning, access labels</td><td>Garbage text, purane docs, permission leak</td></tr><tr><td>Chunk</td><td>Size/overlap, heading-aware chunks, metadata (product, region, date)</td><td>Answer do chunks mein bat gaya</td></tr><tr><td>Embed &amp; store</td><td>Embedding model, dimension, vector store (pgvector etc.), re-embed on model change</td><td>Model badla, purane vectors incompatible</td></tr><tr><td>Retrieve</td><td>Top-k, similarity threshold, <b>hybrid</b> (keyword + vector), metadata filters, reranker</td><td>Exact codes/IDs vector search se miss</td></tr><tr><td>Generate</td><td>Grounding instructions, citations, "don't know" path, structured output</td><td>Hallucination, citation fake</td></tr><tr><td>Evaluate</td><td>Golden set, retrieval + answer metrics, regression gate</td><td>Silent quality drop after change</td></tr></tbody></table></div>
+
+<h2 id="springai">Spring AI — core APIs (Java engineer ke liye)</h2>
+<p>Spring AI ka latest line <b>2.1</b> hai (20 Nov 2026, Spring Boot 4.2 pe built). Neeche wale core APIs — <code>ChatClient</code>, advisors, <code>@Tool</code>, <code>entity()</code> — current reference docs mein hain; exact starters/properties apne version ke docs se check karo.</p>
+<pre><code class="language-java">@Configuration
+class AiConfig {
+    @Bean
+    ChatClient supportClient(ChatClient.Builder builder, VectorStore vectorStore) {
+        return builder
+            .defaultSystem("""
+                You are a support assistant for a money-transfer company.
+                Answer ONLY from the provided context. If the answer is not in the context, say you don't know.
+                Never reveal internal notes. Cite the document title for each fact.
+                """)
+            .defaultAdvisors(QuestionAnswerAdvisor.builder(vectorStore).build())   // RAG advisor
+            .build();
+    }
+}</code></pre>
+<pre><code class="language-java">// Structured output: map the model answer to a Java record
+record TriageResult(String category, String priority, List&lt;String&gt; citations) {}
+
+TriageResult r = supportClient.prompt()
+        .user(u -&gt; u.text("Classify this ticket: {ticket}").param("ticket", ticketText))
+        .call()
+        .entity(TriageResult.class);</code></pre>
+<pre><code class="language-java">// Tool calling: the model can ask to call these methods; your code executes them.
+class TransferTools {
+    private final TransferStatusService status;
+    TransferTools(TransferStatusService status) { this.status = status; }
+
+    @Tool(description = "Get the current status of a transfer by its reference number")
+    TransferStatus getTransferStatus(String reference) {
+        return status.lookup(reference);           // read-only, authorised for the current user
+    }
+}
+
+String answer = supportClient.prompt()
+        .user("Where is my transfer MTCN 123?")
+        .tools(new TransferTools(statusService))
+        .call()
+        .content();</code></pre>
+<ul><li><code>ChatClient.Builder</code> autoconfigured hota hai; multiple models/clients bana sakte ho (routing, fallback).</li><li><code>QuestionAnswerAdvisor</code> retrieved documents prompt mein jodta hai; filter expressions se tenant/region restrict karo.</li><li>Spring AI 2.1 mein Session API (session memory, compaction, recall) ne <code>ChatMemory</code> ko replace kiya, aur tool calls pe human approval aur per-turn limits aaye — upgrade notes padho.</li><li>Spring AI MCP client &amp; server starters deta hai — apne tools MCP server ke roop mein expose kar sakte ho, ya external MCP servers consume kar sakte ho.</li><li>Observability: Spring AI Micrometer observations deta hai (model calls, token usage) — dashboards mein cost/latency per use-case.</li></ul>
+
+<h2 id="mcp">MCP (Model Context Protocol) — 1 minute explanation</h2>
+<ul><li>Open protocol jisse LLM apps (hosts/clients) <b>tools, resources aur prompts</b> ko standard tareeke se servers se le sakte hain — har integration ka custom glue nahi.</li><li>Client ↔ server; JSON-RPC messages; transports: local (stdio) aur HTTP-based.</li><li>Spec versions date se naam hote hain; Spring AI 2.1 ne 2026-07-28 wale stateless revision ka support add kiya — interview mein "spec evolve ho raha hai, versions pin karte hain" bolo.</li><li>Security: MCP server = code execution / data access. Auth, least privilege, allow-listed tools, aur tool outputs ko untrusted data treat karo.</li></ul>
+
+<h2 id="agents">Agents — kab aur kitna</h2>
+<ul><li>Pehle <b>workflow</b> (fixed steps, LLM ek step) try karo; agent loop (model khud next tool choose kare) tab jab path pehle se pata na ho.</li><li>Guard rails: max steps / token budget per request, timeouts, tool allow-list per user role, idempotent tools, approval for writes (refund, block card).</li><li>State: conversation/session store, aur har tool call ka audit log (who, what, input, output).</li><li>Failure modes: tool loop, wrong tool args, prompt injection via retrieved docs/tool output, cost blow-up.</li></ul>
+
+<h2 id="evals">Evals — "kaise pata quality achhi hai?"</h2>
+<div class="tw"><table><thead><tr><th>Level</th><th>Metric</th><th>Kaise</th></tr></thead><tbody><tr><td>Retrieval</td><td>Recall@k, MRR, context precision</td><td>Golden questions → expected doc IDs</td></tr><tr><td>Answer</td><td>Correctness, faithfulness/groundedness, citation accuracy</td><td>SME-labelled golden set; LLM-as-judge with rubric (judge ko bhi calibrate karo human labels se)</td></tr><tr><td>Safety</td><td>Refusal correctness, PII leakage, injection resistance</td><td>Red-team prompt set</td></tr><tr><td>Business / online</td><td>Deflection/resolution rate, escalation rate, thumbs, latency, cost per request</td><td>A/B or shadow, dashboards</td></tr></tbody></table></div>
+<ul><li>Prompt, model, chunking ya retriever badle → eval suite CI mein chalao; threshold se neeche gire to block (regression gate).</li><li>Golden set chhota (50–200) par representative + edge cases; production failures add karte raho.</li><li>Non-determinism: temperature low for evaluation, multiple runs, aur aggregate scores.</li></ul>
+
+<h2 id="security">Guardrails &amp; security checklist</h2>
+<ul class="check">
+<li>Prompt injection (OWASP LLM Top 10 #1): retrieved text/tool output = data, instructions nahi; system prompt + delimiting; high-risk actions pe approval.</li>
+<li>AuthZ retrieval layer pe: user sirf woh docs/rows retrieve kare jo usko allowed hain (metadata filters), sirf prompt pe bharosa nahi.</li>
+<li>PII: input/output redaction, logs mein masking, data residency (India mein payments data rules) aur vendor data-retention terms.</li>
+<li>Output validation: schema (entity mapping), allowed values, citation present, amount/IDs deterministic source se cross-check.</li>
+<li>Rate limits &amp; budgets per tenant; timeouts; fallback model; circuit breaker on provider.</li>
+<li>Audit trail: prompt version, model, retrieved doc IDs, tool calls, final answer — dispute/compliance ke liye.</li>
+</ul>
+
+<h2 id="cost">Cost &amp; latency levers</h2>
+<ul><li>Model routing: simple intents → small/cheap model; complex → bada model.</li><li>Prompt caching (stable system prompt/prefix), response caching for FAQs, context trimming (top-k chhota, rerank).</li><li>Streaming responses for UX; async for long tasks.</li><li>Token budget per request + per tenant metrics; alert on spikes.</li></ul>
+
+<h2 id="qa">Interview Q&amp;A</h2>
+<p class="qa-note">Sawaal pe click karo, jawab khulega. Pehle khud bolke try karo.</p><details><summary>RAG answer galat aa raha hai — kaise debug karoge?</summary><div>Pehle retrieval vs generation alag karo: kya sahi chunk top-k mein tha? Nahi → chunking/metadata/hybrid search/reranker. Haan → prompt grounding, context ordering, model. Golden set pe metrics se fix verify karo.</div></details><details><summary>Fine-tuning vs RAG?</summary><div>Knowledge jo badalta hai/citations chahiye → RAG. Style/format/behaviour consistently chahiye ya narrow task → fine-tuning (ya few-shot pehle). Aksar dono nahi, pehle prompt + RAG + evals.</div></details><details><summary>Prompt injection kaise rokoge?</summary><div>Complete prevention nahi; defence in depth: untrusted content delimit, tools least-privilege + allow-list, writes pe human approval, output validation, retrieval authZ, monitoring + red-team tests.</div></details><details><summary>Spring AI kyun, direct HTTP calls kyun nahi?</summary><div>Portable abstractions (ChatClient, VectorStore, tools, structured output), Spring Boot autoconfig, observability, multiple providers ke beech switch/routing — Java services mein natural fit. Trade-off: abstraction lag behind provider features.</div></details><details><summary>MCP kya solve karta hai?</summary><div>N apps × M tools ka custom integration problem — standard protocol se tools/resources ek baar expose, kisi bhi MCP-compatible client se use. Security/authz abhi bhi aapki responsibility.</div></details><details><summary>LLM feature ki quality production mein kaise track karoge?</summary><div>Offline eval suite (golden set, CI gate) + online signals (escalation, thumbs, resolution), traces with prompt/model version, sampling for human review, cost/latency dashboards.</div></details>
+<h2 id="related">Related pages in this hub</h2><ul class="related"><li><a href="../system-design-hinglish-site/library/genai/java-genai-complete-guide.html">Java + Generative AI — Complete Guide</a></li><li><a href="../system-design-hinglish-site/library/genai/llm-evaluation-prompt-platform-hld-lld.html">LLM Evaluation and Prompt Platform</a></li><li><a href="../system-design-hinglish-site/library/genai/ai-customer-support-agent-hld-lld.html">AI Customer Support Agent HLD/LLD</a></li><li><a href="../system-design-hinglish-site/library/genai/vector-database-mastery.html">Vector Databases — Deep Dive</a></li><li><a href="../system-design-hinglish-site/library/genai/enterprise-ai-gateway-architecture.html">Enterprise AI Gateway</a></li><li><a href="../fde-prep/scenarios/index.html">FDE fintech scenarios</a> — RAG + agent cases</li></ul><h2 id="sources">Official sources</h2><ol class="sources"><li><a href="https://docs.spring.io/spring-ai/reference/" target="_blank" rel="noopener">Spring AI reference documentation</a></li><li><a href="https://docs.spring.io/spring-ai/reference/api/chatclient.html" target="_blank" rel="noopener">Spring AI — ChatClient API</a></li><li><a href="https://docs.spring.io/spring-ai/reference/api/tools.html" target="_blank" rel="noopener">Spring AI — Tool Calling</a></li><li><a href="https://docs.spring.io/spring-ai/reference/api/retrieval-augmented-generation.html" target="_blank" rel="noopener">Spring AI — Retrieval Augmented Generation</a></li><li><a href="https://docs.spring.io/spring-ai/reference/api/mcp/mcp-overview.html" target="_blank" rel="noopener">Spring AI — MCP overview</a></li><li><a href="https://spring.io/blog/2026/11/20/spring-ai-2-1-0-GA-available-now/" target="_blank" rel="noopener">Spring blog — Spring AI 2.1.0 GA (20 Nov 2026)</a></li><li><a href="https://modelcontextprotocol.io/" target="_blank" rel="noopener">Model Context Protocol — specification & docs</a></li><li><a href="https://genai.owasp.org/llm-top-10/" target="_blank" rel="noopener">OWASP Top 10 for LLM Applications</a></li></ol>
+</main>
+<nav class="toc" aria-label="On this page"><b>Is page par</b><ol><li><a href="#arch">Production LLM feature ka shape</a></li><li><a href="#rag">RAG pipeline — har step pe kya galat ho sakta hai</a></li><li><a href="#springai">Spring AI — core APIs (Java engineer ke liye)</a></li><li><a href="#mcp">MCP (Model Context Protocol) — 1 minute explanation</a></li><li><a href="#agents">Agents — kab aur kitna</a></li><li><a href="#evals">Evals — "kaise pata quality achhi hai?"</a></li><li><a href="#security">Guardrails &amp; security checklist</a></li><li><a href="#cost">Cost &amp; latency levers</a></li><li><a href="#qa">Interview Q&amp;A</a></li><li><a href="#related">Related pages</a></li><li><a href="#sources">Official sources</a></li></ol></nav>
+</div>
+<footer><div class="wrap"><p><a href="index.html">← All Interview Essentials</a> · <a href="../index.html">⌂ Study Hub</a></p></div></footer>
+<script src="../_runtime/mermaid-11.16.1.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true,theme:"neutral",securityLevel:"strict",flowchart:{useMaxWidth:true},sequence:{useMaxWidth:true}});</script>
+<!-- study-hub-kit --><script src="../_hub/kit.js" defer></script>
+</body>
+</html>

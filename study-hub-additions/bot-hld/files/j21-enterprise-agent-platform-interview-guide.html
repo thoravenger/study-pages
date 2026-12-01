@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Enterprise Agent Platform — Interview guide · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">Ready file · java21-spring-boot-projects · source: repo java21-spring-boot-projects (bot not identified)</p>
+<h1>Enterprise Agent Platform — Interview guide</h1>
+<p class="meta">Converted from Markdown (GitHub repo file (thoravenger/java21-spring-boot-projects)), Dec 2026. Text unchanged.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>On this page</strong><ol><li><a href="#1-the-pitch">1. The pitch</a></li><li><a href="#2-architecture-walkthrough-the-5-minute-whiteboard">2. Architecture walkthrough (the 5-minute whiteboard)</a></li><li><a href="#3-key-design-decisions-trade-offs">3. Key design decisions &amp; trade-offs</a></li><li><a href="#4-spring-ai-concepts-demonstrated">4. Spring AI concepts demonstrated</a></li><li><a href="#5-java-21-features-and-why-they-fit">5. Java 21 features (and why they fit)</a></li><li><a href="#6-likely-questions-strong-answers">6. Likely questions &amp; strong answers</a></li><li><a href="#7-one-liners-to-drop-naturally">7. One-liners to drop naturally</a></li></ol></nav><article class="md-body"><h1 id="interview-guide-enterprise-agent-platform">Interview Guide — Enterprise Agent Platform</h1>
+<p>Everything you need to talk about this project confidently: short and long pitches, an
+architecture walkthrough, the design decisions and their trade-offs, the Spring AI and Java 21
+concepts it demonstrates, and a bank of likely questions with strong answers.</p>
+<hr>
+<h2 id="1-the-pitch">1. The pitch</h2>
+<h3 id="30-second-version">30-second version</h3>
+<blockquote>
+<p>&quot;I built a multi-agent GenAI platform on Spring AI and Java 21. A single Spring Boot service takes
+a request, an orchestrator uses an LLM to route it to the right specialist — retrieval/RAG, code
+review, or compliance — and every request passes through governance: PII redaction on the way in,
+a content-safety check on the way out, and a full audit trail. The LLM provider — OpenAI, Anthropic,
+Ollama, or Azure — is swappable by configuration with no code change, and there&#39;s an eval harness to
+catch quality regressions.&quot;</p>
+</blockquote>
+<h3 id="2-minute-version">2-minute version</h3>
+<p>Start with the 30-second version, then add the <em>why</em>:</p>
+<blockquote>
+<p>&quot;The design mirrors how real enterprises productionize LLMs. Three ideas drive it:</p>
+<ol>
+<li><p><strong>Separation of concerns.</strong> Routing, the specialist agents, governance, and the API are distinct
+layers. The orchestration pipeline is a single choke point, so guardrails and audit apply uniformly
+no matter which agent runs — you can&#39;t accidentally ship a lane that skips compliance.</p>
+</li>
+<li><p><strong>Provider independence.</strong> Everything goes through Spring AI&#39;s <code>ChatClient</code> abstraction. All four
+providers sit on the classpath and the active one is chosen by a property. That&#39;s vendor risk
+management — if pricing or availability changes, we switch with a config flag.</p>
+</li>
+<li><p><strong>Trust and observability.</strong> The response carries not just the answer but the route taken, the
+router&#39;s reasoning, and any guardrail flags. Combined with the audit log and evals, you can explain
+and measure the system&#39;s behavior — which is what gets an AI feature past a security/compliance review.</p>
+</li>
+</ol>
+<p>I used Java 21 deliberately: records for the DTOs, a sealed <code>Specialist</code> interface so the router&#39;s
+dispatch is exhaustively checked by the compiler, and virtual threads, which are ideal because LLM
+calls are slow and blocking.&quot;</p>
+</blockquote>
+<hr>
+<h2 id="2-architecture-walkthrough-the-5-minute-whiteboard">2. Architecture walkthrough (the 5-minute whiteboard)</h2>
+<p>Draw the flow and narrate it:</p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>Controller → AgentGraph → [PII guardrail] → OrchestratorAgent → [router → specialist] → [safety guardrail] → [audit] → Response</code></pre></div>
+<ol>
+<li><strong>API layer</strong> (<code>api/</code>) — thin controllers, records as DTOs, an API-key filter and a request-logging
+filter. The controller just calls the graph.</li>
+<li><strong>AgentGraph</strong> (<code>orchestration/</code>) — the workflow engine. It owns the cross-cutting steps: redact PII,
+call the orchestrator, run the safety guardrail, write the audit event, build the response. <em>&quot;One place
+that every request flows through&quot;</em> is the key sentence.</li>
+<li><strong>OrchestratorAgent</strong> (<code>agents/orchestrator/</code>) — the planner. It asks the <strong>AgentRouter</strong> to classify
+the request and then dispatches to the matching specialist via a <code>switch</code> over a sealed set.</li>
+<li><strong>AgentRouter</strong> (<code>orchestration/</code>) — an LLM classifier using <strong>structured output</strong>: the model returns
+JSON that Spring AI binds onto a <code>RoutingDecision</code> record. More robust than keyword rules, and it
+returns its reasoning for the audit trail. It fails safe to <code>GENERAL</code>.</li>
+<li><strong>Specialists</strong> (<code>agents/specialists/</code>):<ul>
+<li><strong>RetrievalAgent</strong> — RAG done explicitly: embed the question → similarity search the vector store →
+stuff the top matches into the prompt → answer <em>only</em> from that context (grounding).</li>
+<li><strong>CodeAgent</strong> — static LLM code review; never executes code.</li>
+<li><strong>ComplianceAgent</strong> — pulls relevant text from the deterministic <code>PolicyEngine</code>, then has the LLM
+reason over it, so verdicts are grounded in real policy.</li>
+<li><strong>General</strong> — a tool-enabled assistant; the model can call <code>@Tool</code> functions (time, KB search, policy lookup).</li>
+</ul>
+</li>
+<li><strong>Governance</strong> (<code>governance/</code>) — <code>PiiGuardrail</code>, <code>ContentSafetyGuardrail</code>, <code>PolicyEngine</code>, <code>AuditService</code>.</li>
+<li><strong>Evals</strong> (<code>evals/</code>) — replays a suite through the whole graph and scores answers; the foundation for
+CI quality gates.</li>
+</ol>
+<hr>
+<h2 id="3-key-design-decisions-trade-offs">3. Key design decisions &amp; trade-offs</h2>
+<p>Interviewers love &quot;why X over Y.&quot; Have these ready:</p>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Decision</th>
+<th>Why</th>
+<th>Trade-off / when I&#39;d change it</th>
+</tr>
+</thead><tbody><tr>
+<td><strong>LLM-based router</strong> (vs. keyword rules)</td>
+<td>Handles paraphrase and intent; returns reasoning</td>
+<td>Costs an extra model call + latency. For high volume I&#39;d cache, use a tiny/cheaper model, or a hybrid (rules first, LLM fallback).</td>
+</tr>
+<tr>
+<td><strong>Manual RAG</strong> (vs. <code>QuestionAnswerAdvisor</code>)</td>
+<td>Explicit and easy to explain/tune each step</td>
+<td>More code. The advisor is fine in prod; I kept it transparent for clarity.</td>
+</tr>
+<tr>
+<td><strong><code>SimpleVectorStore</code></strong> (in-memory)</td>
+<td>Zero infra, runs anywhere</td>
+<td>Not durable or scalable. One bean swap → PGVector/Redis/Qdrant.</td>
+</tr>
+<tr>
+<td><strong>Guardrails as plain services</strong> (vs. Spring AI Advisors)</td>
+<td>Simple, testable, framework-version-stable</td>
+<td>Advisors compose more elegantly into the ChatClient; I&#39;d revisit as the team standardizes.</td>
+</tr>
+<tr>
+<td><strong>All providers on the classpath, selected by property</strong></td>
+<td>True zero-code switching; great for demos and failover</td>
+<td>Slightly larger jar. Profiles are the alternative if you want only one provider per build.</td>
+</tr>
+<tr>
+<td><strong>Sealed <code>Specialist</code> + exhaustive <code>switch</code></strong></td>
+<td>Compiler guarantees no lane is forgotten</td>
+<td>Adding a lane touches the enum + switch — but that&#39;s the point: it&#39;s deliberate.</td>
+</tr>
+<tr>
+<td><strong>Virtual threads on</strong></td>
+<td>LLM calls are slow + blocking; cheap threads scale concurrency</td>
+<td>Not a fit for CPU-bound work; fine here.</td>
+</tr>
+<tr>
+<td><strong>PII redaction (not blocking)</strong></td>
+<td>Lets work proceed while keeping sensitive data out of prompts/logs/providers</td>
+<td>Regex misses edge cases; production uses a trained PII detector.</td>
+</tr>
+</tbody></table></div>
+<hr>
+<h2 id="4-spring-ai-concepts-demonstrated">4. Spring AI concepts demonstrated</h2>
+<p>Be able to name and locate each:</p>
+<ul>
+<li><strong><code>ChatClient</code></strong> — the fluent, provider-agnostic API for prompting (every agent uses it).</li>
+<li><strong>Multi-provider auto-configuration</strong> — four starters, one active via <code>spring.ai.model.chat</code>.</li>
+<li><strong>Structured output</strong> — <code>.entity(RoutingDecision.class)</code> maps the model&#39;s JSON to a record (the router).</li>
+<li><strong>RAG</strong> — <code>VectorStore</code> + <code>EmbeddingModel</code> + <code>similaritySearch</code> (RetrievalAgent, KnowledgeIngestionRunner).</li>
+<li><strong>Tool / function calling</strong> — <code>@Tool</code>-annotated methods attached via <code>defaultTools(...)</code> (ToolRegistry).</li>
+<li><strong>Streaming</strong> — <code>.stream().content()</code> returns a reactive <code>Flux&lt;String&gt;</code>, bridged to SSE (StreamingService).</li>
+<li><strong>Prompt templating</strong> — <code>PromptTemplate</code> with <code>{placeholders}</code>, prompts externalized as <code>.st</code> files.</li>
+<li><strong>MCP (Model Context Protocol)</strong> — integration point for remote tool servers (tools/mcp, opt-in).</li>
+</ul>
+<hr>
+<h2 id="5-java-21-features-and-why-they-fit">5. Java 21 features (and why they fit)</h2>
+<ul>
+<li><strong>Records</strong> — <code>AgentRequest</code>, <code>AgentResponse</code>, <code>RoutingDecision</code>, <code>Policy</code>, <code>AuditEvent</code>, eval types.
+Immutable, concise DTOs; also used for typed config.</li>
+<li><strong>Sealed interface</strong> — <code>Specialist permits RetrievalAgent, CodeAgent, ComplianceAgent</code>. Closes the set
+of agents so dispatch is exhaustive.</li>
+<li><strong>Pattern-matching <code>switch</code></strong> — the orchestrator&#39;s dispatch over <code>AgentType</code>.</li>
+<li><strong>Text blocks</strong> — multi-line prompts (e.g. the compliance user message, seeded knowledge docs).</li>
+<li><strong>Virtual threads</strong> — <code>spring.threads.virtual.enabled=true</code>; high concurrency over blocking I/O without a reactive rewrite.</li>
+</ul>
+<hr>
+<h2 id="6-likely-questions-strong-answers">6. Likely questions &amp; strong answers</h2>
+<p><strong>Q: How do you stop the model from hallucinating?</strong></p>
+<blockquote>
+<p>Grounding. The retrieval agent only answers from documents returned by vector search and is instructed
+to say &quot;not in the knowledge base&quot; otherwise. Compliance answers are grounded in <code>PolicyEngine</code> text.
+And evals catch regressions when a prompt or model changes.</p>
+</blockquote>
+<p><strong>Q: How does routing actually work? What if it picks the wrong lane?</strong></p>
+<blockquote>
+<p>An LLM classifies into a sealed set using structured output, and returns its reasoning, which we audit.
+It fails safe to GENERAL on any error. If accuracy mattered more, I&#39;d add a confidence threshold,
+few-shot examples, or a rules+LLM hybrid, and track routing accuracy as an eval metric.</p>
+</blockquote>
+<p><strong>Q: How would this scale?</strong></p>
+<blockquote>
+<p>Stateless service → scale horizontally behind a load balancer. Swap <code>SimpleVectorStore</code> for a managed
+vector DB. Virtual threads handle concurrent blocking LLM calls cheaply. Add caching for embeddings and
+common queries, rate limiting, and retries/timeouts/circuit breakers around the model client.</p>
+</blockquote>
+<p><strong>Q: How do you keep it secure and compliant?</strong></p>
+<blockquote>
+<p>Defense in layers: API-key auth, inbound PII redaction so sensitive data never reaches the provider or
+logs, an outbound content-safety guardrail, a deterministic policy engine, and an append-only audit
+trail. Secrets come from env/secret manager, never hard-coded.</p>
+</blockquote>
+<p><strong>Q: Why Spring AI instead of calling the provider SDK directly?</strong></p>
+<blockquote>
+<p>Portability and Spring-native ergonomics. One <code>ChatClient</code> API across providers means no vendor lock-in
+and trivial failover, plus built-in structured output, tool calling, RAG, and observability — I&#39;m not
+reinventing those.</p>
+</blockquote>
+<p><strong>Q: How do you evaluate quality?</strong></p>
+<blockquote>
+<p>The eval harness replays a suite through the full graph and scores answers (here, deterministic
+substring checks; Spring AI also ships relevancy/factuality evaluators for LLM-as-judge). Run it in CI
+to gate deploys and track pass-rate over time — treating prompts and models like code that can regress.</p>
+</blockquote>
+<p><strong>Q: What&#39;s the role of the orchestrator vs. the graph?</strong></p>
+<blockquote>
+<p>The graph is the <em>workflow</em> (guardrails, audit, timing — the cross-cutting &quot;how&quot;). The orchestrator is
+the <em>planner</em> (route + dispatch — the &quot;what&quot;). Splitting them keeps governance uniform and the routing
+logic focused.</p>
+</blockquote>
+<p><strong>Q: How would you add streaming end-to-end / memory / multi-step agents?</strong></p>
+<blockquote>
+<p>Streaming already exists for the general lane via SSE. For memory, add Spring AI chat-memory advisors
+keyed by conversation. For multi-step/agentic flows, the graph generalizes into a node graph where a
+planner can loop over tool calls and sub-agents.</p>
+</blockquote>
+<p><strong>Q: What would you do differently / what are the limits?</strong></p>
+<blockquote>
+<p>The regex PII detector and keyword content filter are placeholders for trained classifiers. The router
+adds latency I&#39;d optimize. <code>SimpleVectorStore</code> isn&#39;t durable. I&#39;d also add request validation, retries
+with backoff, per-tenant config, and tracing (Micrometer/OpenTelemetry).</p>
+</blockquote>
+<hr>
+<h2 id="7-one-liners-to-drop-naturally">7. One-liners to drop naturally</h2>
+<ul>
+<li>&quot;All model access goes through one abstraction, so the provider is a config flag, not a rewrite.&quot;</li>
+<li>&quot;Every request flows through a single pipeline, so governance can&#39;t be bypassed.&quot;</li>
+<li>&quot;The sealed interface means the compiler won&#39;t let me forget to handle a specialist.&quot;</li>
+<li>&quot;The response explains itself — route, reasoning, and guardrail flags — which is what gets AI past review.&quot;</li>
+<li>&quot;Evals make prompt and model changes safe, the way tests make code changes safe.&quot;</li>
+</ul>
+</article></div></div>
+<footer><div class="wrap"><p><a href="../index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

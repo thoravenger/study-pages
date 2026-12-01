@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CodeGraph — Build log (newest) · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">Ready file · CodeGraph · source: Old · Graphify And Llm / CodeGraph Q&amp;A</p>
+<h1>CodeGraph — Build log (newest)</h1>
+<p class="meta">Converted from Markdown (box: codegraph/docs/BUILD_LOG.md), Dec 2026. Text unchanged.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>On this page</strong><ol><li><a href="#provenance-honest-statement">Provenance (honest statement)</a></li><li><a href="#phase-2-provenance">Phase 2 provenance</a></li><li><a href="#phase-3-provenance">Phase 3 provenance</a></li><li><a href="#phase-4-provenance">Phase 4 provenance</a></li><li><a href="#graph-comparison-provenance">Graph comparison provenance</a></li><li><a href="#publish-provenance">Publish provenance</a></li><li><a href="#phase-5-provenance">Phase 5 provenance</a></li></ol></nav><article class="md-body"><h1 id="build-log">Build log</h1>
+<p>Every shell command run for this project, in order. Entries marked <strong>(reconstructed)</strong> were
+run before logging started and were written down afterwards from the agent&#39;s session history;
+their wording is close to, but may not be byte-identical with, what was run. Heredoc file bodies are
+abbreviated as <code>cat &gt; FILE &lt;&lt;&#39;EOF&#39; ... EOF</code>.</p>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>#</th>
+<th>Command</th>
+<th>Purpose</th>
+</tr>
+</thead><tbody><tr>
+<td>1</td>
+<td><code>cd /workspace; ls; python3 --version; which uv; ls multi-agent-demo ai-payment-assistant; find ... -name &quot;*.java&quot; ... | wc -l; find ... -name &quot;*.py&quot; ... | wc -l</code> <strong>(reconstructed)</strong></td>
+<td>Look at the workspace, tool versions, and the size of the two test repos</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>cd /workspace/multi-agent-demo; find . -name &quot;*.java&quot; ...; find . -name &quot;*.py&quot; ...; cat .../PlannerAgent.java</code> <strong>(reconstructed)</strong></td>
+<td>List source files and read PlannerAgent (the comparison target)</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>cd /workspace/ai-payment-assistant; find . -type f ... | head -50; cat pyproject.toml; cat .../TestRunResult.java; ls /workspace/graphify-demo</code> <strong>(reconstructed)</strong></td>
+<td>Understand the Python repo layout (src/ layout) and the record type used in PlannerAgent</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>grep -rn &quot;lombok|@Bean|@Autowired|Mapping|Kafka&quot; ...; grep -n &quot;public&quot; state/AgentState.java; grep -n &quot;^class|^def|^import|^from|@app|@router&quot; *.py</code> <strong>(reconstructed)</strong></td>
+<td>Check which Spring features / Python patterns the real repos use</td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>mkdir -p /workspace/codegraph &amp;&amp; cd /workspace/codegraph &amp;&amp; git init -q &amp;&amp; uv venv -q .venv &amp;&amp; uv pip install -q --python .venv/bin/python tree-sitter tree-sitter-java pytest &amp;&amp; .venv/bin/python -c &quot;&lt;parse a tiny Java snippet&gt;&quot;; uv pip list ...</code> <strong>(reconstructed)</strong></td>
+<td>Create project dir, local git repo, venv; install deps; smoke-test tree-sitter-java</td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>mkdir -p codegraph tests/fixtures docs &amp;&amp; cat &gt; codegraph/__init__.py ... &amp;&amp; cat &gt; codegraph/__main__.py ... &amp;&amp; cat &gt; codegraph/java_parser.py &lt;&lt;&#39;EOF&#39; ... EOF</code> <strong>(reconstructed)</strong></td>
+<td>Write package skeleton and the Java parser</td>
+</tr>
+<tr>
+<td>7</td>
+<td><code>.venv/bin/python -c &quot;from codegraph.java_parser import parse_java; ... PlannerAgent.java ...&quot;</code> <strong>(reconstructed)</strong></td>
+<td>Check the Java parser output on PlannerAgent.run</td>
+</tr>
+<tr>
+<td>8</td>
+<td><code>cat &gt; codegraph/model.py &lt;&lt;&#39;EOF&#39; ... EOF</code> <strong>(reconstructed)</strong></td>
+<td>Write shared Graph/node/edge model</td>
+</tr>
+<tr>
+<td>9</td>
+<td><code>cat &gt; codegraph/java_linker.py &lt;&lt;&#39;EOF&#39; ... EOF</code> <strong>(reconstructed)</strong></td>
+<td>Write Java resolution + Spring/Kafka detection</td>
+</tr>
+<tr>
+<td>10</td>
+<td><code>python3 - &lt;&lt;&#39;EOF&#39; (small string replace in java_linker.py) EOF</code> <strong>(reconstructed)</strong></td>
+<td>Fix <code>_outers</code> guard and cache bean list</td>
+</tr>
+<tr>
+<td>11</td>
+<td><code>cat &gt; codegraph/py_parser.py &lt;&lt;&#39;EOF&#39; ... EOF</code> <strong>(reconstructed)</strong></td>
+<td>Write Python ast parser</td>
+</tr>
+<tr>
+<td>12</td>
+<td><code>cat &gt; codegraph/py_linker.py &lt;&lt;&#39;EOF&#39; ... EOF</code> <strong>(reconstructed)</strong></td>
+<td>Write Python resolution</td>
+</tr>
+<tr>
+<td>13</td>
+<td><code>cat &gt; docs/BUILD_LOG.md &lt;&lt;&#39;EOF&#39; ... EOF</code></td>
+<td>Start this log (live logging from here on)</td>
+</tr>
+<tr>
+<td>14</td>
+<td><code>cat &gt; codegraph/store.py ...; cat &gt; codegraph/builder.py ...</code></td>
+<td>Write SQLite storage and incremental builder</td>
+</tr>
+<tr>
+<td>15</td>
+<td><code>cat &gt; codegraph/query.py &lt;&lt;&#39;EOF&#39; ... EOF</code></td>
+<td>Write query functions</td>
+</tr>
+<tr>
+<td>16</td>
+<td><code>cat &gt; codegraph/cli.py ...; cat &gt; pyproject.toml ...; cat &gt; .gitignore ...; mkdir -p out &amp;&amp; time .venv/bin/python -m codegraph --db out/mad.db build /workspace/multi-agent-demo &amp;&amp; .venv/bin/python -m codegraph --db out/mad.db calls PlannerAgent.run</code></td>
+<td>Write CLI/packaging; first real build + PlannerAgent.run check</td>
+</tr>
+<tr>
+<td>17</td>
+<td><code>python3 - &lt;&lt;&#39;EOF&#39; (edit model.py, java_linker.py, py_linker.py, cli.py) EOF; codegraph build/calls/beans/stats on multi-agent-demo</code></td>
+<td>Compact receiver text, better chain reasons, distinct-target summary; inspect beans + stats</td>
+</tr>
+<tr>
+<td>18</td>
+<td><code>sqlite3 out/mad.db &quot;select ... from unresolved where ...&quot; || .venv/bin/python -c &quot;&lt;same query&gt;&quot;</code></td>
+<td>Inspect unresolved references to find parser gaps (sqlite3 CLI absent, python fallback ran)</td>
+</tr>
+<tr>
+<td>19</td>
+<td><code>cd /workspace/multi-agent-demo/...; sed -n ... TextToolCallRecoveringChatModel.java ScriptedChatModel.java</code> / <code>sed -n 60,63p Sandbox.java</code> + tree-sitter dump</td>
+<td>Read the source lines behind unresolved names; check tree-sitter node shapes (read-only)</td>
+</tr>
+<tr>
+<td>20</td>
+<td><code>python3 - &lt;&lt;&#39;EOF&#39; (java_parser: try-resources, instanceof patterns, FQN receivers; py_linker: module vars, external imports, external-base reasons; model edge key; query stats grouping) EOF</code></td>
+<td>Fix gaps found in step 18/19</td>
+</tr>
+<tr>
+<td>21</td>
+<td><code>python3 - &lt;&lt;&#39;EOF&#39; (builder.py: parser_version + repo check) EOF; codegraph build + stats</code></td>
+<td>Invalidate cache when the parser changes (found stale facts)</td>
+</tr>
+<tr>
+<td>22</td>
+<td><code>python3 - &lt;&lt;&#39;EOF&#39; (py_parser/py_linker: module_untyped) EOF; codegraph --db out/pay.db build /workspace/ai-payment-assistant; stats; endpoints; calls PaymentAssistant.ask</code></td>
+<td>First build of ai-payment-assistant</td>
+</tr>
+<tr>
+<td>23</td>
+<td><code>.venv/bin/python -c &quot;&lt;list unknown-name unresolved rows&gt;&quot;; sed -n 1,40p .../tests/test_assistant.py</code></td>
+<td>Inspect Python gaps (read-only)</td>
+</tr>
+<tr>
+<td>24</td>
+<td><code>grep -n &quot;self.store|...&quot; .../payment_assistant/*.py; python3 - &lt;&lt;&#39;EOF&#39; (py_parser: BoolOp/IfExp, loop/except/lambda vars, nested defs, cls(); py_linker: matching cases) EOF; build + stats</code></td>
+<td>Fix Python gaps</td>
+</tr>
+<tr>
+<td>25</td>
+<td><code>cd tests/fixtures &amp;&amp; mkdir -p ... &amp;&amp; cat &gt; ... (9 Java + 6 Python fixture files)</code></td>
+<td>Create test fixture repos</td>
+</tr>
+<tr>
+<td>26</td>
+<td><code>cat &gt; tests/conftest.py tests/test_java.py tests/test_python.py tests/test_incremental.py; .venv/bin/python -m pytest -q</code></td>
+<td>Write tests; 15 passed, 1 failed (from-import of sub-module)</td>
+</tr>
+<tr>
+<td>27</td>
+<td><code>python3 - &lt;&lt;&#39;EOF&#39; (py_linker import edges for </code>from pkg import mod<code>) EOF; .venv/bin/python -m pytest -q</code></td>
+<td>Fix; 16 passed</td>
+</tr>
+<tr>
+<td>28</td>
+<td><code>uv pip install -q --python .venv/bin/python -e .; ls /workspace/graphify-demo/multi-agent-demo ...</code></td>
+<td>Install <code>codegraph</code> entry point; locate Graphify&#39;s stored output</td>
+</tr>
+<tr>
+<td>29</td>
+<td><code>python3 -c &quot;&lt;read graphify-out/graph.json, print PlannerAgent.run edges&gt;&quot;</code></td>
+<td>Verify Graphify&#39;s PlannerAgent.run result (read-only)</td>
+</tr>
+<tr>
+<td>30</td>
+<td><code>rm -f out/*.db &amp;&amp; for r in multi-agent-demo ai-payment-assistant; do codegraph --db out/$r.db build /workspace/$r (cold + 3 rebuilds); done; /usr/bin/time ...</code></td>
+<td>Measure cold build and no-change rebuilds (<code>/usr/bin/time</code> not installed; that last part failed)</td>
+</tr>
+<tr>
+<td>31</td>
+<td><code>export CODEGRAPH_DB=out/multi-agent-demo.db; time codegraph build ...; codegraph calls/stats/beans/who-calls/path/endpoints/topics/search ...; codegraph export --json</code></td>
+<td>Wall time; save validation outputs; <code>export --json</code> failed (flag position)</td>
+</tr>
+<tr>
+<td>32</td>
+<td><code>python3 - &lt;&lt;&#39;EOF&#39; (cli.py: accept --json anywhere) EOF; codegraph export --json ...; search DemoRunner; path ...</code></td>
+<td>Fix and re-check export + path</td>
+</tr>
+<tr>
+<td>33</td>
+<td><code>.venv/bin/python -m pytest -v ... &gt; docs/validation/pytest.txt; codegraph calls/stats/beans ... &gt; docs/validation/*</code></td>
+<td>Final test run; regenerate validation outputs</td>
+</tr>
+<tr>
+<td>34</td>
+<td><code>.venv/bin/python -c &quot;&lt;edge counts by confidence; INFERRED calls&gt;&quot;; wc -l codegraph/*.py tests/*.py</code></td>
+<td>Spot-check INFERRED edges; line counts</td>
+</tr>
+<tr>
+<td>35</td>
+<td><code>cat &gt; README.md ...</code> / <code>cat &gt; docs/DESIGN.md ...</code></td>
+<td>Write docs</td>
+</tr>
+<tr>
+<td>36</td>
+<td><code>cat codegraph/*.py | wc -l; cat tests/*.py | wc -l; head docs/validation/planner_run_calls.txt</code></td>
+<td>Verify numbers quoted in DESIGN.md</td>
+</tr>
+<tr>
+<td>37</td>
+<td><code>sed -i ... docs/DESIGN.md; cat &gt;&gt; docs/BUILD_LOG.md ...; git add -A &amp;&amp; git commit; zip -r /workspace/codegraph.zip ... -x ...</code></td>
+<td>Fix line count in doc, finish this log, local commit; <code>zip</code> is not installed on the box, so that step failed</td>
+</tr>
+</tbody></table></div>
+<p>| 38 | <code>python3 - &lt;&lt;&#39;EOF&#39; (zipfile: write /workspace/codegraph.zip skipping .venv, __pycache__, *.db, .pytest_cache, *.egg-info) EOF; git commit</code> | Create the zip with Python stdlib instead of <code>zip</code>; commit log update |</p>
+<h2 id="provenance-honest-statement">Provenance (honest statement)</h2>
+<ul>
+<li><strong>Who wrote the code:</strong> all code, tests, fixtures and docs in this project were written directly by an
+AI agent (an LLM working as Grok Bot&#39;s executor subagent) through shell commands on this box, for
+user Vivek. No code was copied from Graphify; Graphify&#39;s installed package was not read or modified,
+only its previously saved output <code>graph.json</code> was read for the comparison.</li>
+<li><strong>Packages installed</strong> (into <code>/workspace/codegraph/.venv</code> with <code>uv</code>): <code>tree-sitter</code> 0.26.0,
+<code>tree-sitter-java</code> 0.23.5, <code>pytest</code> 9.2.0 (plus pytest&#39;s own dependencies), and this project itself
+in editable mode (<code>uv pip install -e .</code>). Everything else is the Python 3.13.5 standard library
+(<code>ast</code>, <code>sqlite3</code>, <code>hashlib</code>, <code>argparse</code>, <code>json</code>).</li>
+<li><strong>MCP servers used:</strong> none. <strong>External APIs used:</strong> none (no LLM API, no web API). The only network
+use was <code>uv</code> downloading the packages above from PyPI.</li>
+<li><strong>Repos touched:</strong> <code>/workspace/multi-agent-demo</code> and <code>/workspace/ai-payment-assistant</code> were only read
+(graph databases were written to <code>/workspace/codegraph/out/</code>, never inside them). Nothing was pushed
+anywhere; the git repo is local only.</li>
+</ul>
+<hr>
+<h1 id="phase-2-mcp-server-2026-10-28">Phase 2 — MCP server (2026-10-28)</h1>
+<p>All commands below were logged live (none reconstructed). Heredoc bodies are abbreviated.</p>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>#</th>
+<th>Command</th>
+<th>Purpose</th>
+</tr>
+</thead><tbody><tr>
+<td>P2-1</td>
+<td><code>uv pip install -q --python .venv/bin/python mcp &amp;&amp; uv pip list ... | grep ... &amp;&amp; .venv/bin/python -c &quot;from mcp.server.fastmcp import FastMCP; ...&quot;</code></td>
+<td>Install the official MCP SDK; import check failed: mcp 2.3.0 renamed <code>FastMCP</code> to <code>MCPServer</code></td>
+</tr>
+<tr>
+<td>P2-2</td>
+<td><code>cd .venv/lib/python3.13/site-packages/mcp &amp;&amp; ls ...; grep -n &quot;def tool|def run|def __init__&quot; server/mcpserver/server.py; grep ... client/stdio.py client/session.py</code></td>
+<td>Read the installed SDK&#39;s server/client API (read-only)</td>
+</tr>
+<tr>
+<td>P2-3</td>
+<td><code>sed -n ... server/mcpserver/server.py; cat client/__init__.py; sed -n ... client/stdio.py; grep &quot;^class &quot; client/session.py client/client.py</code></td>
+<td>Confirm <code>MCPServer(...)</code>, <code>@tool()</code>, <code>stdio_client</code>, <code>ClientSession</code> signatures</td>
+</tr>
+<tr>
+<td>P2-4</td>
+<td><code>sed -n 388,400p client/session.py; grep -A12 &quot;def __init__&quot; client/session.py; sed -n 993,1010p client/session.py; ...</code></td>
+<td>Confirm <code>ClientSession(read, write)</code> and <code>call_tool(name, arguments)</code></td>
+</tr>
+<tr>
+<td>P2-5</td>
+<td><code>cat &gt; codegraph/agent_api.py &lt;&lt;&#39;EOF&#39; ... EOF</code></td>
+<td>Token-lean JSON query functions for agents</td>
+</tr>
+<tr>
+<td>P2-6</td>
+<td><code>cat &gt; codegraph/mcp_server.py ...; python3 - (pyproject: mcp dep, codegraph-mcp entry point, anyio dev dep); uv pip install -q --python .venv/bin/python -e &#39;.[dev]&#39;; .venv/bin/python -c &quot;&lt;create_server + list_tools&gt;&quot;</code></td>
+<td>Write the MCP server, register the entry point, list the 11 tools in-process</td>
+</tr>
+<tr>
+<td>P2-7</td>
+<td><code>mkdir -p scripts &amp;&amp; cat &gt; scripts/mcp_demo_client.py ...; rm -f /tmp/mad-mcp.db &amp;&amp; .venv/bin/python scripts/mcp_demo_client.py --db /tmp/mad-mcp.db --repo /workspace/multi-agent-demo --out docs/validation/mcp_demo.txt &#39;calls:...&#39; &#39;who_calls:...&#39; &#39;symbol_context:...&#39;</code></td>
+<td>MCP client demo over stdio against multi-agent-demo (first version: calls output 7,269 chars)</td>
+</tr>
+<tr>
+<td>P2-8</td>
+<td><code>python3 - (agent_api: group call sites into &quot;lines&quot;; mcp_server: instructions/descriptions) ...; rerun demo client; sed -n &#39;/=== who_calls/,$p&#39; docs/validation/mcp_demo.txt</code></td>
+<td>Make output token-lean (calls output 3,453 chars) and re-check</td>
+</tr>
+<tr>
+<td>P2-9</td>
+<td><code>cat &gt; tests/test_mcp.py ...; python3 - (remove placeholder lines); .venv/bin/python -m pytest -q</code></td>
+<td>Add MCP tests; 21 passed, 2 failed (endpoint label; wrong expected end line in my test)</td>
+</tr>
+<tr>
+<td>P2-10</td>
+<td><code>python3 - (query._short: labels for endpoint/topic nodes; test expectation incl. exposes edge); .venv/bin/python -m pytest -q</code></td>
+<td>Fix labels; 22 passed, 1 failed</td>
+</tr>
+<tr>
+<td>P2-11</td>
+<td><code>sed -n 40p .../OrderService.java &amp;&amp; sed -i &#39;s/...:25-41&quot;/...:25-40&quot;/&#39; tests/test_mcp.py &amp;&amp; .venv/bin/python -m pytest -v ... &gt; docs/validation/pytest.txt</code></td>
+<td>Fix wrong test expectation (method ends at line 40); 23 passed</td>
+</tr>
+<tr>
+<td>P2-12</td>
+<td><code>rm -f out/mad-mcp.db &amp;&amp; .venv/bin/python scripts/mcp_demo_client.py --db out/mad-mcp.db --repo /workspace/multi-agent-demo --out docs/validation/mcp_demo.txt ... | grep ...; python3 -c &quot;&lt;parse calls block&gt;&quot;</code></td>
+<td>Regenerate the final demo from a fresh DB; count callees/sites</td>
+</tr>
+<tr>
+<td>P2-13</td>
+<td><code>python3 -c &quot;&lt;parse calls block, fixed&gt;&quot;</code></td>
+<td>Verify demo numbers: 24 targets, 60 sites, all EXACT, 26 unresolved</td>
+</tr>
+<tr>
+<td>P2-14</td>
+<td><code>python3 - (README: &quot;Use with Claude Code&quot; section; DESIGN: diagram, 9a, limitations, roadmap tick) ...; grep ...; wc -l ...; uv pip list ...</code></td>
+<td>Docs update; line counts</td>
+</tr>
+<tr>
+<td>P2-15</td>
+<td><code>sed -i ... docs/DESIGN.md; grep ...; uv pip list ... | awk ...</code></td>
+<td>Fix line count / dependency count in DESIGN; list installed packages</td>
+</tr>
+<tr>
+<td>P2-16</td>
+<td><code>cat &gt;&gt; docs/BUILD_LOG.md ...; .venv/bin/python -m pytest -q; git add -A &amp;&amp; git commit ...; python3 - (zipfile -&gt; /workspace/codegraph.zip)</code></td>
+<td>This log, final test run (23 passed), local commit, regenerate zip, and `find /workspace/multi-agent-demo /workspace/ai-payment-assistant -newer codegraph/<strong>init</strong>.py -type f -not -path &quot;<em>/.git/</em>&quot;</td>
+</tr>
+<tr>
+<td>P2-17</td>
+<td><code>sed -i ... docs/BUILD_LOG.md; git commit; python3 - (zipfile, same exclusions)</code></td>
+<td>Record P2-16 details; commit; rebuild zip so it contains the final log</td>
+</tr>
+</tbody></table></div>
+<h2 id="phase-2-provenance">Phase 2 provenance</h2>
+<ul>
+<li><strong>Who wrote it:</strong> all phase-2 code (<code>codegraph/agent_api.py</code>, <code>codegraph/mcp_server.py</code>,
+<code>scripts/mcp_demo_client.py</code>, <code>tests/test_mcp.py</code>) and doc changes were written directly by an AI agent
+(LLM, Grok Bot executor subagent) via shell commands.</li>
+<li><strong>New packages:</strong> <code>mcp</code> 2.3.0 (official MCP Python SDK) and the dependencies it pulled in:
+mcp-types 2.3.0, pydantic 2.14.1, pydantic-core 2.50.1, anyio 4.15.1, starlette 1.10.0, uvicorn 0.54.0,
+sse-starlette 3.6.0, httpx2 2.16.0, httpcore2 2.16.0, h11, idna, jsonschema, jsonschema-specifications,
+referencing, rpds-py, attrs, python-multipart, pyjwt, cryptography, cffi, pycparser, click,
+opentelemetry-api, truststore, typing-extensions, typing-inspection, annotated-types
+(exact versions: <code>uv pip list --python .venv/bin/python</code>). <code>anyio</code> was added to the <code>dev</code> extra.</li>
+<li><strong>External MCP servers used:</strong> none. The only MCP server involved is codegraph&#39;s own, run locally as a
+subprocess by the tests and by <code>scripts/mcp_demo_client.py</code>. <strong>External APIs used:</strong> none; the only
+network use was <code>uv</code> downloading packages from PyPI.</li>
+<li><strong>Test-target repos:</strong> only read. Graph DBs are in <code>/workspace/codegraph/out/</code> (and one throwaway
+<code>/tmp/mad-mcp.db</code>). Nothing pushed.</li>
+</ul>
+<hr>
+<h1 id="phase-3-spring-qualifier-primary-name-resolution-2026-10-28">Phase 3 — Spring @Qualifier / @Primary / name resolution (2026-10-28)</h1>
+<p>All commands logged live (none reconstructed). Heredoc bodies abbreviated.</p>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>#</th>
+<th>Command</th>
+<th>Purpose</th>
+</tr>
+</thead><tbody><tr>
+<td>P3-1</td>
+<td><code>.venv/bin/codegraph --db out/multi-agent-demo.db build /workspace/multi-agent-demo &amp;&amp; .venv/bin/python - &lt;&lt;&#39;EOF&#39; (dump injects edges) EOF &gt; out/inject_before.txt; head -3 out/inject_before.txt; cd .../config &amp;&amp; for f in *.java; do grep -n &quot;@|public .*(|class &quot; $f; done; grep -rn &quot;AgentModels|ChatModel &quot; ../agents/CoderAgent.java</code></td>
+<td>Capture &quot;before&quot; injects with phase-2 code (65 edges: 14 EXACT, 51 INFERRED); read the config classes (read-only)</td>
+</tr>
+<tr>
+<td>P3-2</td>
+<td><code>grep -n &quot;def |STEREOTYPES\b&quot; codegraph/java_linker.py</code></td>
+<td>Locate injection code</td>
+</tr>
+<tr>
+<td>P3-3</td>
+<td><code>sed -n 370,466p codegraph/java_linker.py</code></td>
+<td>Read current <code>_providers</code>/<code>_inject</code>/<code>_spring</code></td>
+</tr>
+<tr>
+<td>P3-4</td>
+<td><code>cat &gt; codegraph/spring_di.py &lt;&lt;&#39;EOF&#39; ... EOF; python3 - (java_linker: replace _providers/_inject with BeanRegistry + emit_inject; pass whole injection point) EOF; grep ...; .venv/bin/python -m pytest -q</code></td>
+<td>New candidate-selection module; 22 passed, 1 failed (old test expected INFERRED for a single-candidate interface injection)</td>
+</tr>
+<tr>
+<td>P3-5</td>
+<td><code>python3 - (tests/test_java.py: expect EXACT single-candidate) EOF; mkdir -p tests/fixtures/java_di/... &amp;&amp; cat &gt; ... (13 Java files); cat &gt; tests/test_spring_di.py ...; .venv/bin/python -m pytest -q</code></td>
+<td>Update old expectation; add DI fixture repo + 11 tests; 33 passed, 1 failed (reason not yet surfaced in agent API)</td>
+</tr>
+<tr>
+<td>P3-6</td>
+<td><code>python3 - (query.beans: names/primary/qualifiers/conditional; cli beans: reason; agent_api list_beans/symbol_context: reason; mcp_server list_beans description) EOF; .venv/bin/python -m pytest -q</code></td>
+<td>Surface <code>reason</code>; 34 passed</td>
+</tr>
+<tr>
+<td>P3-7</td>
+<td><code>.venv/bin/codegraph --db out/multi-agent-demo.db build /workspace/multi-agent-demo &amp;&amp; .venv/bin/python - (dump injects) &gt; out/inject_after.txt; cat out/inject_after.txt</code></td>
+<td>&quot;After&quot; numbers: 35 edges, 14 EXACT, 21 INFERRED</td>
+</tr>
+<tr>
+<td>P3-8</td>
+<td><code>cd /workspace/multi-agent-demo &amp;&amp; sed -n 1,40p .../SingleProviderConfig.java; grep -n artifactId pom.xml; ls src/main/resources; grep -n &quot;profile|spring.ai|active&quot; src/main/resources/application*; grep -rn &quot;Primary|Qualifier&quot; src/main/java</code></td>
+<td>Read source to explain remaining INFERRED (read-only)</td>
+</tr>
+<tr>
+<td>P3-9</td>
+<td><code>sed -n 1,20p src/main/resources/application.yml</code></td>
+<td>Check default profile (read-only)</td>
+</tr>
+<tr>
+<td>P3-10</td>
+<td><code>python3 - (compare EXACT sets before/after) EOF</code></td>
+<td>First comparison script (parsing bug, showed 13 vs 14)</td>
+</tr>
+<tr>
+<td>P3-11</td>
+<td><code>python3 - (fixed comparison) EOF</code></td>
+<td>Confirm the same 14 EXACT edges before and after</td>
+</tr>
+<tr>
+<td>P3-12</td>
+<td><code>{ cat &lt;&lt;&#39;EOF&#39; (summary + explanation) EOF; sed ... out/inject_after.txt; cat out/inject_before.txt; codegraph beans; } &gt; docs/validation/qualifier_before_after.txt</code></td>
+<td>Write the before/after validation file</td>
+</tr>
+<tr>
+<td>P3-13</td>
+<td><code>python3 - (DESIGN.md section 7 / data model / limitations / roadmap; README confidence table) EOF; grep ...; scripts/mcp_demo_client.py ... (regenerate docs/validation/mcp_demo.txt)</code></td>
+<td>Docs; refresh MCP demo output (symbol_context now shows reasons)</td>
+</tr>
+<tr>
+<td>P3-14</td>
+<td><code>sed -i ... docs/DESIGN.md; .venv/bin/python -m pytest -v ... &gt; docs/validation/pytest.txt; wc -l</code></td>
+<td>Fix demo char count in DESIGN; full suite 34 passed</td>
+</tr>
+<tr>
+<td>P3-15</td>
+<td><code>sed -i ... docs/DESIGN.md; cat &gt;&gt; docs/BUILD_LOG.md ...; git add -A &amp;&amp; git commit ...; python3 - (zipfile, same exclusions); find /workspace/multi-agent-demo /workspace/ai-payment-assistant -newer codegraph/__init__.py -type f -not -path &quot;*/.git/*&quot; -print</code></td>
+<td>Line count in DESIGN; this log; local commit; regenerate zip; confirm target repos untouched</td>
+</tr>
+</tbody></table></div>
+<h2 id="phase-3-provenance">Phase 3 provenance</h2>
+<ul>
+<li><strong>Who wrote it:</strong> <code>codegraph/spring_di.py</code>, the edits to <code>java_linker.py</code>, <code>query.py</code>, <code>cli.py</code>,
+<code>agent_api.py</code>, <code>mcp_server.py</code>, the <code>java_di</code> fixtures, <code>tests/test_spring_di.py</code> and all doc changes were
+written directly by an AI agent (LLM, Grok Bot executor subagent) via shell commands.</li>
+<li><strong>New packages:</strong> none.</li>
+<li><strong>External MCP servers / APIs used:</strong> none. No network access was needed in this phase.</li>
+<li><strong>Test-target repos:</strong> only read (source, pom.xml, application*.yml). Nothing pushed.</li>
+</ul>
+<hr>
+<h1 id="phase-4-spring-profile-evaluation-2026-10-28">Phase 4 — Spring @Profile evaluation (2026-10-28)</h1>
+<p>All commands logged live (none reconstructed). Heredoc bodies abbreviated.</p>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>#</th>
+<th>Command</th>
+<th>Purpose</th>
+</tr>
+</thead><tbody><tr>
+<td>P4-1</td>
+<td><code>uv pip install -q --python .venv/bin/python pyyaml &amp;&amp; uv pip list ... | grep -i yaml; grep -n ... codegraph/builder.py; grep -n ... codegraph/java_linker.py</code></td>
+<td>Install PyYAML (YAML config parsing); locate build/link hooks</td>
+</tr>
+<tr>
+<td>P4-2</td>
+<td><code>cat &gt; codegraph/profiles.py &lt;&lt;&#39;EOF&#39; ... EOF; .venv/bin/python -c &quot;&lt;eval_expr checks; detect_profiles on multi-agent-demo, with and without override&gt;&quot;</code></td>
+<td>Profile detection + Profiles.of expression evaluator; smoke test (multi-agent-demo -&gt; mock from spring.profiles.default)</td>
+</tr>
+<tr>
+<td>P4-3</td>
+<td><code>python3 - (spring_di: profile_ctx, active flag per bean, filtering, suffix; java_linker: pass profile_ctx; builder: detect_profiles + meta) EOF; .venv/bin/python -m pytest -q</code></td>
+<td>Wire evaluation in; 32 passed, 3 failed (fixture has no config -&gt; &#39;default&#39; profile drops @Profile(&quot;dev&quot;) bean, as intended)</td>
+</tr>
+<tr>
+<td>P4-4</td>
+<td><code>python3 - (qualifier message; conftest graph(**kw); phase-3 DI tests run with all_profiles=True; new default-profile test) EOF; .venv/bin/python -m pytest -q</code></td>
+<td>Adjust tests to the new default; 35 passed</td>
+</tr>
+<tr>
+<td>P4-5</td>
+<td><code>python3 - (cli: --profiles/--all-profiles + output; query.stats: spring_profiles; agent_api.build_graph(profiles, all_profiles) + graph_stats; mcp_server: tool args, descriptions, server flags) EOF; grep ...; .venv/bin/python -m pytest -q</code></td>
+<td>CLI/MCP plumbing; 35 passed</td>
+</tr>
+<tr>
+<td>P4-6</td>
+<td><code>python3 - (active in beans output) EOF; mkdir -p tests/fixtures/java_profiles/... &amp;&amp; cat &gt; ... (11 Java files); cat &gt; tests/test_profiles.py ...; .venv/bin/python -m pytest -q</code></td>
+<td>Profiles fixture + 11 tests; 46 passed</td>
+</tr>
+<tr>
+<td>P4-7</td>
+<td><code>cat &gt; scripts/inject_report.py ...; for P in default mixed openai all; do codegraph --db out/mad-prof-$P.db build /workspace/multi-agent-demo [--profiles P | --all-profiles]; done; for P ...; do python scripts/inject_report.py ...; done</code></td>
+<td>Real check; found inactive beans&#39; own injection points were still being resolved</td>
+</tr>
+<tr>
+<td>P4-8</td>
+<td><code>python3 - (java_linker._inject: skip consumers with active=false; spring_di.by_id) EOF; .venv/bin/python -m pytest -q; rebuild 4 DBs; inject_report</code></td>
+<td>Fix: inactive beans do not inject; 46 passed; default/mixed 20 EXACT, openai 17 EXACT + 1 unresolved</td>
+</tr>
+<tr>
+<td>P4-9</td>
+<td><code>cat &gt;&gt; tests/test_profiles.py (inactive consumer test); .venv/bin/python -m pytest -q; .venv/bin/python -m pytest -v ... &gt; docs/validation/pytest.txt</code></td>
+<td>47 passed</td>
+</tr>
+<tr>
+<td>P4-10</td>
+<td><code>{ cat &lt;&lt;&#39;EOF&#39; (summary) EOF; for P ...; python scripts/inject_report.py ...; done; } &gt; docs/validation/profiles_eval.txt; codegraph stats | python3 -c ...</code></td>
+<td>Write validation file; check stats shows profiles</td>
+</tr>
+<tr>
+<td>P4-11</td>
+<td><code>.venv/bin/python -c &quot;&lt;agent_api graph_stats/list_beans on openai DB&gt;&quot;; python3 - (DESIGN.md: diagram, file table, profiles section, limitations, roadmap; README: flags, MCP, profiles section) EOF; grep ...</code></td>
+<td>Check MCP-facing output; docs</td>
+</tr>
+<tr>
+<td>P4-12</td>
+<td><code>sed -i (pyproject: pyyaml&gt;=6) ...; uv pip install -q --python .venv/bin/python -e &#39;.[dev]&#39;; scripts/mcp_demo_client.py ... (regenerate mcp_demo.txt); wc -l; pytest -q</code></td>
+<td>Declare dependency; refresh MCP demo (default profile mock); 47 passed</td>
+</tr>
+<tr>
+<td>P4-13</td>
+<td><code>sed -i ... docs/DESIGN.md; cat &gt;&gt; docs/BUILD_LOG.md ...; git add -A &amp;&amp; git commit ...; python3 - (zipfile, same exclusions); find /workspace/multi-agent-demo /workspace/ai-payment-assistant -newer codegraph/__init__.py -type f -not -path &quot;*/.git/*&quot; | wc -l</code></td>
+<td>Numbers in DESIGN; this log; local commit; zip; confirm target repos untouched</td>
+</tr>
+</tbody></table></div>
+<h2 id="phase-4-provenance">Phase 4 provenance</h2>
+<ul>
+<li><strong>Who wrote it:</strong> <code>codegraph/profiles.py</code>, the phase-4 edits to <code>spring_di.py</code>, <code>java_linker.py</code>, <code>builder.py</code>,
+<code>cli.py</code>, <code>query.py</code>, <code>agent_api.py</code>, <code>mcp_server.py</code>, the <code>java_profiles</code> fixture, <code>tests/test_profiles.py</code>,
+<code>scripts/inject_report.py</code> and the doc changes were written directly by an AI agent (LLM, Grok Bot executor
+subagent) via shell commands.</li>
+<li><strong>New packages:</strong> <code>pyyaml</code> 6.0.3 (installed from PyPI with uv; declared as <code>pyyaml&gt;=6</code> in pyproject.toml).</li>
+<li><strong>External MCP servers / APIs used:</strong> none. Network use: only <code>uv</code> downloading PyYAML.</li>
+<li><strong>Test-target repos:</strong> only read (application.yml via the code under test). Nothing pushed.</li>
+</ul>
+<h1 id="graph-comparison-graphify-vs-codegraph-on-shree-anandam-storefront-2026-10-28">Graph comparison — Graphify vs codegraph on shree-anandam-storefront (2026-10-28)</h1>
+<p>Output folder: <code>/workspace/graph-compare</code> (zipped to <code>/workspace/graph-compare.zip</code>). Clone read-only. All commands
+were logged live; heredoc bodies are abbreviated. No change to codegraph&#39;s code; nothing committed.</p>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>#</th>
+<th>Command</th>
+<th>Purpose / result</th>
+</tr>
+</thead><tbody><tr>
+<td>GC-1</td>
+<td><code>ls /workspace/graphify-demo /workspace/codegraph/docs; graphify --help; uv tool list</code></td>
+<td>Graphify 0.9.96 (graphifyy) present; find its no-LLM mode (<code>extract --code-only</code>)</td>
+</tr>
+<tr>
+<td>GC-2</td>
+<td><code>graphify extract &lt;clone&gt;/backend --code-only --out /workspace/graph-compare/graphify</code></td>
+<td>AST only, no LLM: 109 code files, 1,369 nodes, 3,361 edges, 58 communities (8 .sql skipped: tree_sitter_sql missing)</td>
+</tr>
+<tr>
+<td>GC-3</td>
+<td><code>graphify cluster-only /workspace/graph-compare/graphify --no-label</code></td>
+<td>GRAPH_REPORT.md + graph.html, no LLM naming</td>
+</tr>
+<tr>
+<td>GC-4</td>
+<td><code>codegraph --db /workspace/graph-compare/codegraph.db build &lt;clone&gt;/backend</code> (×2)</td>
+<td>95 files, 1,574 nodes, 2,683 edges, 3,623 unresolved; profile dev</td>
+</tr>
+<tr>
+<td>GC-5</td>
+<td><code>codegraph stats; codegraph --json export &gt; codegraph-export.json; codegraph --json beans &gt; beans.json</code></td>
+<td>Stats, export and the bean list</td>
+</tr>
+<tr>
+<td>GC-6</td>
+<td><code>cat &gt; scripts/flows.py; python3 scripts/flows.py</code></td>
+<td>Walk checkout / admin-orders / order-events flows in both graphs</td>
+</tr>
+<tr>
+<td>GC-7</td>
+<td><code>sed -n … OrderController.java OrderService.java Mapper.java NotificationService.java OrderEventsPublisher.java FulfilmentListener.java CustomerOrder.java</code> (read-only)</td>
+<td>Source facts: method ref <code>map::adminOrder</code>, overloaded <code>Mapper.order</code>, Lombok <code>@Getter</code>, AOP <code>@AfterReturning</code>, <code>@Async</code></td>
+</tr>
+<tr>
+<td>GC-8</td>
+<td><code>cat &gt; scripts/agree.py; python3 scripts/agree.py</code> (3 iterations: call-site → pair level, constructors normalised)</td>
+<td>Pair agreement: 323 both, 230 only codegraph, 1 only Graphify, 1 Graphify self-loop</td>
+</tr>
+<tr>
+<td>GC-9</td>
+<td><code>cat &gt; scripts/timing.py; python3 scripts/timing.py</code></td>
+<td>3 runs each; edit test on a scratch copy in /tmp (removed)</td>
+</tr>
+<tr>
+<td>GC-10</td>
+<td><code>cat &gt; scripts/stats.py; python3 scripts/stats.py</code></td>
+<td>stats.json</td>
+</tr>
+<tr>
+<td>GC-11</td>
+<td><code>curl -sSfL -o vendor/cytoscape.min.js https://unpkg.com/cytoscape@3.30.2/dist/cytoscape.min.js; sha256sum</code></td>
+<td>Vendored cytoscape (MIT) for offline HTML; the only network call</td>
+</tr>
+<tr>
+<td>GC-12</td>
+<td><code>cat &gt; scripts/build_codegraph_html.py scripts/codegraph_template.html; python3 scripts/build_codegraph_html.py; google-chrome --headless --screenshot …</code> (several rounds: endpoint focus, left-to-right layout, endpoints/DTO toggles)</td>
+<td>codegraph.html (offline, 0.85 MB)</td>
+</tr>
+<tr>
+<td>GC-13</td>
+<td><code>cat &gt; scripts/build_compare.py scripts/compare_template.html; python3 scripts/build_compare.py; google-chrome --headless --screenshot … ; python3 (PIL trim)</code> (several rounds: layout, overload node, Graphify unresolved_calls metadata)</td>
+<td>compare.html + 01/02/03 PNGs; 04 = codegraph.html focus on POST /api/orders</td>
+</tr>
+<tr>
+<td>GC-14</td>
+<td><code>python3 (graphify graph.json: node metadata keys, unresolved_calls for save/findAllById/send/getItems)</code></td>
+<td>Found that Graphify keeps 640 unresolved calls in metadata, and corrected the notes</td>
+</tr>
+<tr>
+<td>GC-15</td>
+<td><code>cat &gt; COMPARISON.md; python3 (edits)</code>; <code>git -C &lt;clone&gt; status --short</code></td>
+<td>Write-up; clone unchanged</td>
+</tr>
+<tr>
+<td>GC-16</td>
+<td><code>python3 (zipfile) -&gt; /workspace/graph-compare.zip</code></td>
+<td>Deliverable</td>
+</tr>
+</tbody></table></div>
+<h2 id="graph-comparison-provenance">Graph comparison provenance</h2>
+<ul>
+<li>Scripts, HTML templates and COMPARISON.md were written by an AI agent (LLM, Grok Bot executor subagent).</li>
+<li>No MCP server and no LLM API were used; Graphify ran with <code>--code-only</code> and <code>--no-label</code>.</li>
+<li>Network: one <code>curl</code> to unpkg.com for cytoscape 3.30.2.</li>
+</ul>
+<h1 id="publish-to-github-readme-and-repo-hygiene-2026-10-28">Publish to GitHub — README and repo hygiene (2026-10-28)</h1>
+<p>The user asked to push codegraph to a new private GitHub repo. All commands were logged live.</p>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>#</th>
+<th>Command</th>
+<th>Purpose / result</th>
+</tr>
+</thead><tbody><tr>
+<td>PUB-1</td>
+<td><code>gh auth status; gh repo view thoravenger/codegraph</code></td>
+<td>Logged in as thoravenger; repo did not exist yet</td>
+</tr>
+<tr>
+<td>PUB-2</td>
+<td><code>git status --short; git log; git ls-files | xargs du -b | sort -n; cat pyproject.toml</code></td>
+<td>75 tracked files, largest 36 KB; no binaries</td>
+</tr>
+<tr>
+<td>PUB-3</td>
+<td><code>git ls-files | xargs rg -n -i &quot;(api[_-]?key|secret|token|password|bearer|gho_|ghp_|sk-…|AKIA…|BEGIN … PRIVATE)&quot;</code>; <code>rg &quot;/home/|/Users/|@…\.(com|in|io)&quot;</code></td>
+<td>No secrets (hits were the words &quot;token-lean&quot;/&quot;tokens&quot;); no personal paths or e-mails; only generic <code>/workspace/...</code> paths in docs</td>
+</tr>
+<tr>
+<td>PUB-4</td>
+<td><code>rg &#39;&quot;source&quot;: &quot;&#39; docs/validation; python3 (regex redaction)</code></td>
+<td><code>docs/validation/mcp_demo.txt</code> held one 13-line source snippet from the local test target multi-agent-demo; replaced by a placeholder (third-party source is not published)</td>
+</tr>
+<tr>
+<td>PUB-5</td>
+<td><code>cp graph-compare/vendor/cytoscape.min.js scripts/vendor/; python3 (generalise build_codegraph_html.py -&gt; scripts/html_graph.py, template -&gt; scripts/html_graph_template.html)</code>; <code>codegraph --db /tmp/shop.db build tests/fixtures/java_shop; python scripts/html_graph.py …; google-chrome --headless --screenshot</code></td>
+<td>Generic offline HTML view (no hard-coded paths), checked on the java_shop fixture</td>
+</tr>
+<tr>
+<td>PUB-6</td>
+<td><code>codegraph stats/search/calls/who-calls/path/beans/endpoints/topics/export</code> on fixtures java_shop, java_profiles (<code>--profiles prod</code>), py_app; <code>codegraph-mcp --help</code></td>
+<td>Real example output for the README</td>
+</tr>
+<tr>
+<td>PUB-7</td>
+<td><code>cat &gt; README.md</code>; <code>cat &gt; .gitignore</code> (venvs, caches, *.db/-wal/-shm, out/, *.html except the template, *.zip, .env, editor dirs)</td>
+<td>README rewritten for a from-scratch setup</td>
+</tr>
+<tr>
+<td>PUB-8</td>
+<td><code>git add -A; git commit</code>; <code>git clone /workspace/codegraph /tmp/cg-verify; python3 -m venv .venv; .venv/bin/pip install -e &#39;.[dev]&#39;; .venv/bin/python -m pytest -q</code></td>
+<td>Fresh clone: install OK (pip 25.1.1, Python 3.13.5), 47 passed</td>
+</tr>
+<tr>
+<td>PUB-9</td>
+<td>(in /tmp/cg-verify) <code>codegraph build</code> ×2, <code>search</code>, <code>calls</code>, <code>who-calls</code>, <code>path</code>, <code>beans</code>, <code>endpoints</code>, <code>topics</code>, <code>--json who-calls</code>, <code>export</code>, <code>stats</code>, <code>python -m codegraph … --profiles prod</code>, <code>scripts/html_graph.py</code>, <code>build tests/fixtures/py_app</code>, <code>scripts/mcp_demo_client.py --db … --repo tests/fixtures/java_shop &#39;who_calls:{…}&#39; list_topics</code></td>
+<td>All README commands work; MCP server starts, lists 11 tools, answers who_calls</td>
+</tr>
+<tr>
+<td>PUB-10</td>
+<td><code>python3 (README: mcp_demo_client example)</code>; <code>cat &gt;&gt; docs/BUILD_LOG.md</code>; <code>git commit --amend</code> (not yet pushed)</td>
+<td>Final commit</td>
+</tr>
+<tr>
+<td>PUB-11</td>
+<td><code>gh repo create thoravenger/codegraph --private --description &quot;…&quot;</code>; <code>git remote add origin https://github.com/thoravenger/codegraph.git; git push -u origin main</code> (once, no force)</td>
+<td>Publish</td>
+</tr>
+<tr>
+<td>PUB-12</td>
+<td><code>gh repo view thoravenger/codegraph --json …; gh api repos/thoravenger/codegraph/git/trees/main?recursive=1</code></td>
+<td>Confirm visibility, commit and file count</td>
+</tr>
+</tbody></table></div>
+<h2 id="publish-provenance">Publish provenance</h2>
+<ul>
+<li>The README, .gitignore, <code>scripts/html_graph.py</code> and the template were written by an AI agent (LLM, Grok Bot
+executor subagent).</li>
+<li>No MCP server and no LLM API were used.</li>
+<li>Network: PyPI (pip install in the fresh-clone check) and GitHub (<code>gh repo create</code>, <code>git push</code>, <code>gh repo view</code> /
+<code>gh api</code>) only.</li>
+</ul>
+<h1 id="phase-5-integrations-outbound-http-db-mcp-llm-2026-10-29">Phase 5 — integrations: outbound HTTP, DB, MCP, LLM (2026-10-29)</h1>
+<p>Request (user, via the parent agent): detect outbound HTTP calls, DB calls, MCP connections and LLM usage
+(which provider/model) in Java and Python, store them as nodes/edges with EXACT/INFERRED + reason, expose them
+through token-lean MCP tools and CLI, and use CodeGraph itself while building it, reporting the tokens spent.</p>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>#</th>
+<th>Command</th>
+<th>Purpose / result</th>
+</tr>
+</thead><tbody><tr>
+<td>P5-1</td>
+<td><code>cat docs/DESIGN.md docs/BUILD_LOG.md</code>; <code>git status</code></td>
+<td>Context; <code>scripts/html_graph.py</code> already had someone else&#39;s uncommitted change (left alone, not committed)</td>
+</tr>
+<tr>
+<td>P5-2</td>
+<td><code>/usr/bin/python3 -m pip install --user --break-system-packages tiktoken</code></td>
+<td>Token counter (o200k_base) for the dogfood log; system Python only, not a project dependency</td>
+</tr>
+<tr>
+<td>P5-3</td>
+<td><code>codegraph --db /workspace/cgself/self.db build . --exclude tests .venv scripts</code> (rebuilt after each edit)</td>
+<td>Self-graph used to navigate CodeGraph&#39;s own code</td>
+</tr>
+<tr>
+<td>P5-4</td>
+<td><code>codegraph search …</code>, <code>agent_api.symbol_context / who_calls</code> on the self-graph and on pre-change graphs of multi-agent-demo / ai-payment-assistant; SQL over <code>unresolved</code> for external receiver types</td>
+<td>Every step logged with output tokens in <code>docs/validation/dogfood_log.jsonl</code>; summary in <code>docs/validation/dogfood_tokens.md</code></td>
+</tr>
+<tr>
+<td>P5-5</td>
+<td>edit <code>java_parser.py</code> (<code>argt</code>, <code>outer</code>), <code>java_linker.py</code> (hooks), <code>py_parser.py</code>, <code>builder.py</code>, <code>query.py</code>, <code>agent_api.py</code>, <code>mcp_server.py</code>, <code>cli.py</code>; new <code>integ_common.py</code>, <code>py_integrations.py</code>, <code>integrations.py</code></td>
+<td>Detectors, config reader, 4 agent tools, 5 CLI commands</td>
+</tr>
+<tr>
+<td>P5-6</td>
+<td>new fixtures <code>tests/fixtures/java_integrations</code>, <code>tests/fixtures/py_integrations</code>; <code>tests/test_integrations.py</code> (13 tests); <code>tests/test_mcp.py</code> tool list</td>
+<td><code>pytest -q</code> → 60 passed (<code>docs/validation/pytest.txt</code>)</td>
+</tr>
+<tr>
+<td>P5-7</td>
+<td><code>codegraph --db /workspace/cgval/{mad,pay,shree}.db build &lt;repo&gt;</code>; <code>codegraph http/db/mcp/llm</code>; agent tools with token counts</td>
+<td><code>docs/validation/integrations_*.txt</code>; iterated on false positives/negatives found there (generic chat call false positive, duplicate provider edges, helper-parameter model, in-repo ChatModel subclasses, JPQL path joins, URL host parsing, placeholder datastore names, httpx base_url, litellm prefix, …)</td>
+</tr>
+<tr>
+<td>P5-8</td>
+<td><code>git -C /workspace/flowscope-target/shree-anandam-storefront status --porcelain</code> before and after every run</td>
+<td>Unchanged (it already had a modified pom.xml and an untracked <code>flowscope</code> dir from earlier work, untouched)</td>
+</tr>
+<tr>
+<td>P5-9</td>
+<td><code>scripts/mcp_demo_client.py</code> against <code>codegraph-mcp --db /workspace/cgval/pay.db</code></td>
+<td>Server lists 15 tools and answers the new ones (<code>docs/validation/mcp_integrations_demo.txt</code>)</td>
+</tr>
+<tr>
+<td>P5-10</td>
+<td><code>git worktree add /tmp/cg-old HEAD</code>; <code>/tmp/meas.py</code> old vs new on the 3 repos</td>
+<td>Node/edge counts and build times in DESIGN §11 &quot;Phase 5 numbers&quot;</td>
+</tr>
+<tr>
+<td>P5-11</td>
+<td><code>git add</code> (everything except <code>scripts/html_graph.py</code>); <code>git commit</code></td>
+<td>Local commit only, <strong>not pushed</strong></td>
+</tr>
+</tbody></table></div>
+<h2 id="phase-5-provenance">Phase 5 provenance</h2>
+<ul>
+<li>Code, fixtures, tests and docs were written by an AI agent (LLM, Grok Bot executor subagent).</li>
+<li>No MCP server other than CodeGraph&#39;s own and no LLM API were used; no target repo code was executed.</li>
+<li>shree-anandam-storefront was only read (graph DBs written under /workspace/cgval, outside the repo).</li>
+<li>Network: PyPI for the <code>tiktoken</code> install only.</li>
+<li>Note before any push: <code>docs/validation/integrations_shree-anandam-storefront-backend.txt</code> and
+<code>integrations_multi-agent-demo.txt</code> quote short SQL/@Query strings, URLs and class names from those local repos.</li>
+</ul>
+</article></div></div>
+<footer><div class="wrap"><p><a href="../index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

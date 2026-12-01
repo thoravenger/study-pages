@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multi-Agent Migration Team: HLD + LLD · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../index.html">⌂ Study Hub</a> / <a href="index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">LLM Cost HLDs · made by bot: LLM Cost HLD</p>
+<h1>Multi-Agent Migration Team: HLD + LLD</h1>
+<p class="meta">Rebuilt as a static page from the original Grok Bot Page (id 4e86c309), Dec 2026. Personal job/company details were removed; technical content kept as written.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide"><header class="cv-head"><h1>Multi-Agent Migration Team: HLD + LLD</h1><p class="cv-summary">An orchestrator plus seven specialist agents that migrate one bounded context of a bank&#x27;s monolith to a Spring Boot microservice, with Qwen on the cheap steps, Claude Code on the coding, and a human at four gates. Built forward-deployed style: small, auditable, framework-agnostic.</p></header><div class="cv-body"><nav class="cv-toc"><strong>On this page</strong><ol><li class="dep0"><a href="#related">Related designs</a></li><li class="dep0"><a href="#goals">Goals</a></li><li class="dep0"><a href="#roles">Agent roles</a></li><li class="dep0"><a href="#arch">Architecture</a></li><li class="dep0"><a href="#flow">Message flow: one bounded context</a></li><li class="dep0"><a href="#gates">Human approval gates</a></li><li class="dep0"><a href="#state">Shared state and memory</a></li><li class="dep0"><a href="#failures">Retries and failure modes</a></li><li class="dep0"><a href="#cost">Cost control</a></li><li class="dep0"><a href="#obs">Observability</a></li><li class="dep0"><a href="#security">Security for client code</a></li><li class="dep0"><a href="#lld">LLD</a></li><li class="dep0"><a href="#interview">Interview: 2-minute explanation</a></li></ol></nav><section class="cv-sec d0" id="related"><h2>Related designs</h2><div class="cv-stack"><div class="cv-links"><a class="cv-linkcard" href="https://cursor.com/canvas/store-a47a1608-b461-41d4-b4b4-f2ca252b71aa/73981963-0e55-44f1-9de2-3e26ffdc7ebc" target="_blank" rel="noopener"><span><strong>LLM Cost-Optimisation Gateway: HLD</strong><span class="site">cursor.com</span></span></a><a class="cv-linkcard" href="https://cursor.com/canvas/store-a47a1608-b461-41d4-b4b4-f2ca252b71aa/bb9cb39b-c5a4-4671-a151-978366b2bc4a" target="_blank" rel="noopener"><span><strong>Qwen Coding Agent CLI: HLD + LLD</strong><span class="site">cursor.com</span></span></a><a class="cv-linkcard" href="https://cursor.com/canvas/store-a47a1608-b461-41d4-b4b4-f2ca252b71aa/8c89bbe1-a97e-449e-b64c-b7b851acc710" target="_blank" rel="noopener"><span><strong>AI Coding Workflow: CodeGraph + Qwen + Claude Code (HLD)</strong><span class="site">cursor.com</span></span></a></div><div class="cv-callout info"><strong class="cv-lead">How to read the numbers<!-- --> </strong>Every budget, threshold and token figure on this page is an ILLUSTRATIVE EXAMPLE starting value, not a measured result. Replace them with your own figures before quoting them.</div></div></section><section class="cv-sec d0" id="goals"><h2>Goals</h2><div class="cv-stack"><ul class="cv-ul"><li>Migrate one bounded context at a time (strangler pattern) from the Java monolith to a Spring Boot microservice, with the old and new API behaving the same unless a change is approved.</li><li>Split the work into narrow agents with clear inputs and outputs, so each step is reviewable, retryable and cheap to rerun.</li><li>Send only minimal, graph-selected context to Claude; run classification, summaries, compression and docs on self-hosted Qwen.</li><li>Keep humans in charge: four approval gates, no agent can merge or shift traffic on its own.</li><li>Leave an audit trail: every plan version, tool call, model route and approval in an append-only decision log.</li><li>Stay framework-agnostic: plain Python plus the official MCP Python SDK, with Spring AI as the Java option.</li></ul><p class="cv-text">Non-goals: fully autonomous migration, replacing code review, or auto-cutover of production traffic.</p></div></section><section class="cv-sec d0" id="roles"><h2>Agent roles</h2><div class="cv-stack"><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Agent</th><th>Inputs</th><th>Outputs</th><th>Model</th><th>Tools</th></tr></thead><tbody><tr class=""><td>Orchestrator / Planner</td><td>Task, Analyzer class map, gate feedback</td><td>Versioned Plan of Steps, gate requests</td><td>Claude for the plan (one call); Qwen for reviewer summaries</td><td>StateStore, ApprovalGate</td></tr><tr class=""><td>Analyzer</td><td>Bounded-context name or API prefix</td><td>Class map: classes, methods, APIs, call edges, shared tables</td><td>Qwen (compress, summarise)</td><td>MCP: <code>get_api_flow</code>, <code>find_symbol</code>, <code>get_callers</code>, <code>get_class_summary</code></td></tr><tr class=""><td>Designer</td><td>Class map, existing API docs</td><td>Service boundary, OpenAPI contracts, HLD/LLD notes, ADR</td><td>Claude for design; Qwen for per-class summaries</td><td>MCP: <code>get_class_summary</code>, <code>get_callers</code>, <code>get_api_flow</code></td></tr><tr class=""><td>Coder</td><td>Approved contract, focused context, prior feedback</td><td>Patch on a branch in an isolated worktree</td><td>Claude Code (headless)</td><td>MCP: <code>find_symbol</code>, <code>get_class_summary</code>; git; <code>mvn test</code></td></tr><tr class=""><td>Test agent</td><td>Contract, patch, API flows</td><td>Unit and contract tests, test report</td><td>Qwen lists cases; Claude Code writes test code</td><td>MCP: <code>get_api_flow</code>; JUnit, contract-test runner</td></tr><tr class=""><td>Reviewer / Guardrail</td><td>Diff, test report</td><td>Findings: bugs, security, PII, style; pass or block</td><td>Qwen first pass; Claude for high-risk diffs</td><td>Secret scan, SAST, PII patterns, MCP: <code>get_class_summary</code></td></tr><tr class=""><td>Verifier</td><td>Old and new endpoints, sample requests</td><td>Trace diff report: match, expected change, regression</td><td>Deterministic diff; Qwen explains differences</td><td>MCP: <code>get_trace</code> (FlowScope), <code>get_api_flow</code></td></tr><tr class=""><td>Doc agent</td><td>All approved artifacts</td><td>Service README, runbook, changelog, updated ADRs</td><td>Qwen</td><td>MCP: <code>get_class_summary</code>, <code>get_api_flow</code></td></tr></tbody></table></div><p class="cv-text">Each agent gets only its listed tools; the ToolRegistry enforces the allow-list, not the prompt.</p></div></section><section class="cv-sec d0" id="arch"><h2>Architecture</h2><div class="cv-stack"><div class="cv-diagram"><div class="mmd"></div><div class="fallback"><ul class="cv-ul"><li>Human reviewer<!-- --> → <!-- -->Orchestrator / Planner<!-- --> (task)</li><li>Orchestrator / Planner<!-- --> → <!-- -->Approval gates</li><li>Approval gates<!-- --> → <!-- -->Human reviewer<!-- --> (approve)</li><li>Orchestrator / Planner<!-- --> → <!-- -->State store</li><li>Orchestrator / Planner<!-- --> → <!-- -->Specialist agents</li><li>Orchestrator / Planner<!-- --> → <!-- -->Coder</li><li>Specialist agents<!-- --> → <!-- -->LLM Router</li><li>LLM Router<!-- --> → <!-- -->Qwen<!-- --> (small steps)</li><li>LLM Router<!-- --> → <!-- -->Claude<!-- --> (escalate)</li><li>Coder<!-- --> → <!-- -->Claude</li><li>Specialist agents<!-- --> → <!-- -->ToolRegistry</li><li>Coder<!-- --> → <!-- -->ToolRegistry</li><li>ToolRegistry<!-- --> → <!-- -->MCP server</li><li>MCP server<!-- --> → <!-- -->CodeGraph</li><li>MCP server<!-- --> → <!-- -->FlowScope</li><li>Coder<!-- --> → <!-- -->Git + CI</li></ul></div></div><section class="cv-sec d1" id="mermaid-source"><details><summary><h3>Mermaid source</h3></summary><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:420px"><code>flowchart LR
+  H([Human reviewer: Vivek / tech lead]) --&gt;|task + approvals| O[Orchestrator / Planner]
+  O --&gt; AN[Analyzer]
+  O --&gt; DE[Designer]
+  O --&gt; CO[Coder - Claude Code]
+  O --&gt; TE[Test agent]
+  O --&gt; RV[Reviewer / Guardrail]
+  O --&gt; VE[Verifier]
+  O --&gt; DO[Doc agent]
+  O &lt;--&gt; ST[(State: plan store, artifact store, decision log)]
+  O --&gt; AG{{Approval gates}}
+  AG --&gt; H
+  AN &amp; DE &amp; TE &amp; RV &amp; VE &amp; DO --&gt; R[LLM Router]
+  O --&gt; R
+  R --&gt;|small / cheap steps| Q[Self-hosted Qwen on vLLM / Ollama]
+  R --&gt;|coding, hard design, escalation| C[Claude API]
+  CO --&gt;|headless, sandboxed worktree| C
+  AN &amp; DE &amp; CO &amp; TE &amp; RV --&gt; TR[ToolRegistry - MCP client]
+  VE --&gt; TR
+  TR --&gt; M[MCP server - Python]
+  M --&gt; CG[(CodeGraph: tree-sitter + SQLite)]
+  M --&gt; FS[FlowScope: per-API traces]
+  CO --&gt; G[Git worktree + CI]
+  TE --&gt; G
+  RV --&gt; G</code></pre></div></div></details></section></div></section><section class="cv-sec d0" id="flow"><h2>Message flow: migrating one bounded context</h2><div class="cv-stack"><ol class="cv-steps"><li><span class="n">1</span><div><strong>Task in</strong><div class="d">Human gives the Orchestrator a task, e.g. extract the payments bounded context, with repo and base branch.</div></div></li><li><span class="n">2</span><div><strong>Analyze (read-only)</strong><div class="d">Analyzer queries CodeGraph over MCP for the APIs under the prefix, their call chains, callers and shared tables; Qwen compresses this into a class map artifact.</div></div></li><li><span class="n">3</span><div><strong>Plan, then Gate 1</strong><div class="d">Planner (one Claude call) turns the class map into a Plan of Steps with dependencies and budgets. Human approves, edits or rejects.</div></div></li><li><span class="n">4</span><div><strong>Design, then Gate 2</strong><div class="d">Designer proposes the service boundary, OpenAPI contracts, data ownership and an ADR. Human approves the contracts before any code is written.</div></div></li><li><span class="n">5</span><div><strong>Code, test, review loop</strong><div class="d">Coder (Claude Code) implements against the contract in an isolated worktree; Test agent generates and runs unit and contract tests; Reviewer scans for bugs, secrets and PII. Failures go back to the Coder as feedback, up to the attempt limit.</div></div></li><li><span class="n">6</span><div><strong>Verify behaviour</strong><div class="d">Verifier asks FlowScope for traces of the same requests on the old monolith path and the new service, and reports matches, approved contract changes and regressions.</div></div></li><li><span class="n">7</span><div><strong>Document</strong><div class="d">Doc agent (Qwen) writes the service README, runbook and changelog from the approved artifacts.</div></div></li><li><span class="n">8</span><div><strong>Gate 3: merge</strong><div class="d">Human reviews the PR with the evidence pack (plan, contracts, tests, review and trace reports) and merges.</div></div></li><li><span class="n">9</span><div><strong>Gate 4: cutover</strong><div class="d">Human approves a staged traffic shift (feature flag or gateway route) from the monolith to the new service; rollback stays one switch away.</div></div></li></ol></div></section><section class="cv-sec d0" id="gates"><h2>Human approval gates</h2><div class="cv-stack"><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Gate</th><th>When</th><th>Human checks</th><th>Evidence shown</th><th>On rejection</th></tr></thead><tbody><tr class=""><td>1. Plan</td><td>After analysis, before any design</td><td>Scope, step order, budget, what is out of scope</td><td>Class map, Plan, budget</td><td>Replan with comments (plan version + 1)</td></tr><tr class=""><td>2. Design / contracts</td><td>Before any code</td><td>Service boundary, OpenAPI contracts, data ownership, breaking changes</td><td>Contracts, ADR, dependency view</td><td>Designer reruns with feedback</td></tr><tr class=""><td>3. Merge</td><td>After tests, review and verification pass</td><td>Code quality, test coverage, security and PII findings, trace diff</td><td>PR, test report, review report, trace diff, docs</td><td>Back to Coder or Designer with notes</td></tr><tr class=""><td>4. Traffic cutover</td><td>After merge and deploy to a lower environment</td><td>Rollout plan, rollback switch, monitoring ready</td><td>Trace diff in the target environment, runbook</td><td>Stay on the monolith path; no traffic moves</td></tr></tbody></table></div><p class="cv-text">A gate that times out only sends a reminder; it never approves by default. Every decision lands in the decision log with reviewer and comment.</p></div></section><section class="cv-sec d0" id="state"><h2>Shared state and memory</h2><div class="cv-stack"><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Store</th><th>Holds</th><th>Written by</th><th>Read by</th><th>Backing</th></tr></thead><tbody><tr class=""><td>Plan store</td><td>Task, versioned Plan, Step status, attempts, feedback</td><td>Orchestrator</td><td>All agents, dashboards</td><td>SQLite (single user) or Postgres (team)</td></tr><tr class=""><td>Artifact store</td><td>Class maps, contracts, ADRs, patches, test, review and trace reports, docs</td><td>Each agent</td><td>Downstream agents, reviewers</td><td>Files or object storage + metadata rows; patches as git refs</td></tr><tr class=""><td>Code graph</td><td>Classes, methods, APIs, call edges</td><td>CodeGraph indexer</td><td>Analyzer, Designer, Coder, Test, Doc via MCP</td><td>tree-sitter + SQLite, versioned per index run</td></tr><tr class=""><td>Decision log</td><td>Routes, retries, escalations, gate decisions, overrides</td><td>Orchestrator, router, gates</td><td>Audit, retros, interview evidence</td><td>Append-only table</td></tr><tr class=""><td>Caches</td><td>Tool results and LLM responses</td><td>ToolRegistry, LLMRouter</td><td>Same</td><td>Redis or SQLite, keyed by graph version + inputs</td></tr></tbody></table></div><p class="cv-text">Agents share memory only through artifacts and their short summaries, never a growing shared chat history; that keeps each prompt small and each step replayable.</p></div></section><section class="cv-sec d0" id="failures"><h2>Retries and failure modes</h2><div class="cv-stack"><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Failure</th><th>Detection</th><th>Response</th><th>Escalates to human when</th></tr></thead><tbody><tr class=""><td>Agent loops</td><td>Same artifact hash twice, attempt limit, wall-clock budget</td><td>Stop the step, record no progress</td><td>Attempt limit reached (3 attempts, ILLUSTRATIVE EXAMPLE)</td></tr><tr class=""><td>Bad design</td><td>Gate 2 rejection, contract tests that cannot pass, Reviewer flags</td><td>Designer reruns with reviewer comments; plan version bumps</td><td>Second rejection of the same boundary</td></tr><tr class=""><td>Failing tests</td><td>Test report from CI or local run</td><td>Failures fed back to Coder as structured feedback</td><td>Still failing after the attempt limit</td></tr><tr class=""><td>Verifier mismatch</td><td>Trace diff between old and new</td><td>Qwen classifies: approved contract change, noise (timestamps, ids) or regression; regressions go back to Coder</td><td>Any unexplained difference</td></tr><tr class=""><td>Model outage</td><td>Timeouts, 5xx, health check</td><td>Qwen down: route small steps to Claude within budget. Claude down: Qwen-capable steps continue; coding pauses</td><td>Outage outlasts the wall-clock budget</td></tr><tr class=""><td>Budget exhausted</td><td>Router budget check before each Claude call</td><td>Step stops with BudgetExceeded</td><td>Always: human raises the budget or narrows scope</td></tr><tr class=""><td>MCP / graph stale</td><td>Graph version older than base commit, tool errors</td><td>Re-index, retry with backoff</td><td>Tool still failing after retries</td></tr></tbody></table></div></div></section><section class="cv-sec d0" id="cost"><h2>Cost control</h2><div class="cv-stack"><ul class="cv-ul"><li>Qwen-first routing: classify, summarise, compress, extract, docs and first-pass review run on self-hosted Qwen.</li><li>Claude only for planning, design, coding, high-risk review, and Qwen outputs that fail validation twice.</li><li>Graph retrieval instead of whole files: agents send only the classes and call edges CodeGraph returns.</li><li>Per-task budgets for Claude tokens, Qwen tokens and wall-clock time; the router refuses a call that would exceed them.</li><li>Caching: read-only MCP results and LLM responses keyed by graph version plus inputs, so reruns after a rejection are cheap.</li><li>Artifacts carry short summaries, so later agents read a summary rather than the full upstream output.</li></ul><div class="cv-eq">cost per bounded context = <!-- -->Claude input tokens × input price + Claude output tokens × output price + Qwen GPU hours × hourly server cost</div><p class="cv-text">Measure it from the decision log: tokens per agent per bounded context, Claude share of tokens, cache hit rate, and retries per step. Compare against a baseline of one Claude Code session doing the same bounded context with whole files.</p></div></section><section class="cv-sec d0" id="obs"><h2>Observability</h2><div class="cv-stack"><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Signal</th><th>What</th><th>Why</th></tr></thead><tbody><tr class=""><td>Per-agent traces</td><td>OpenTelemetry span per step and per tool or model call, with task, step, role, attempt</td><td>See where time goes and which agent loops</td></tr><tr class=""><td>Tokens and cost</td><td>Input and output tokens by model and agent; estimated cost per task</td><td>Budget tracking, Qwen vs Claude share</td></tr><tr class=""><td>Routing</td><td>Route reason: policy, too large, failed validation, outage</td><td>Tune the escalation policy</td></tr><tr class=""><td>Quality</td><td>Retries per step, test pass rate per attempt, review findings, trace-diff results</td><td>Spot weak prompts or agents</td></tr><tr class=""><td>Approval latency</td><td>Time from gate request to decision, per gate</td><td>Find where humans are the bottleneck</td></tr><tr class=""><td>Cache</td><td>Hit rate for tool and LLM caches</td><td>Check reruns are cheap</td></tr></tbody></table></div><p class="cv-text">Prompts and code are logged as hashes or redacted; raw client code never goes to the observability backend.</p></div></section><section class="cv-sec d0" id="security"><h2>Security for client code</h2><div class="cv-stack"><ul class="cv-ul"><li>CodeGraph, the MCP server and Qwen run inside the client network; graph queries and small-model work never leave it.</li><li>Only the minimal, graph-selected context for coding and design goes to Claude, after a secrets and PII scrub.</li><li>Least privilege: per-agent tool allow-lists; the MCP server opens the graph read-only; the Coder writes only to its own worktree and branch.</li><li>No agent can push to main, merge, deploy or shift traffic; those steps sit behind gates 3 and 4.</li><li>Reviewer runs secret scanning, SAST and PII pattern checks on every diff, and blocks on a hit.</li><li>Append-only audit of every tool call, model call (hashed prompt) and approval.</li></ul><div class="cv-callout warning"><strong class="cv-lead">Check before using on a bank client code<!-- --> </strong>Confirm with the client and employer which code, if any, may be sent to an external model such as Claude, and under which agreement. If none, run the whole team on self-hosted models and keep Claude out of the router.</div></div></section><section class="cv-sec d0" id="lld"><h2>LLD</h2><div class="cv-stack"><p class="cv-text">Framework-agnostic: plain Python 3.11+ with asyncio and the official MCP Python SDK (<code>pip install mcp</code>). The snippets are skeletons to show the contracts; imports between modules are left out for brevity.</p><section class="cv-sec d1" id="package-layout"><details><summary><h3>Package layout</h3></summary><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>migration_team/
+  models.py        # Task, Plan, Step, Artifact, Budget, Decision
+  agent.py         # Agent base class + Analyzer, Designer, Coder, Tester, Reviewer, Verifier, Doc
+  orchestrator.py  # Orchestrator + Planner
+  tools.py         # ToolRegistry (MCP client)
+  router.py        # LLMRouter, EscalationPolicy, model clients (Qwen via vLLM, Claude)
+  state.py         # StateStore protocol + SQLite / Postgres implementations
+  approval.py      # ApprovalGate + channels (CLI, PR review, Teams)
+  telemetry.py     # OpenTelemetry spans and token counters
+  cli.py           # migrate run --config migration-team.yaml</code></pre></div></div></details></section><section class="cv-sec d1" id="task-plan-step-and-artifact-models"><details><summary><h3>Task, Plan, Step and Artifact models</h3></summary><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:520px"><code># models.py  - plain dataclasses, no framework
+from __future__ import annotations
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from enum import Enum
+import uuid
+
+def _id() -&gt; str:
+    return uuid.uuid4().hex[:12]
+
+def _now() -&gt; datetime:
+    return datetime.now(timezone.utc)
+
+class AgentRole(str, Enum):
+    PLANNER = &quot;planner&quot;; ANALYZER = &quot;analyzer&quot;; DESIGNER = &quot;designer&quot;; CODER = &quot;coder&quot;
+    TESTER = &quot;tester&quot;; REVIEWER = &quot;reviewer&quot;; VERIFIER = &quot;verifier&quot;; DOC = &quot;doc&quot;
+
+class StepStatus(str, Enum):
+    PENDING = &quot;pending&quot;; RUNNING = &quot;running&quot;; WAITING_APPROVAL = &quot;waiting_approval&quot;
+    DONE = &quot;done&quot;; FAILED = &quot;failed&quot;; SKIPPED = &quot;skipped&quot;
+
+class GateKind(str, Enum):
+    PLAN = &quot;plan&quot;; DESIGN = &quot;design&quot;; MERGE = &quot;merge&quot;; CUTOVER = &quot;cutover&quot;
+
+@dataclass
+class Artifact:
+    kind: str                 # class_map | service_boundary | openapi | adr | patch
+                              # test_report | review_report | trace_diff | doc
+    uri: str                  # artifact-store location: file path, git ref or blob key
+    produced_by: AgentRole
+    step_id: str
+    summary: str = &quot;&quot;         # short Qwen summary, reused as context by later steps
+    content_hash: str = &quot;&quot;    # loop detection + cache key
+    id: str = field(default_factory=_id)
+    created_at: datetime = field(default_factory=_now)
+
+@dataclass
+class Step:
+    role: AgentRole
+    goal: str
+    inputs: list[str] = field(default_factory=list)       # artifact ids
+    depends_on: list[str] = field(default_factory=list)   # step ids
+    gate_after: GateKind | None = None
+    max_attempts: int = 3                                 # ILLUSTRATIVE EXAMPLE
+    status: StepStatus = StepStatus.PENDING
+    attempts: int = 0
+    outputs: list[str] = field(default_factory=list)
+    feedback: list[str] = field(default_factory=list)     # test failures, review findings
+    error: str | None = None
+    id: str = field(default_factory=_id)
+
+@dataclass
+class Budget:
+    max_claude_tokens: int = 200_000     # ILLUSTRATIVE EXAMPLE, per bounded context
+    max_qwen_tokens: int = 2_000_000     # ILLUSTRATIVE EXAMPLE
+    max_wall_minutes: int = 240          # ILLUSTRATIVE EXAMPLE
+    used_claude_tokens: int = 0
+    used_qwen_tokens: int = 0
+
+    def can_spend_claude(self, n: int) -&gt; bool:
+        return self.used_claude_tokens + n &lt;= self.max_claude_tokens
+
+@dataclass
+class Plan:
+    bounded_context: str                 # e.g. &quot;payments&quot;
+    steps: list[Step]
+    budget: Budget = field(default_factory=Budget)
+    version: int = 1
+    approved: bool = False
+    id: str = field(default_factory=_id)
+
+    def ready_steps(self) -&gt; list[Step]:
+        done = {s.id for s in self.steps if s.status == StepStatus.DONE}
+        return [s for s in self.steps
+                if s.status == StepStatus.PENDING and set(s.depends_on) &lt;= done]
+
+    def is_finished(self) -&gt; bool:
+        return all(s.status in (StepStatus.DONE, StepStatus.SKIPPED) for s in self.steps)
+
+@dataclass
+class Task:
+    title: str                           # &quot;Extract Payments service from the monolith&quot;
+    repo: str
+    base_ref: str
+    plan: Plan | None = None
+    id: str = field(default_factory=_id)
+
+@dataclass
+class Decision:                          # one row in the decision log
+    task_id: str
+    actor: str                           # agent role or human reviewer id
+    kind: str                            # route | gate | retry | escalate | override | fail
+    detail: str
+    at: datetime = field(default_factory=_now)</code></pre></div></div></details></section><section class="cv-sec d1" id="agent-base-class-and-two-agents"><details><summary><h3>Agent base class and two agents</h3></summary><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:520px"><code># agent.py
+from __future__ import annotations
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+
+@dataclass
+class AgentContext:
+    task: Task
+    step: Step
+    inputs: list[Artifact]
+    tools: &quot;ToolRegistry&quot;      # already scoped to the agent&#x27;s allowed tools
+    llm: &quot;LLMRouter&quot;
+    state: &quot;StateStore&quot;
+
+@dataclass
+class AgentResult:
+    ok: bool
+    artifacts: list[Artifact] = field(default_factory=list)
+    error: str | None = None
+    retryable: bool = True
+
+class Agent(ABC):
+    role: AgentRole
+    allowed_tools: frozenset[str] = frozenset()    # least privilege, per agent
+
+    async def run(self, ctx: AgentContext) -&gt; AgentResult:
+        ctx.tools = ctx.tools.scoped(self.allowed_tools)
+        try:
+            result = await self.execute(ctx)
+        except ToolError as e:
+            return AgentResult(ok=False, error=str(e), retryable=e.retryable)
+        except BudgetExceeded as e:
+            return AgentResult(ok=False, error=str(e), retryable=False)
+        for a in result.artifacts:
+            await ctx.state.put_artifact(a)
+        return result
+
+    @abstractmethod
+    async def execute(self, ctx: AgentContext) -&gt; AgentResult: ...
+
+
+class AnalyzerAgent(Agent):
+    role = AgentRole.ANALYZER
+    allowed_tools = frozenset({&quot;find_symbol&quot;, &quot;get_callers&quot;, &quot;get_api_flow&quot;, &quot;get_class_summary&quot;})
+
+    async def execute(self, ctx: AgentContext) -&gt; AgentResult:
+        bc = ctx.task.plan.bounded_context if ctx.task.plan else ctx.step.goal
+        flows = await ctx.tools.call(&quot;get_api_flow&quot;, {&quot;api_prefix&quot;: f&quot;/{bc}&quot;})
+        callers = [await ctx.tools.call(&quot;get_callers&quot;, {&quot;symbol&quot;: s}) for s in flows[&quot;entry_symbols&quot;]]
+        compact = await ctx.llm.complete(LLMRequest(
+            kind=TaskKind.COMPRESS,
+            system=&quot;Summarise this call graph into a class map: class, role, inbound and outbound deps.&quot;,
+            prompt=to_json({&quot;flows&quot;: flows, &quot;callers&quot;: callers}),
+            budget=ctx.task.plan.budget if ctx.task.plan else Budget(),
+            require_json=True,
+        ), task_id=ctx.task.id)
+        uri = await ctx.state.write_blob(ctx.task.id, &quot;class_map.json&quot;, compact.text)
+        return AgentResult(ok=True, artifacts=[Artifact(
+            kind=&quot;class_map&quot;, uri=uri, produced_by=self.role, step_id=ctx.step.id,
+            summary=compact.text[:2000], content_hash=sha256(compact.text))])
+
+
+class CoderAgent(Agent):
+    &quot;&quot;&quot;Runs Claude Code headless in an isolated git worktree. Check flags against your installed version.&quot;&quot;&quot;
+    role = AgentRole.CODER
+    allowed_tools = frozenset({&quot;find_symbol&quot;, &quot;get_class_summary&quot;, &quot;get_callers&quot;})
+
+    async def execute(self, ctx: AgentContext) -&gt; AgentResult:
+        worktree = await ctx.state.worktree_for(ctx.task.id, ctx.step.id)
+        prompt = build_coder_prompt(ctx.step.goal, ctx.inputs, ctx.step.feedback)  # focused context only
+        out = await run_subprocess(
+            [&quot;claude&quot;, &quot;-p&quot;, prompt, &quot;--output-format&quot;, &quot;json&quot;,
+             &quot;--mcp-config&quot;, &quot;.mcp.json&quot;, &quot;--max-turns&quot;, &quot;30&quot;,
+             &quot;--allowedTools&quot;, &quot;Read,Edit,Bash(mvn -q test:*)&quot;],
+            cwd=worktree, timeout_s=1800)
+        patch_ref = await git_commit(worktree, f&quot;[agent] {ctx.step.goal}&quot;)
+        return AgentResult(ok=out.returncode == 0, error=out.stderr or None, artifacts=[
+            Artifact(kind=&quot;patch&quot;, uri=patch_ref, produced_by=self.role, step_id=ctx.step.id)])</code></pre></div></div></details></section><section class="cv-sec d1" id="orchestrator"><details><summary><h3>Orchestrator</h3></summary><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:520px"><code># orchestrator.py
+from __future__ import annotations
+import asyncio
+
+class PlanRejected(Exception): ...
+
+class Orchestrator:
+    def __init__(self, agents: dict[AgentRole, Agent], planner: &quot;Planner&quot;, tools: ToolRegistry,
+                 llm: LLMRouter, state: StateStore, gate: ApprovalGate, max_parallel: int = 2):
+        self.agents, self.planner, self.tools = agents, planner, tools
+        self.llm, self.state, self.gate, self.max_parallel = llm, state, gate, max_parallel
+
+    async def run(self, task: Task) -&gt; None:
+        await self.state.save_task(task)
+        scope = await self._run_one(task, Step(AgentRole.ANALYZER, f&quot;map {task.title}&quot;))  # read-only
+        task.plan = await self.planner.make_plan(task, scope)       # Claude, one call
+        await self._approve(GateKind.PLAN, task, scope)
+        while not task.plan.is_finished():
+            ready = task.plan.ready_steps()[: self.max_parallel]
+            if not ready:
+                raise RuntimeError(&quot;plan stalled: failed step needs a human&quot;)  # surfaced, not hidden
+            await asyncio.gather(*(self._run_step(task, s) for s in ready))
+        await self._approve(GateKind.MERGE, task, self._evidence(task))
+        await self._approve(GateKind.CUTOVER, task, self._evidence(task))
+
+    async def _run_step(self, task: Task, step: Step) -&gt; None:
+        step.status, step.attempts = StepStatus.RUNNING, step.attempts + 1
+        await self.state.update_step(task.id, step)
+        inputs = await self.state.get_artifacts(step.inputs)
+        ctx = AgentContext(task, step, inputs, self.tools, self.llm, self.state)
+        result = await self.agents[step.role].run(ctx)
+
+        if result.ok and not self._is_loop(step, result):
+            step.outputs, step.status = [a.id for a in result.artifacts], StepStatus.DONE
+            if step.gate_after:
+                await self._approve(step.gate_after, task, step.outputs)
+        elif result.retryable and step.attempts &lt; step.max_attempts:
+            step.feedback.append(result.error or &quot;no progress&quot;)      # fed into the next attempt
+            step.status = StepStatus.PENDING
+            await self.state.log_decision(Decision(task.id, step.role.value, &quot;retry&quot;, result.error or &quot;&quot;))
+        else:
+            step.status, step.error = StepStatus.FAILED, result.error
+            await self.state.log_decision(Decision(task.id, step.role.value, &quot;fail&quot;, result.error or &quot;&quot;))
+        await self.state.update_step(task.id, step)
+
+    async def _approve(self, gate: GateKind, task: Task, evidence) -&gt; None:
+        ids = [a.id for a in evidence] if evidence and hasattr(evidence[0], &quot;id&quot;) else list(evidence or [])
+        summary = await self.planner.summarise_for_review(task, gate, ids)   # Qwen
+        resp = await self.gate.request(gate, task, ids, summary)
+        if resp.decision == ApprovalDecision.REJECTED:
+            raise PlanRejected(resp.comment)
+        if resp.decision == ApprovalDecision.CHANGES_REQUESTED:
+            task.plan = await self.planner.replan(task, gate, resp.comment)  # version + 1
+            await self.state.save_plan(task.id, task.plan)
+        else:
+            task.plan.approved = task.plan.approved or gate == GateKind.PLAN
+
+    def _is_loop(self, step: Step, result: AgentResult) -&gt; bool:
+        hashes = [a.content_hash for a in result.artifacts if a.content_hash]
+        seen = getattr(step, &quot;_seen_hashes&quot;, set())
+        looping = bool(hashes) and all(h in seen for h in hashes)   # same output again = no progress
+        step._seen_hashes = seen | set(hashes)
+        return looping
+
+    async def _run_one(self, task: Task, step: Step) -&gt; list[Artifact]:
+        await self._run_step(task, step)
+        return await self.state.get_artifacts(step.outputs)
+
+    def _evidence(self, task: Task) -&gt; list[str]:
+        return [o for s in task.plan.steps for o in s.outputs]</code></pre></div></div></details></section><section class="cv-sec d1" id="toolregistry-backed-by-the-mcp-client"><details><summary><h3>ToolRegistry backed by the MCP client</h3></summary><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:520px"><code># tools.py  - ToolRegistry backed by the official MCP Python SDK
+from __future__ import annotations
+import asyncio, copy, hashlib, json
+from contextlib import AsyncExitStack
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+class ToolError(Exception):
+    def __init__(self, msg: str, retryable: bool = True):
+        super().__init__(msg)
+        self.retryable = retryable
+
+READ_ONLY_CACHEABLE = {&quot;find_symbol&quot;, &quot;get_callers&quot;, &quot;get_api_flow&quot;, &quot;get_class_summary&quot;}
+
+class ToolRegistry:
+    &quot;&quot;&quot;Discovers tools on one or more MCP servers and routes calls by tool name.&quot;&quot;&quot;
+
+    def __init__(self, cache: &quot;KVCache&quot;, state: &quot;StateStore&quot;, graph_version: str):
+        self._stack = AsyncExitStack()
+        self._sessions: dict[str, ClientSession] = {}
+        self._tool_to_server: dict[str, str] = {}
+        self._allowed: frozenset[str] | None = None
+        self._cache, self._state = cache, state
+        self._graph_version = graph_version      # cache keys change when the graph is re-indexed
+
+    async def connect_stdio(self, name: str, command: str, args: list[str],
+                            env: dict[str, str] | None = None) -&gt; None:
+        params = StdioServerParameters(command=command, args=args, env=env)
+        read, write = await self._stack.enter_async_context(stdio_client(params))
+        session = await self._stack.enter_async_context(ClientSession(read, write))
+        await session.initialize()
+        self._sessions[name] = session
+        for tool in (await session.list_tools()).tools:
+            self._tool_to_server[tool.name] = name
+        # streamable HTTP is the same shape via mcp.client.streamable_http.streamablehttp_client
+
+    def scoped(self, allowed: frozenset[str]) -&gt; &quot;ToolRegistry&quot;:
+        view = copy.copy(self)                   # shares sessions, narrows permissions
+        view._allowed = allowed
+        return view
+
+    async def call(self, tool: str, args: dict, *, timeout_s: float = 30) -&gt; dict:
+        if self._allowed is not None and tool not in self._allowed:
+            raise ToolError(f&quot;tool {tool} not allowed for this agent&quot;, retryable=False)
+        if tool not in self._tool_to_server:
+            raise ToolError(f&quot;unknown tool {tool}&quot;, retryable=False)
+        key = hashlib.sha256(json.dumps([self._graph_version, tool, args], sort_keys=True).encode()).hexdigest()
+        if tool in READ_ONLY_CACHEABLE and (hit := await self._cache.get(key)) is not None:
+            return hit
+        session = self._sessions[self._tool_to_server[tool]]
+        try:
+            result = await asyncio.wait_for(session.call_tool(tool, args), timeout_s)
+        except asyncio.TimeoutError as e:
+            raise ToolError(f&quot;{tool} timed out&quot;) from e
+        if result.isError:
+            raise ToolError(f&quot;{tool} failed: {result.content}&quot;)
+        payload = result.structuredContent or {
+            &quot;text&quot;: [c.text for c in result.content if c.type == &quot;text&quot;]}
+        await self._state.audit_tool_call(tool, args, ok=True)
+        if tool in READ_ONLY_CACHEABLE:
+            await self._cache.put(key, payload)
+        return payload
+
+    async def close(self) -&gt; None:
+        await self._stack.aclose()</code></pre></div></div></details></section><section class="cv-sec d1" id="llmrouter-and-escalation-policy"><details><summary><h3>LLMRouter and escalation policy</h3></summary><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:520px"><code># router.py  - Qwen-first routing with an explicit escalation policy
+from __future__ import annotations
+from dataclasses import dataclass
+from enum import Enum
+from typing import Protocol
+
+class TaskKind(str, Enum):
+    CLASSIFY = &quot;classify&quot;; SUMMARISE = &quot;summarise&quot;; COMPRESS = &quot;compress&quot;; EXTRACT = &quot;extract&quot;
+    DOC = &quot;doc&quot;; PLAN = &quot;plan&quot;; DESIGN = &quot;design&quot;; REVIEW = &quot;review&quot;; CODE = &quot;code&quot;
+
+@dataclass
+class LLMRequest:
+    kind: TaskKind
+    system: str
+    prompt: str
+    budget: Budget
+    max_tokens: int = 2048
+    require_json: bool = False
+    risk: str = &quot;normal&quot;            # &quot;high&quot; for auth, payments, PII-touching code
+
+@dataclass
+class LLMResponse:
+    text: str
+    model: str
+    input_tokens: int
+    output_tokens: int
+    escalated: bool = False
+    reason: str = &quot;&quot;
+
+class ModelUnavailable(Exception): ...
+class BudgetExceeded(Exception): ...
+
+class ModelClient(Protocol):
+    name: str
+    async def complete(self, req: LLMRequest) -&gt; LLMResponse: ...
+    def estimate_tokens(self, req: LLMRequest) -&gt; int: ...
+
+@dataclass(frozen=True)
+class EscalationPolicy:
+    qwen_first: frozenset[TaskKind] = frozenset({TaskKind.CLASSIFY, TaskKind.SUMMARISE,
+        TaskKind.COMPRESS, TaskKind.EXTRACT, TaskKind.DOC, TaskKind.REVIEW})
+    claude_first: frozenset[TaskKind] = frozenset({TaskKind.CODE, TaskKind.PLAN, TaskKind.DESIGN})
+    max_qwen_attempts: int = 2                       # ILLUSTRATIVE EXAMPLE
+    escalate_if_prompt_tokens_over: int = 24_000     # ILLUSTRATIVE EXAMPLE (Qwen context limit)
+    escalate_high_risk_review: bool = True
+
+class LLMRouter:
+    def __init__(self, qwen: ModelClient, claude: ModelClient, policy: EscalationPolicy,
+                 cache: &quot;ResponseCache&quot;, validator: &quot;OutputValidator&quot;, state: &quot;StateStore&quot;):
+        self.qwen, self.claude, self.policy = qwen, claude, policy
+        self.cache, self.validator, self.state = cache, validator, state
+
+    async def complete(self, req: LLMRequest, task_id: str) -&gt; LLMResponse:
+        if (hit := await self.cache.get(req)) is not None:
+            return hit
+        if self._wants_claude(req):
+            return await self._claude(req, task_id, reason=&quot;policy&quot;)
+        for _ in range(self.policy.max_qwen_attempts):
+            try:
+                resp = await self.qwen.complete(req)
+            except ModelUnavailable:
+                return await self._claude(req, task_id, reason=&quot;qwen_down&quot;)
+            req.budget.used_qwen_tokens += resp.input_tokens + resp.output_tokens
+            if self.validator.ok(req, resp):        # JSON schema, non-empty, self-check passes
+                await self._record(task_id, resp)
+                await self.cache.put(req, resp)
+                return resp
+        return await self._claude(req, task_id, reason=&quot;qwen_failed_validation&quot;)
+
+    def _wants_claude(self, req: LLMRequest) -&gt; bool:
+        p = self.policy
+        return (req.kind in p.claude_first
+                or self.qwen.estimate_tokens(req) &gt; p.escalate_if_prompt_tokens_over
+                or (req.kind == TaskKind.REVIEW and req.risk == &quot;high&quot; and p.escalate_high_risk_review))
+
+    async def _claude(self, req: LLMRequest, task_id: str, reason: str) -&gt; LLMResponse:
+        if not req.budget.can_spend_claude(self.claude.estimate_tokens(req)):
+            raise BudgetExceeded(f&quot;Claude budget exhausted for task {task_id}&quot;)  # pauses for a human
+        try:
+            resp = await self.claude.complete(req)
+        except ModelUnavailable:
+            if req.kind in self.policy.qwen_first:   # degrade only where Qwen is good enough
+                return await self.qwen.complete(req)
+            raise                                     # coding waits; never silently downgraded
+        req.budget.used_claude_tokens += resp.input_tokens + resp.output_tokens
+        resp.escalated, resp.reason = True, reason
+        await self._record(task_id, resp)
+        await self.cache.put(req, resp)
+        return resp
+
+    async def _record(self, task_id: str, resp: LLMResponse) -&gt; None:
+        await self.state.log_decision(Decision(task_id, &quot;router&quot;, &quot;route&quot;,
+            f&quot;{resp.model} in={resp.input_tokens} out={resp.output_tokens} reason={resp.reason}&quot;))</code></pre></div></div></details></section><section class="cv-sec d1" id="statestore"><details><summary><h3>StateStore</h3></summary><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:520px"><code># state.py  - StateStore interface; SQLite for a laptop, Postgres for a team
+from __future__ import annotations
+from typing import Protocol
+
+class StateStore(Protocol):
+    async def save_task(self, task: Task) -&gt; None: ...
+    async def save_plan(self, task_id: str, plan: Plan) -&gt; None: ...       # versioned
+    async def load_plan(self, task_id: str, version: int | None = None) -&gt; Plan: ...
+    async def update_step(self, task_id: str, step: Step) -&gt; None: ...
+    async def put_artifact(self, artifact: Artifact) -&gt; None: ...
+    async def get_artifacts(self, ids: list[str]) -&gt; list[Artifact]: ...
+    async def write_blob(self, task_id: str, name: str, data: str) -&gt; str: ...  # returns uri
+    async def log_decision(self, d: Decision) -&gt; None: ...                 # append-only
+    async def audit_tool_call(self, tool: str, args: dict, ok: bool) -&gt; None: ...
+    async def worktree_for(self, task_id: str, step_id: str) -&gt; str: ...
+
+SCHEMA = &quot;&quot;&quot;
+CREATE TABLE task      (id TEXT PRIMARY KEY, title TEXT, repo TEXT, base_ref TEXT, created_at TEXT);
+CREATE TABLE plan      (task_id TEXT, version INT, body JSON, approved INT, PRIMARY KEY (task_id, version));
+CREATE TABLE step      (id TEXT PRIMARY KEY, task_id TEXT, role TEXT, status TEXT, attempts INT,
+                        body JSON, updated_at TEXT);
+CREATE TABLE artifact  (id TEXT PRIMARY KEY, task_id TEXT, step_id TEXT, kind TEXT, uri TEXT,
+                        summary TEXT, content_hash TEXT, produced_by TEXT, created_at TEXT);
+CREATE TABLE decision  (id INTEGER PRIMARY KEY, task_id TEXT, actor TEXT, kind TEXT,
+                        detail TEXT, at TEXT);             -- append-only
+CREATE TABLE approval  (id TEXT PRIMARY KEY, task_id TEXT, gate TEXT, plan_version INT,
+                        evidence JSON, decision TEXT, reviewer TEXT, comment TEXT,
+                        requested_at TEXT, decided_at TEXT);
+CREATE TABLE tool_call (id INTEGER PRIMARY KEY, task_id TEXT, agent TEXT, tool TEXT,
+                        args_hash TEXT, ok INT, at TEXT);
+&quot;&quot;&quot;</code></pre></div></div></details></section><section class="cv-sec d1" id="approvalgate"><details><summary><h3>ApprovalGate</h3></summary><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:520px"><code># approval.py  - human-in-the-loop gates; a gate never auto-approves
+from __future__ import annotations
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Protocol
+
+class ApprovalDecision(str, Enum):
+    APPROVED = &quot;approved&quot;; CHANGES_REQUESTED = &quot;changes_requested&quot;; REJECTED = &quot;rejected&quot;
+
+@dataclass
+class ApprovalRequest:
+    gate: GateKind
+    task_id: str
+    plan_version: int
+    evidence: list[str]           # artifact ids: plan, contracts, PR, test + trace reports
+    summary: str                  # Qwen-written one-screen summary for the reviewer
+    id: str = field(default_factory=_id)
+    requested_at: datetime = field(default_factory=_now)
+
+@dataclass
+class ApprovalResponse:
+    decision: ApprovalDecision
+    reviewer: str
+    comment: str = &quot;&quot;
+    at: datetime = field(default_factory=_now)
+
+class ApprovalChannel(Protocol):  # CLI prompt, PR review, Teams/Slack card, web page
+    async def notify(self, req: ApprovalRequest) -&gt; None: ...
+    async def wait(self, req_id: str, timeout_s: float) -&gt; ApprovalResponse | None: ...
+
+class ApprovalGate:
+    def __init__(self, channel: ApprovalChannel, state: StateStore, reminder_s: float = 4 * 3600):
+        self.channel, self.state, self.reminder_s = channel, state, reminder_s
+
+    async def request(self, gate: GateKind, task: Task, evidence: list[str], summary: str) -&gt; ApprovalResponse:
+        req = ApprovalRequest(gate, task.id, task.plan.version, evidence, summary)
+        await self.state.log_decision(Decision(task.id, &quot;orchestrator&quot;, &quot;gate&quot;, f&quot;requested {gate.value}&quot;))
+        while True:
+            await self.channel.notify(req)
+            resp = await self.channel.wait(req.id, self.reminder_s)
+            if resp is not None:                  # timeout only re-notifies, never approves
+                break
+        await self.state.log_decision(Decision(task.id, resp.reviewer, &quot;gate&quot;,
+            f&quot;{gate.value}: {resp.decision.value} {resp.comment}&quot;))
+        return resp</code></pre></div></div></details></section><section class="cv-sec d1" id="java-21-spring-ai-equivalent"><details><summary><h3>Java 21 / Spring AI equivalent</h3></summary><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:520px"><code>// Java 21 / Spring Boot / Spring AI option - same contracts, Spring wiring
+public enum AgentRole { PLANNER, ANALYZER, DESIGNER, CODER, TESTER, REVIEWER, VERIFIER, DOC }
+public enum GateKind { PLAN, DESIGN, MERGE, CUTOVER }
+public enum TaskKind { CLASSIFY, SUMMARISE, COMPRESS, EXTRACT, DOC, PLAN, DESIGN, REVIEW, CODE }
+
+public record Artifact(String id, String kind, String uri, AgentRole producedBy,
+                       String stepId, String summary, String contentHash, Instant createdAt) {}
+public record Step(String id, AgentRole role, String goal, List&lt;String&gt; inputs,
+                   List&lt;String&gt; dependsOn, GateKind gateAfter, int maxAttempts) {}
+public record Plan(String id, String boundedContext, List&lt;Step&gt; steps, Budget budget, int version) {}
+public record AgentResult(boolean ok, List&lt;Artifact&gt; artifacts, String error, boolean retryable) {}
+
+public interface MigrationAgent {
+    AgentRole role();
+    Set&lt;String&gt; allowedTools();
+    AgentResult execute(AgentContext ctx);
+}
+
+public interface LlmRouter { LlmResponse complete(LlmRequest req, String taskId); }
+public interface StateStore {
+    void savePlan(String taskId, Plan plan);
+    void updateStep(String taskId, Step step, StepStatus status);
+    void putArtifact(Artifact a);
+    void logDecision(Decision d);           // append-only
+}
+public interface ApprovalGate {
+    ApprovalResponse request(GateKind gate, String taskId, List&lt;String&gt; evidenceIds, String summary);
+}
+
+@Configuration
+class ModelConfig {
+    // Qwen: OpenAI-compatible endpoint served by vLLM (spring.ai.openai.base-url=http://qwen-host:8000)
+    @Bean ChatClient qwenClient(OpenAiChatModel qwen) { return ChatClient.create(qwen); }
+
+    // Claude with the MCP tools (spring-ai-starter-mcp-client) registered as tool callbacks
+    @Bean ChatClient claudeClient(AnthropicChatModel claude, ToolCallbackProvider mcpTools) {
+        return ChatClient.builder(claude).defaultToolCallbacks(mcpTools).build();
+    }
+}
+
+@Service
+class SpringAiLlmRouter implements LlmRouter {
+    private final ChatClient qwen, claude;
+    private final EscalationPolicy policy;
+    private final OutputValidator validator;
+
+    SpringAiLlmRouter(@Qualifier(&quot;qwenClient&quot;) ChatClient qwen,
+                      @Qualifier(&quot;claudeClient&quot;) ChatClient claude,
+                      EscalationPolicy policy, OutputValidator validator) {
+        this.qwen = qwen; this.claude = claude; this.policy = policy; this.validator = validator;
+    }
+
+    @Override public LlmResponse complete(LlmRequest req, String taskId) {
+        if (policy.wantsClaude(req)) return call(claude, req, &quot;policy&quot;);
+        for (int i = 0; i &lt; policy.maxQwenAttempts(); i++) {
+            LlmResponse r = call(qwen, req, &quot;qwen_first&quot;);
+            if (validator.ok(req, r)) return r;
+        }
+        return call(claude, req, &quot;qwen_failed_validation&quot;);   // budget check inside call()
+    }
+
+    private LlmResponse call(ChatClient client, LlmRequest req, String reason) {
+        ChatResponse res = client.prompt().system(req.system()).user(req.prompt()).call().chatResponse();
+        Usage u = res.getMetadata().getUsage();
+        return new LlmResponse(res.getResult().getOutput().getText(), reason,
+                               u.getPromptTokens(), u.getCompletionTokens());
+    }
+}</code></pre></div><p class="cv-text">Same contracts in Spring: agents are beans implementing <code>MigrationAgent</code>, MCP tools arrive through the Spring AI MCP client starter as tool callbacks, Qwen is an OpenAI-compatible <code>ChatClient</code> pointed at vLLM, and the StateStore is a JPA or JDBC repository on Postgres. Check class names against your Spring AI version.</p></div></details></section><section class="cv-sec d1" id="config"><details><summary><h3>Config</h3></summary><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:520px"><code># migration-team.yaml  - all numbers are ILLUSTRATIVE EXAMPLES, tune per project
+task:
+  repo: git@internal:monolith.git
+  base_ref: main
+  bounded_context: payments
+models:
+  qwen:   { provider: openai_compatible, base_url: http://qwen-host:8000/v1, model: qwen2.5-coder-32b-instruct }
+  claude: { provider: anthropic, model: claude-sonnet, api_key_env: ANTHROPIC_API_KEY }
+routing:
+  max_qwen_attempts: 2
+  escalate_if_prompt_tokens_over: 24000
+  escalate_high_risk_review: true
+budget:
+  max_claude_tokens: 200000
+  max_qwen_tokens: 2000000
+  max_wall_minutes: 240
+mcp_servers:
+  codegraph:
+    transport: stdio
+    command: python
+    args: [&quot;-m&quot;, &quot;codegraph_mcp&quot;, &quot;--db&quot;, &quot;./.codegraph/graph.sqlite&quot;, &quot;--read-only&quot;]
+agents:
+  analyzer: { tools: [find_symbol, get_callers, get_api_flow, get_class_summary] }
+  designer: { tools: [get_class_summary, get_callers, get_api_flow] }
+  coder:    { tools: [find_symbol, get_class_summary, get_callers], max_attempts: 3 }
+  tester:   { tools: [get_api_flow, find_symbol], max_attempts: 3 }
+  reviewer: { tools: [get_class_summary], scanners: [secrets, sast, pii_patterns] }
+  verifier: { tools: [get_trace, get_api_flow] }
+  doc:      { tools: [get_class_summary, get_api_flow] }
+approvals:
+  channel: pull_request        # or cli | teams
+  gates: [plan, design, merge, cutover]
+  reminder_hours: 4
+observability:
+  otel_endpoint: http://otel-collector:4317
+  log_prompts: hashed          # never raw client code in logs</code></pre></div></div></details></section><section class="cv-sec d1" id="end-to-end-run-with-approvals"><h3>End-to-end run with approvals</h3><div class="cv-stack"><div class="cv-diagram"><div class="mmd"></div><div class="fallback"><ol class="cv-ol"><li>Human → Orchestrator: task: extract payments</li><li>Orchestrator → Agents: Analyzer: map scope</li><li>Agents → MCP server: get_api_flow, get_callers</li><li>MCP server → Agents: classes, APIs, edges</li><li>Agents → Qwen: compress class map</li><li>Orchestrator → Claude / Claude Code: draft plan (one call)</li><li>Orchestrator → Human: Gate 1: plan</li><li>Human → Orchestrator: approved</li><li>Orchestrator → Agents: Designer: boundary + contracts</li><li>Orchestrator → Human: Gate 2: contracts</li><li>Human → Orchestrator: approved</li><li>Note: Loop until tests pass and review is clean, up to the attempt limit</li><li>Agents → Claude / Claude Code: Coder: implement in worktree</li><li>Agents → Qwen: Test cases, first-pass review</li><li>Agents → MCP server: Verifier: get_trace old vs new</li><li>Agents → Qwen: Doc agent: docs</li><li>Orchestrator → Human: Gate 3: merge PR</li><li>Human → Orchestrator: merged</li><li>Orchestrator → Human: Gate 4: cutover</li><li>Human → Orchestrator: staged rollout</li></ol></div></div><section class="cv-sec d2" id="mermaid-source"><details><summary><h3>Mermaid source</h3></summary><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:520px"><code>sequenceDiagram
+  autonumber
+  actor H as Human
+  participant O as Orchestrator
+  participant AN as Analyzer
+  participant M as MCP (CodeGraph / FlowScope)
+  participant Q as Qwen (self-hosted)
+  participant DE as Designer
+  participant CO as Coder (Claude Code)
+  participant TE as Test agent
+  participant RV as Reviewer
+  participant VE as Verifier
+  participant DO as Doc agent
+
+  H-&gt;&gt;O: Task: extract &quot;payments&quot; bounded context
+  O-&gt;&gt;AN: analyse(scope=&quot;payments&quot;)
+  AN-&gt;&gt;M: get_api_flow / find_symbol / get_callers
+  M--&gt;&gt;AN: classes, methods, APIs, call edges
+  AN-&gt;&gt;Q: summarise + compress class map
+  Q--&gt;&gt;AN: compact class map
+  AN--&gt;&gt;O: Artifact(class_map)
+  O-&gt;&gt;O: draft Plan (Claude, one call)
+  O-&gt;&gt;H: Gate 1 - approve plan?
+  H--&gt;&gt;O: approved (or changes -&gt; replan)
+  O-&gt;&gt;DE: design(class_map)
+  DE-&gt;&gt;Q: summarise each candidate class
+  DE--&gt;&gt;O: service boundary + OpenAPI contracts + ADR
+  O-&gt;&gt;H: Gate 2 - approve design and contracts?
+  H--&gt;&gt;O: approved
+  loop until tests green and review clean (max attempts)
+    O-&gt;&gt;CO: implement(contract, focused context)
+    CO-&gt;&gt;M: find_symbol / get_class_summary
+    CO--&gt;&gt;O: patch on branch
+    O-&gt;&gt;TE: generate + run unit and contract tests
+    TE--&gt;&gt;O: test report
+    O-&gt;&gt;RV: review diff (security, PII, style)
+    RV--&gt;&gt;O: findings
+  end
+  O-&gt;&gt;VE: compare old vs new
+  VE-&gt;&gt;M: get_trace(api, old) and get_trace(api, new)
+  M--&gt;&gt;VE: FlowScope traces
+  VE--&gt;&gt;O: trace diff report
+  O-&gt;&gt;DO: write docs, runbook, changelog
+  DO-&gt;&gt;Q: draft docs
+  DO--&gt;&gt;O: docs artifact
+  O-&gt;&gt;H: Gate 3 - approve merge (PR + evidence)?
+  H--&gt;&gt;O: merged
+  O-&gt;&gt;H: Gate 4 - approve traffic cutover?
+  H--&gt;&gt;O: approved, staged cutover</code></pre></div></div></details></section></div></section><section class="cv-sec d1" id="could-also-be-built-with"><h3>Could also be built with</h3><div class="cv-stack"><p class="cv-text">This design uses plain Python, asyncio and the MCP SDK, so every hop is visible and testable. The same Orchestrator, Plan and gate model could also be built on LangGraph, CrewAI, AutoGen or Spring AI&#x27;s agent patterns; it was not built on any of them.</p></div></section></div></section><section class="cv-sec d0" id="interview"><h2>Interview: 2-minute explanation</h2><div class="cv-stack"><blockquote class="cv-quote">On the bank&#x27;s monolith-to-microservices migration (client work), the slow part was never typing code; it was understanding a huge Spring codebase, agreeing service boundaries, and proving the new service behaves like the old one. So I designed a small multi-agent team around that, forward-deployed style. An Orchestrator takes a task like &quot;extract the payments bounded context&quot; and runs specialists. The Analyzer queries my MCP server over CodeGraph, a tree-sitter and SQLite graph of classes, methods, APIs and call edges, so it maps the scope precisely without reading whole files. The Planner turns that into a versioned plan, and I approve it. The Designer proposes the service boundary and OpenAPI contracts, and I approve those before any code exists. Then Claude Code implements against the contract in an isolated branch, a Test agent writes unit and contract tests, and a Reviewer checks security and PII. Failures loop back as feedback with a hard attempt limit. The Verifier uses FlowScope, my per-API trace tool, to compare old and new behaviour for the same requests, and a Doc agent writes the runbook. I approve the merge and, separately, the traffic cutover. Cost-wise, a router sends classification, summaries and compression to self-hosted Qwen, and only coding and hard design go to Claude, with per-task budgets and caching. Everything, from model routes to approvals, lands in an append-only decision log, so it is auditable for a bank. It is plain Python with the MCP SDK, with a Spring AI version of the same interfaces.<cite>— <!-- -->Ready to speak, about 2 minutes</cite></blockquote><section class="cv-sec d1" id="likely-follow-ups"><h3>Likely follow-ups</h3><div class="cv-stack"><ol class="cv-ol"><li>Why several agents instead of one Claude Code session?<ol class="cv-ol alpha"><li>Each agent has narrow inputs, tools and outputs, so steps are reviewable, retryable and cheap to rerun; small steps run on Qwen; permissions are per agent; and gates sit at natural review points.</li></ol></li><li>How do you prove the new service behaves like the monolith?<ol class="cv-ol alpha"><li>Contract tests from the approved OpenAPI spec, plus FlowScope traces of the same requests on old and new paths. Differences are classified as approved change, noise or regression, and any unexplained difference blocks the merge.</li></ol></li><li>How do you stop agents looping or burning money?<ol class="cv-ol alpha"><li>Attempt limits per step, same-output detection by content hash, wall-clock and token budgets checked before every Claude call, caching keyed by graph version, and a human when any limit is hit.</li></ol></li><li>How do you protect client code?<ol class="cv-ol alpha"><li>Graph, MCP server and Qwen stay inside the network; only minimal scrubbed context goes to Claude, and only if the client allows it. Tool allow-lists, a read-only graph, isolated worktrees, no agent merge or deploy rights, and a full audit log.</li></ol></li></ol></div></section><dl class="cv-props"><div><dt>Stack</dt><dd>Python 3.11 + MCP SDK; Java 21 / Spring Boot / Spring AI option</dd></div><div><dt>Models</dt><dd>Self-hosted Qwen (vLLM / Ollama); Claude and Claude Code</dd></div><div><dt>Numbers</dt><dd>All ILLUSTRATIVE EXAMPLES; no measured figures yet</dd></div></dl></div></section></div></div></div>
+<footer><div class="wrap"><p><a href="index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../index.html">⌂ Study Hub</a></p></div></footer>
+<script src="assets/mermaid.min.js"></script>
+<script>if(window.mermaid)mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"neutral",flowchart:{htmlLabels:true}});</script>
+<script src="assets/js/multi-agent-migration-team-hld.js" defer></script>
+<!-- study-hub-kit --><script src="../_hub/kit.js" defer></script>
+</body>
+</html>

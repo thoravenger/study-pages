@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mini-agent — Java/Spring AI coding agent (README) · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">Ready file · Agent projects · source: Old · Claude 2</p>
+<h1>mini-agent — Java/Spring AI coding agent (README)</h1>
+<p class="meta">Converted from Markdown (box: mini-agent/README.md), Dec 2026. Text unchanged.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>On this page</strong><ol><li><a href="#quick-start">Quick start</a></li><li><a href="#architecture">Architecture</a></li><li><a href="#class-to-claude-code-concept-map">Class to Claude Code concept map</a></li><li><a href="#design-decisions-worth-explaining">Design decisions worth explaining</a></li><li><a href="#tests-mvn-q-test-no-api-key">Tests (mvn -q test, no API key)</a></li><li><a href="#interview-talking-points-forward-deployed-engineer">Interview talking points (Forward Deployed Engineer)</a></li><li><a href="#project-layout">Project layout</a></li></ol></nav><article class="md-body"><h1 id="mini-agent">mini-agent</h1>
+<p>A small, readable coding agent in <strong>Java 21 + Spring Boot 3 + Spring AI</strong>, modelled on the architecture of
+Claude Code (as described in <code>claude-code-reverse-guide.md</code>). All code here is original. It borrows the
+<em>design ideas</em> (agent loop, tool contract, permission pipeline, compaction, subagents, hooks, project memory),
+not the code.</p>
+<p>About 4,800 lines of main code (comments included), 75 tests, and no API key needed to build or test.
+v0.2 adds MCP client support (stdio, SSE, streamable HTTP), WebFetch/WebSearch, Grep/Glob, and
+JSONL session save/resume.</p>
+<hr>
+<h2 id="quick-start">Quick start</h2>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-bash"># build + test (no API key needed: tests use a scripted fake ChatModel)
+mvn -q test
+mvn -q package
+
+# OpenAI (default provider)
+export OPENAI_API_KEY=sk-...                   # optional: OPENAI_MODEL=gpt-4.1-mini, OPENAI_BASE_URL=...
+java -jar target/mini-agent-0.1.0-SNAPSHOT.jar                     # interactive REPL
+java -jar target/mini-agent-0.1.0-SNAPSHOT.jar -p &quot;summarise pom.xml&quot;   # headless, prints answer, exits
+
+# Anthropic
+export AGENT_PROVIDER=anthropic ANTHROPIC_API_KEY=sk-ant-...        # optional: ANTHROPIC_MODEL=claude-sonnet-4-5
+java -jar target/mini-agent-0.1.0-SNAPSHOT.jar -p &quot;list the java files and explain the package layout&quot;
+
+# Any OpenAI-compatible server (Ollama, vLLM, LM Studio, Groq ...)
+# (base URL WITHOUT /v1: Spring AI appends /v1/chat/completions; &quot;.../v1&quot; gives HTTP 404)
+OPENAI_API_KEY=x OPENAI_BASE_URL=http://localhost:11434 OPENAI_MODEL=qwen2.5:7b java -jar target/*.jar
+
+# Options
+--mode default|acceptEdits|bypass        # permission mode (or AGENT_MODE env var)
+--agent.max-turns=10                     # any agent.* property from application.yml
+--agent.loop.continue-nudge=false        # one &quot;continue&quot; nudge when the model says &quot;I will now...&quot; but calls no tool (default on)
+--agent.loop.max-denied-turns=3          # stop (PERMISSION_DENIED) after N turns whose tool calls were all denied (0 = never)
+--agent.loop.verify=true                 # end-of-run self-check (default off): continue once if the answer still announces a step,
+                                         # contains a tool call typed as text, needs a tool but none succeeded, or the model says not done
+AGENT_WORKING_DIR=/path/to/repo          # directory the tools operate in (default: cwd)
+echo &quot;fix the failing test&quot; | java -jar target/*.jar -p      # prompt from stdin
+
+# Sessions (JSONL under ~/.mini-agent/sessions, override with AGENT_SESSIONS_DIR)
+java -jar target/*.jar --continue                    # latest session started in this directory
+java -jar target/*.jar --resume 20261031-2338        # by id or unique prefix (works with -p too)
+
+# Web search (optional; WebSearch is not registered unless configured)
+AGENT_SEARCH_PROVIDER=brave BRAVE_API_KEY=...  java -jar target/*.jar
+AGENT_SEARCH_PROVIDER=searxng AGENT_SEARCH_URL=http://localhost:8888 java -jar target/*.jar</code></pre></div>
+<p>REPL commands: <code>/help</code>, <code>/tools</code>, <code>/mode [m]</code>, <code>/compact [hint]</code>, <code>/clear</code>, <code>/memory</code>, <code>/mcp</code>, <code>/sessions</code>, <code>/exit</code>.</p>
+<h3 id="mcp-servers">MCP servers</h3>
+<p>Put a Claude Code-style <code>.mcp.json</code> in the working directory (see <code>.mcp.json.example</code>), and/or list
+servers under <code>agent.mcp.servers</code> in <code>application.yml</code> (same shape; <code>.mcp.json</code> wins on a name clash):</p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-json">{
+  &quot;mcpServers&quot;: {
+    &quot;github&quot;: {
+      &quot;command&quot;: &quot;npx&quot;,
+      &quot;args&quot;: [&quot;-y&quot;, &quot;@modelcontextprotocol/server-github&quot;],
+      &quot;env&quot;: { &quot;GITHUB_PERSONAL_ACCESS_TOKEN&quot;: &quot;${GITHUB_TOKEN}&quot; }
+    },
+    &quot;docs&quot;:   { &quot;type&quot;: &quot;http&quot;, &quot;url&quot;: &quot;https://mcp.example.com/mcp&quot;,
+                &quot;headers&quot;: { &quot;Authorization&quot;: &quot;Bearer ${DOCS_MCP_TOKEN}&quot; } },
+    &quot;legacy&quot;: { &quot;type&quot;: &quot;sse&quot;,  &quot;url&quot;: &quot;http://localhost:8080/sse&quot; }
+  }
+}</code></pre></div>
+<ul>
+<li><code>command</code> means stdio. <code>url</code> means streamable HTTP unless <code>&quot;type&quot;: &quot;sse&quot;</code>. <code>${VAR}</code> / <code>${VAR:-default}</code> expand from the environment, so tokens never live in the file.</li>
+<li>Each tool becomes <code>mcp__&lt;server&gt;__&lt;tool&gt;</code>. MCP calls <strong>ask by default</strong>. Grant a whole server with an allow rule (<code>agent.permissions.allow: [&quot;mcp__github__*&quot;]</code>), and hide one with a deny rule.</li>
+<li>A tool counts as read-only (eligible for parallel execution) only if the server annotates <code>readOnlyHint: true</code>. It still asks, because annotations are hints, not trust.</li>
+<li>Servers connect in parallel at startup. A missing binary, an unreachable URL, a handshake error or a timeout marks that server <code>FAILED</code> (see <code>/mcp</code>) and nothing else is affected.</li>
+</ul>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>&gt; /mcp
+  github         CONNECTED STDIO  npx -y @modelcontextprotocol/server-github
+      mcp__github__create_issue
+      mcp__github__search_repositories  (readOnlyHint)
+  docs           FAILED    HTTP  https://mcp.example.com/mcp
+      error: cannot connect to https://mcp.example.com/mcp (ConnectException: ...)</code></pre></div>
+<p>Keys come only from environment variables (<code>OPENAI_API_KEY</code>, <code>ANTHROPIC_API_KEY</code>, <code>BRAVE_API_KEY</code>, and MCP <code>${...}</code> references); nothing is hard-coded.
+If the selected provider has no key, startup fails fast with Spring AI&#39;s &quot;API key must be set&quot; error.
+In headless mode stdout carries only the final answer; tool activity goes to stderr; exit code is 0 on
+completion and 1 on max-turns or model error.</p>
+<hr>
+<h2 id="architecture">Architecture</h2>
+<div class="cv-diagram"><pre class="mermaid">flowchart TD
+    U[User] --&gt;|REPL line or -p prompt| CLI[AgentCli&lt;br/&gt;REPL / headless]
+    CLI --&gt; SF[SessionFactory]
+    SF --&gt;|system prompt + memory| SPB[SystemPromptBuilder]
+    SPB --&gt; MEM[ProjectMemoryLoader&lt;br/&gt;AGENT.md / CLAUDE.md]
+    SF --&gt;|built-ins first, then MCP, minus blanket-denied| REG[ToolRegistry]
+    MCPCFG[.mcp.json + agent.mcp.servers&lt;br/&gt;McpConfigLoader] --&gt; MCPM[McpManager&lt;br/&gt;parallel connect, failures isolated]
+    MCPM --&gt;|stdio / SSE / streamable HTTP| MCPS[(MCP servers)]
+    MCPM --&gt;|McpTool: mcp__server__tool| REG
+    CLI --&gt;|--resume / --continue| STORE[SessionStore&lt;br/&gt;~/.mini-agent/sessions/*.jsonl]
+    SF --&gt;|SessionRecorder appends every message| STORE
+    CLI --&gt; LOOP
+
+    subgraph LOOP [AgentLoop: while the model asks for tools]
+        direction TB
+        C[ContextCompactor&lt;br/&gt;microcompact, then LLM summary] --&gt; M[ChatClient.call&lt;br/&gt;tools sent, internal execution OFF]
+        M --&gt; D{tool calls?}
+        D -- no --&gt; DONE[return final text]
+        D -- yes --&gt; EX[ToolExecutor]
+        EX --&gt;|ToolResponseMessage| C
+    end
+
+    M &lt;--&gt; LLM[(Spring AI ChatModel&lt;br/&gt;OpenAI or Anthropic)]
+
+    subgraph EXEC [ToolExecutor: per call]
+        direction LR
+        P1[parse JSON] --&gt; P2[validate] --&gt; P3[PreToolHooks] --&gt; P4[PermissionManager] --&gt; P5[tool.call] --&gt; P6[PostToolHooks] --&gt; P7[truncate]
+    end
+    EX --&gt; EXEC
+    EX -. read-only batch .-&gt; PAR[virtual threads in parallel]
+    EX -. writers .-&gt; SER[one at a time, in order]
+
+    subgraph PERM [PermissionManager.decide]
+        direction TB
+        R1[1 deny rules] --&gt; R2[2 tool.checkPermission] --&gt; R3[3 protected paths&lt;br/&gt;.git .ssh .bashrc] --&gt; R4[4 mode&lt;br/&gt;bypass / acceptEdits / reads free] --&gt; R5[5 allow rules] --&gt; R6[6 ask user&lt;br/&gt;or deny if headless/subagent]
+    end
+    P4 --&gt; PERM
+
+    P5 --&gt; TOOLS[ReadFile / WriteFile / EditFile / ListFiles / Glob / Grep / Bash&lt;br/&gt;WebFetch / WebSearch / Agent / mcp__*]
+    TOOLS --&gt;|WebFetch: SSRF guard, size caps| WEB[(Internet)]
+    TOOLS --&gt;|WebSearch| WSP[WebSearchProvider&lt;br/&gt;brave / searxng / your bean]
+    TOOLS --&gt;|Agent tool| SUB[SubagentTool&lt;br/&gt;same AgentLoop, fresh Session,&lt;br/&gt;whitelisted read-only tools, cannot prompt]
+    SUB --&gt; LOOP</pre></div>
+<h3 id="one-turn-in-words">One turn, in words</h3>
+<ol>
+<li><code>AgentCli</code> reads a line (REPL) or the <code>-p</code> prompt and calls <code>AgentLoop.run(session, text)</code>.</li>
+<li>The loop appends the user message. Then for up to <code>maxTurns</code>:<ul>
+<li><code>ContextCompactor.compactIfNeeded</code>: if the token estimate (chars/4) is over the threshold, first stub
+old tool results (no model call). If it is still too big, summarise the older messages with one model
+call and keep the recent tail.</li>
+<li>Call the model via <code>ChatClient</code> with the tool schemas and <code>internalToolExecutionEnabled=false</code>, so Spring
+AI returns the tool calls to us instead of running them.</li>
+<li>No tool calls: stop and return the text. We check whether tool calls exist, not a stop reason.</li>
+<li>Otherwise <code>ToolExecutor</code> runs them and the results go back as one <code>ToolResponseMessage</code>.</li>
+</ul>
+</li>
+<li><code>ToolExecutor</code> partitions the calls. Consecutive read-only calls run in parallel on virtual threads;
+every writer runs alone, in order. Results always come back in the model&#39;s order.</li>
+</ol>
+<hr>
+<h2 id="class-to-claude-code-concept-map">Class to Claude Code concept map</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>mini-agent class</th>
+<th>Claude Code concept (per the guide)</th>
+<th>Notes</th>
+</tr>
+</thead><tbody><tr>
+<td><code>MiniAgentApplication</code></td>
+<td><code>entrypoints/cli.tsx</code> → <code>main.tsx</code></td>
+<td>Boot container, then the runner branches</td>
+</tr>
+<tr>
+<td><code>cli.AgentCli</code></td>
+<td><code>main.tsx</code> interactive vs <code>-p</code> branch; <code>cli/print.ts runHeadless</code>; <code>screens/REPL.tsx</code></td>
+<td>Both modes share one <code>AgentLoop</code></td>
+</tr>
+<tr>
+<td><code>cli.ConsolePrompter</code></td>
+<td><code>hooks/useCanUseTool.tsx</code> + permission dialogs</td>
+<td>y / a(lways) / N</td>
+</tr>
+<tr>
+<td><code>cli.ConsoleListener</code> / <code>agent.AgentListener</code></td>
+<td>events yielded by the <code>query()</code> generator to the UI</td>
+<td>Headless writes activity to stderr</td>
+</tr>
+<tr>
+<td><code>agent.AgentLoop</code></td>
+<td><code>query.ts</code> <code>query()</code> / <code>queryLoop()</code></td>
+<td>Loop until no tool calls; <code>max_turns</code>, <code>model_error</code> terminals</td>
+</tr>
+<tr>
+<td><code>agent.AgentResult</code></td>
+<td><code>Terminal { reason }</code></td>
+<td><code>COMPLETED</code>, <code>MAX_TURNS</code>, <code>MODEL_ERROR</code></td>
+</tr>
+<tr>
+<td><code>agent.Session</code></td>
+<td><code>QueryEngine</code> conversation state</td>
+<td>Messages + system prompt + context</td>
+</tr>
+<tr>
+<td><code>agent.SessionFactory</code></td>
+<td><code>setup()</code> + <code>assembleToolPool()</code> + deny filtering</td>
+<td>Built-ins + MCP tools; blanket deny hides a tool; create or resume</td>
+</tr>
+<tr>
+<td><code>agent.ToolExecutor</code></td>
+<td><code>services/tools/toolOrchestration.ts</code> + <code>toolExecution.ts</code></td>
+<td><code>partition()</code> ≈ <code>partitionToolCalls()</code>; per-call pipeline</td>
+</tr>
+<tr>
+<td><code>agent.SystemPromptBuilder</code></td>
+<td><code>constants/prompts.ts getSystemPrompt()</code></td>
+<td>Static sections first, dynamic (env, memory) last for cache stability</td>
+</tr>
+<tr>
+<td><code>tool.Tool</code></td>
+<td><code>Tool</code> type in <code>Tool.ts</code></td>
+<td><code>isReadOnly</code>, <code>isConcurrencySafe</code>, <code>validate</code>, <code>checkPermission</code>, <code>call</code>; fail-closed defaults</td>
+</tr>
+<tr>
+<td><code>tool.ToolBuilder</code> (<code>Tool.builder()</code>)</td>
+<td><code>buildTool(def)</code> = <code>{...TOOL_DEFAULTS, ...def}</code></td>
+<td>Fluent builder over the same defaults</td>
+</tr>
+<tr>
+<td><code>tool.ToolUseContext</code></td>
+<td><code>ToolUseContext</code></td>
+<td>cwd, <code>readFiles</code> (read-before-edit), agent id/depth, <code>canPrompt</code>, tool pool</td>
+</tr>
+<tr>
+<td><code>tool.ToolRegistry</code></td>
+<td><code>tools.ts getAllBaseTools()/assembleToolPool()</code></td>
+<td>Sorted by name; adapts to Spring AI <code>ToolCallback</code> definitions</td>
+</tr>
+<tr>
+<td><code>tool.builtin.ReadFileTool</code></td>
+<td><code>FileReadTool</code></td>
+<td>Line-numbered; records the read</td>
+</tr>
+<tr>
+<td><code>tool.builtin.WriteFileTool</code></td>
+<td><code>FileWriteTool</code></td>
+<td>Refuses to overwrite an unread file</td>
+</tr>
+<tr>
+<td><code>tool.builtin.EditFileTool</code></td>
+<td><code>FileEditTool</code></td>
+<td>Exact match, unique unless <code>replace_all</code>, requires prior read</td>
+</tr>
+<tr>
+<td><code>tool.builtin.ListFilesTool</code></td>
+<td>(simple directory listing)</td>
+<td>Skips <code>.git</code>, <code>target</code>, <code>node_modules</code></td>
+</tr>
+<tr>
+<td><code>tool.builtin.GlobTool</code></td>
+<td><code>GlobTool</code></td>
+<td>Pattern required; newest-modified first</td>
+</tr>
+<tr>
+<td><code>tool.builtin.GrepTool</code></td>
+<td><code>GrepTool</code> (ripgrep)</td>
+<td>Pure-Java regex, glob filter, 3 output modes, result cap, skips binaries</td>
+</tr>
+<tr>
+<td><code>tool.web.WebFetchTool</code> / <code>HtmlToText</code> / <code>HostGuard</code></td>
+<td><code>WebFetchTool</code></td>
+<td>Per-host permission, SSRF guard on every redirect hop, byte and char caps</td>
+</tr>
+<tr>
+<td><code>tool.web.WebSearchTool</code> / <code>WebSearchProvider</code></td>
+<td><code>WebSearchTool</code></td>
+<td>Pluggable backend; tool absent when no provider</td>
+</tr>
+<tr>
+<td><code>mcp.McpManager</code></td>
+<td><code>services/mcp/client.ts</code></td>
+<td>Parallel connect, per-server timeout and preflight, <code>FAILED</code> status instead of crashing</td>
+</tr>
+<tr>
+<td><code>mcp.McpConfigLoader</code> / <code>McpServerSpec</code></td>
+<td><code>.mcp.json</code> + settings MCP config</td>
+<td>stdio / sse / http, <code>${ENV}</code> expansion, yml + file merge</td>
+</tr>
+<tr>
+<td><code>mcp.McpTool</code></td>
+<td><code>tools/MCPTool</code> template, <code>mcp__server__tool</code> names</td>
+<td><code>readOnlyHint</code> → parallel-eligible; asks by default</td>
+</tr>
+<tr>
+<td><code>session.SessionStore</code> / <code>MessageCodec</code></td>
+<td>JSONL transcripts, <code>--resume</code> / <code>--continue</code></td>
+<td>Append-only log; <code>reset</code> marker on compaction; drops dangling tool calls on load</td>
+</tr>
+<tr>
+<td><code>agent.SessionRecorder</code></td>
+<td>transcript writer</td>
+<td>Session pushes every append/reset to it</td>
+</tr>
+<tr>
+<td><code>tool.builtin.BashTool</code></td>
+<td><code>BashTool</code> (+ <code>readOnlyValidation</code>, <code>bashSecurity</code>)</td>
+<td>Timeout with process-tree kill; allow-list read-only classifier; forbidden → deny, risky → bypass-immune ask</td>
+</tr>
+<tr>
+<td><code>tool.builtin.SubagentTool</code></td>
+<td><code>AgentTool</code> + <code>runAgent()</code> + <code>createSubagentContext()</code></td>
+<td>Same loop, fresh context, whitelisted tools, no nesting, never prompts</td>
+</tr>
+<tr>
+<td><code>permission.PermissionManager</code></td>
+<td><code>hasPermissionsToUseTool</code> (steps 1a–3)</td>
+<td>deny → tool check → protected paths → mode → allow → ask</td>
+</tr>
+<tr>
+<td><code>permission.PermissionMode</code></td>
+<td><code>PermissionMode.ts</code></td>
+<td><code>default</code>, <code>acceptEdits</code>, <code>bypass</code></td>
+</tr>
+<tr>
+<td><code>permission.PermissionRule</code></td>
+<td><code>PermissionRule.ts</code> / rule parser</td>
+<td><code>Bash(git *)</code>, <code>EditFile(src/*)</code>, blanket <code>Bash</code></td>
+</tr>
+<tr>
+<td><code>permission.PermissionContext</code></td>
+<td><code>ToolPermissionContext</code></td>
+<td>Mode + allow/deny rules; &quot;always&quot; adds a session rule</td>
+</tr>
+<tr>
+<td><code>hooks.PreToolHook</code> / <code>PostToolHook</code> / <code>HookManager</code></td>
+<td><code>PreToolUse</code> / <code>PostToolUse</code> hooks, <code>toolHooks.ts</code></td>
+<td>In-process beans (AOP-style)</td>
+</tr>
+<tr>
+<td><code>hooks.CommandHook</code></td>
+<td>settings.json shell hooks</td>
+<td>Event JSON on stdin; exit 2 = block / feedback</td>
+</tr>
+<tr>
+<td><code>compact.ContextCompactor</code></td>
+<td><code>microCompact.ts</code> + <code>autoCompact.ts</code> + <code>compact/prompt.ts</code></td>
+<td>Cheapest first; cut never orphans a tool result</td>
+</tr>
+<tr>
+<td><code>memory.ProjectMemoryLoader</code></td>
+<td><code>utils/claudemd.ts</code></td>
+<td>user → root…cwd → local; <code>@include</code> with cycle guard</td>
+</tr>
+<tr>
+<td><code>config.AgentProperties</code></td>
+<td>settings.json + env vars</td>
+<td><code>agent.*</code> in <code>application.yml</code></td>
+</tr>
+<tr>
+<td><code>config.AgentConfig</code></td>
+<td><code>getAllBaseTools()</code> + wiring</td>
+<td>Adding a tool = adding a <code>@Bean Tool</code></td>
+</tr>
+</tbody></table></div>
+<hr>
+<h2 id="design-decisions-worth-explaining">Design decisions worth explaining</h2>
+<ul>
+<li><strong>Own the loop.</strong> Spring AI can run tools itself (<code>internalToolExecutionEnabled=true</code>), but then you cannot put
+permissions, hooks, parallelism or compaction <em>between</em> model calls. We send <code>ToolCallback</code>s that only carry
+the schema (<code>ToolRegistry.toToolCallbacks()</code>), switch internal execution off, and run the tools ourselves.</li>
+<li><strong>Fail closed.</strong> <code>Tool.isReadOnly</code> defaults to <code>false</code>, so a new tool is treated as a writer: it runs serially and
+asks for permission until it says otherwise. The Bash read-only classifier is an allow-list; anything with
+<code>&gt;</code>, <code>$(</code>, backticks or an unknown program counts as a write.</li>
+<li><strong>Layered permissions with bypass-immune checks.</strong> Deny rules beat everything. Writes to <code>.git</code>, <code>.ssh</code>,
+<code>.bashrc</code> and similar always ask, and so do risky commands (<code>git push --force</code>, <code>sudo</code>, <code>rm -r</code>), even in bypass
+mode. Headless runs and subagents cannot prompt, so for them &quot;ask&quot; becomes &quot;deny&quot; and the model gets the reason.</li>
+<li><strong>Errors are data.</strong> Unknown tool, bad JSON, failed validation, denied permission, exceptions and timeouts all
+become <code>ToolResult.error(...)</code> that goes back to the model, which can recover. The loop only stops on
+completion, max turns or a model failure.</li>
+<li><strong>Read-before-edit.</strong> <code>readFiles</code> in the context stops the model from overwriting a file it has never seen.</li>
+<li><strong>Parallel reads with virtual threads.</strong> Same partitioning idea as Claude Code: batches of consecutive
+concurrency-safe calls, a semaphore cap (<code>agent.max-tool-concurrency</code>), results in original order.</li>
+<li><strong>Compaction is cheapest-first.</strong> Stub old tool outputs (no model call). Only if that is not enough, summarise.
+The cut point moves back to a user message so an assistant tool call is never separated from its result.</li>
+<li><strong>Subagents isolate context.</strong> The child runs the same loop but only its final report returns to the parent.
+That keeps the parent&#39;s context small (fork/join for context windows).</li>
+<li><strong>MCP is &quot;remote tools behind the same front door&quot;.</strong> Every MCP tool is wrapped as a normal <code>Tool</code>, so it goes
+through the same validate → hooks → permissions → execute pipeline. Server annotations (<code>readOnlyHint</code>) only
+affect scheduling, never trust. The Spring AI MCP auto-configuration is not used, because it initialises
+clients eagerly and one bad server would fail the whole context. <code>McpManager</code> owns the lifecycle instead.</li>
+<li><strong>Web access is the classic SSRF and exfiltration surface.</strong> WebFetch denies loopback, private and
+link-local targets (cloud metadata), re-checks every redirect hop, caps bytes and chars, and asks per host.</li>
+<li><strong>Sessions are an event log.</strong> Append one JSON line per message, write a <code>reset</code> snapshot when compaction
+rewrites history, and replay on resume. A torn last line or an unanswered tool call left by a crash is
+repaired on load.</li>
+<li><strong>Testability through injection.</strong> The loop depends on <code>ChatClient</code>, which wraps any <code>ChatModel</code>. Tests pass
+<code>ScriptedChatModel</code> (or a Mockito mock). This is the same idea as Claude Code&#39;s injectable <code>QueryDeps</code>.</li>
+</ul>
+<hr>
+<h2 id="tests-mvn-q-test-no-api-key">Tests (<code>mvn -q test</code>, no API key)</h2>
+<p>134 tests, about 10 s. The MCP integration test spawns a real child JVM; everything else is in-process.</p>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Test</th>
+<th>What it proves</th>
+</tr>
+</thead><tbody><tr>
+<td><code>AgentLoopTest</code></td>
+<td>Loops until no tool calls; tool results go back with matching ids; schemas sent with internal execution off; denied write is reported and the loop continues; max-turns; works with a Mockito <code>ChatModel</code>; model failure → <code>MODEL_ERROR</code></td>
+</tr>
+<tr>
+<td><code>AgentLoopNudgeVerifyTest</code></td>
+<td>Announced-but-untaken action gets exactly one nudge; no nudge for answers, questions, last turn or when disabled; self-check DONE keeps the answer, NOT DONE continues once; stop after N denied-only turns, success resets the streak, no nudge right after a denial</td>
+</tr>
+<tr>
+<td><code>CompletionCheckTest</code></td>
+<td>Self-check does not trust DONE: pending-action answers, tool calls typed as JSON/text, tool-needing requests with no successful call are &quot;unfinished&quot;; real answers, questions, plain mentions of tools pass</td>
+</tr>
+<tr>
+<td><code>IntentDetectorTest</code></td>
+<td>Real small-model endings (&quot;Let&#39;s proceed with that.&quot;, &quot;I will now determine...&quot;) match; answers, offers and questions do not</td>
+</tr>
+<tr>
+<td><code>ToolTraceTest</code></td>
+<td>Every call is traced: denied / headless-ask → <code>start</code> + <code>denied</code>; unknown tool / bad JSON → <code>start</code> + <code>error</code></td>
+</tr>
+<tr>
+<td><code>ResultSummaryTest</code></td>
+<td>Trace summaries: <code>&lt; ListFiles: 7 entries</code>, <code>2 result lines</code>, <code>exit code: 0, 3 lines of output</code>; <code>x Bash: denied (...)</code></td>
+</tr>
+<tr>
+<td><code>ToolExecutorTest</code></td>
+<td>Read-only calls really run in parallel (latch test); writers serial and in order; partitioning; unknown tool / bad JSON / exceptions → error results; truncation</td>
+</tr>
+<tr>
+<td><code>PermissionManagerTest</code></td>
+<td>Every pipeline stage: deny beats bypass, reads are free, acceptEdits scope, protected paths in bypass, allow-rule globs, tool-level deny and forced ask, &quot;always&quot; answer, headless deny</td>
+</tr>
+<tr>
+<td><code>FileToolsTest</code></td>
+<td>Numbered reads, offset/limit, read-before-edit, unique-match edits, <code>replace_all</code>, no blind overwrite, glob listing skips <code>.git</code></td>
+</tr>
+<tr>
+<td><code>BashToolTest</code></td>
+<td>cwd and exit code, timeout kills the process, read-only classifier</td>
+</tr>
+<tr>
+<td><code>SubagentToolTest</code></td>
+<td>Child gets its own prompt and only whitelisted tools (no <code>Agent</code>); parent sees only the final report</td>
+</tr>
+<tr>
+<td><code>ContextCompactorTest</code></td>
+<td>No-op under threshold; microcompact without a model call; LLM summary with intact tail; cut never orphans a tool result</td>
+</tr>
+<tr>
+<td><code>ProjectMemoryLoaderTest</code></td>
+<td>Load order, <code>@include</code>, cycle guard, injection into the system prompt</td>
+</tr>
+<tr>
+<td><code>HooksTest</code></td>
+<td>Pre-hook blocks, post-hook annotates, shell hook exit code 2 blocks</td>
+</tr>
+<tr>
+<td><code>CliArgsTest</code></td>
+<td><code>-p</code>, <code>--mode</code>, <code>--resume</code>, <code>--continue</code>, Spring options passed through</td>
+</tr>
+<tr>
+<td><code>McpIntegrationTest</code></td>
+<td><strong>Real stdio MCP</strong>: launches <code>TestStdioMcpServer</code> (a test-only Java MCP server) as a child JVM. Tool discovery and naming, <code>readOnlyHint</code>, calls and <code>isError</code>, ask by default plus <code>mcp__test__*</code> allow rule, end-to-end agent loop. A missing binary and unreachable HTTP/SSE servers fail in isolation</td>
+</tr>
+<tr>
+<td><code>McpConfigLoaderTest</code></td>
+<td><code>.mcp.json</code> parsing, <code>${VAR}</code> expansion, yml merge and override, bad entries reported, transport inference, name sanitising</td>
+</tr>
+<tr>
+<td><code>WebToolsTest</code></td>
+<td>HTML → text, redirects, byte/char caps, binary rejection, SSRF deny (incl. 169.254.169.254), per-host ask and allow rule, pluggable search, Brave and SearXNG parsing (local JDK HttpServer)</td>
+</tr>
+<tr>
+<td><code>GrepGlobToolsTest</code></td>
+<td>Content / files / count modes, glob filter, case-insensitive, cap, invalid regex, skips <code>.git</code>/<code>target</code>/binaries, mtime ordering</td>
+</tr>
+<tr>
+<td><code>SessionStoreTest</code></td>
+<td>JSONL written per message, resume by id prefix sends restored history to the model, codec round-trip, reset marker, torn line and dangling tool call, latest per cwd</td>
+</tr>
+<tr>
+<td><code>MiniAgentApplicationTests</code></td>
+<td>Full Spring context with a fake model; blanket deny hides Bash; end-to-end run</td>
+</tr>
+</tbody></table></div>
+<hr>
+<h2 id="interview-talking-points-forward-deployed-engineer">Interview talking points (Forward Deployed Engineer)</h2>
+<ol>
+<li><strong>&quot;What is an agent, concretely?&quot;</strong> A while-loop around a stateless model: send history plus tool schemas,
+execute whatever tools it asks for, append the results, and repeat until it answers without tools. All the
+engineering is in what happens <em>between</em> model calls: permissions, hooks, parallelism, context management.</li>
+<li><strong>Why not let the framework run the tools?</strong> You lose the control points. With <code>internalToolExecutionEnabled=false</code>
+the Spring AI call becomes a pure function (messages → assistant message), and the loop is ordinary,
+testable Java.</li>
+<li><strong>Safety model.</strong> Defence in depth, ordered: deny rules → tool&#39;s own check → protected paths →
+mode → allow rules → human. Name what is bypass-immune and why: config dirs, shell rc files, force-push. Note
+that headless or background agents must fail closed because nobody can answer a prompt.</li>
+<li><strong>Concurrency.</strong> Reads are side-effect free, so they can be parallel. Writes have ordering semantics, so they
+run serially. Java 21 virtual threads make the fan-out cheap; a semaphore bounds it. Compare it to a Kafka
+consumer: partition by key for ordering, parallel across keys.</li>
+<li><strong>Context is the scarce resource.</strong> Token estimation, cheap lossy steps before expensive ones, never break
+the call/result pairing, and keep the recent working set. Subagents are a context-isolation tool more
+than a speed tool.</li>
+<li><strong>Customer-facing extensibility (the FDE angle).</strong> A customer adds a tool with one <code>@Bean</code> (for example a Jira or
+internal-API tool built with <code>Tool.builder()</code>), governs it with <code>allow</code>/<code>deny</code> rules in YAML, enforces policy
+with a shell hook (exit 2 = block), and records team conventions in <code>AGENT.md</code>. None of that needs a code
+change in the agent core.</li>
+<li><strong>Provider portability.</strong> <code>spring.ai.model.chat=openai|anthropic</code>, or any OpenAI-compatible endpoint, so
+on-prem or VPC deployments can point at vLLM or Ollama. Keys come only from the environment.</li>
+<li><strong>Testing LLM systems.</strong> Scripted fake models make the loop deterministic: assert on the prompts sent (tool
+schemas, tool results, system prompt) and on side effects. Keep a small number of live smoke tests separate.</li>
+<li><strong>MCP as the integration story.</strong> A customer&#39;s internal systems become agent tools without changing
+the agent: run or point at an MCP server, add a <code>.mcp.json</code> entry, and decide trust with allow rules.
+Discuss the threat model: a third-party server controls tool descriptions (prompt injection) and annotations
+(so they are hints, not permissions). Also cover blast radius (deny rules per tool), secrets via <code>${ENV}</code>,
+and degraded mode when a server is down.</li>
+<li><strong>Resilience at startup.</strong> Parallel connects, per-server timeouts, fast preflight (binary on PATH, TCP reachability),
+and status surfaced to the user (<code>/mcp</code>) rather than a stack trace. Compare it to a Kafka consumer that keeps
+serving healthy partitions while one broker is down.</li>
+<li><strong>Egress controls.</strong> WebFetch is a read-only tool that still asks: reads can exfiltrate via the URL. It has an
+SSRF guard on every redirect hop, size caps, and per-domain allow rules. That is the kind of policy an
+enterprise security team will ask an FDE about first.</li>
+<li><strong>Durable sessions.</strong> An append-only JSONL event log plus snapshot-on-compaction, crash repair on replay, and <code>--continue</code> scoped to the
+working directory. It&#39;s the same pattern as an event-sourced aggregate.</li>
+<li><strong>What I&#39;d add next.</strong> Streaming, with tools starting while the response streams; MCP resources and prompts; an
+LLM-based Bash safety classifier (&quot;auto&quot; mode); persisting large tool outputs to disk; a plan mode;
+OpenTelemetry spans per tool call; MCP OAuth.</li>
+</ol>
+<hr>
+<h2 id="project-layout">Project layout</h2>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>src/main/java/dev/vivek/miniagent/
+  MiniAgentApplication.java
+  agent/      AgentLoop, ToolExecutor, Session, SessionFactory, SessionRecorder, SystemPromptBuilder, AgentListener, AgentResult
+  tool/       Tool, ToolBuilder, ToolRegistry, ToolUseContext, ToolResult, Schemas
+  tool/builtin/ ReadFileTool, WriteFileTool, EditFileTool, ListFilesTool, GlobTool, GrepTool, BashTool,
+              SubagentTool, FileTools, FileWalker
+  tool/web/   WebFetchTool, HtmlToText, HostGuard, WebSearchTool, WebSearchProvider, WebSearchProviders
+  mcp/        McpManager, McpConfigLoader, McpServerSpec, McpTool
+  session/    SessionStore, MessageCodec
+  permission/ PermissionManager, PermissionMode, PermissionRule, PermissionResult, PermissionContext, UserPrompter
+  hooks/      PreToolHook, PostToolHook, HookManager, HookOutcome, CommandHook, LoggingHook
+  compact/    ContextCompactor
+  memory/     ProjectMemoryLoader
+  cli/        AgentCli, ConsolePrompter, ConsoleListener, Terminal
+  config/     AgentConfig, AgentProperties
+src/main/resources/application.yml   provider, permissions, compaction, bash, subagent, hooks, mcp, web, sessions
+src/test/java/...                    75 tests incl. ScriptedChatModel (fake ChatModel) and TestStdioMcpServer
+.mcp.json.example                    sample MCP config (copy to .mcp.json)
+AGENT.md                             example project memory (loaded when you run the agent here)</code></pre></div>
+</article></div></div>
+<footer><div class="wrap"><p><a href="../index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+<script src="../assets/mermaid.min.js"></script>
+<script>if(window.mermaid){mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"neutral"});mermaid.run({querySelector:"pre.mermaid"}).catch(function(e){console.warn(e)});}</script>
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

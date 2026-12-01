@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CodeGraph — Design (newest) · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">Ready file · CodeGraph · source: Old · Graphify And Llm / CodeGraph Q&amp;A</p>
+<h1>CodeGraph — Design (newest)</h1>
+<p class="meta">Converted from Markdown (box: codegraph/docs/DESIGN.md), Dec 2026. Text unchanged.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>On this page</strong><ol><li><a href="#1-problem">1. Problem</a></li><li><a href="#2-goals">2. Goals</a></li><li><a href="#3-non-goals-for-the-mvp">3. Non-goals (for the MVP)</a></li><li><a href="#4-architecture">4. Architecture</a></li><li><a href="#5-data-model">5. Data model</a></li><li><a href="#6-parsing-and-resolution">6. Parsing and resolution</a></li><li><a href="#7-spring-and-kafka-detection">7. Spring and Kafka detection</a></li><li><a href="#7b-integrations-outbound-http-db-mcp-llm-phase-5">7b. Integrations: outbound HTTP, DB, MCP, LLM (phase 5)</a></li><li><a href="#8-storage-and-incremental-strategy">8. Storage and incremental strategy</a></li><li><a href="#9-cli">9. CLI</a></li><li><a href="#9a-mcp-server-phase-2">9a. MCP server (phase 2)</a></li><li><a href="#10-comparison-with-graphify-on-planneragent-run-multi-agent-demo">10. Comparison with Graphify on PlannerAgent.run() (multi-agent-demo)</a></li><li><a href="#11-measured-numbers-2026-10-28-this-box">11. Measured numbers (2026-10-28, this box)</a></li><li><a href="#12-limitations">12. Limitations</a></li><li><a href="#13-roadmap">13. Roadmap</a></li></ol></nav><article class="md-body"><h1 id="codegraph-design-mvp">codegraph — design (MVP)</h1>
+<h2 id="1-problem">1. Problem</h2>
+<p>AI coding agents (Claude Code, Cursor, Copilot) and engineers keep asking the same questions about
+a codebase: <em>who calls this? what does this method touch? which beans get injected where? which
+HTTP endpoint ends up writing to which Kafka topic?</em> Reading files one by one to answer these is
+slow and burns tokens.</p>
+<p>Graphify (PyPI <code>graphifyy</code>) builds a knowledge graph of a repo and is a good start, but on a
+Spring Boot repo we saw these gaps (multi-agent-demo, <code>PlannerAgent.run()</code>):</p>
+<ul>
+<li>Calls through injected fields (<code>state.setStatus(...)</code>, <code>state.recordFile(...)</code>) were missing.</li>
+<li>Calls through fields it did find were marked <code>INFERRED 0.85</code> even though the field type is
+declared in Java, so the call target is certain.</li>
+<li>No Spring concepts (beans, injection, endpoints) and no Kafka topics.</li>
+</ul>
+<h2 id="2-goals">2. Goals</h2>
+<ol>
+<li><strong>Exact call resolution for Java and Python</strong> — resolve the receiver from declarations;
+never guess from the method name alone.</li>
+<li><strong>Honest about uncertainty</strong> — every edge has <code>EXACT</code> or <code>INFERRED</code>; anything we cannot prove is
+kept as <em>unresolved</em> with the receiver text and the reason.</li>
+<li><strong>Spring + Kafka aware</strong> — beans, constructor/field injection, REST endpoints, Kafka topics.</li>
+<li><strong>Fast incremental rebuild</strong> — only re-parse files whose content hash changed.</li>
+<li><strong>Easy to query for agents</strong> — one CLI, every command has <code>--json</code>, and an MCP server; SQLite underneath.</li>
+<li><strong>Small and readable</strong> — about 2,890 lines of Python in <code>codegraph/</code> (2,889 incl. blank lines and comments, after phase 4; 4,720 after phase 5, of which 1,535 are the integration detectors); 4 runtime dependencies (tree-sitter, tree-sitter-java, mcp, pyyaml).</li>
+</ol>
+<h2 id="3-non-goals-for-the-mvp">3. Non-goals (for the MVP)</h2>
+<ul>
+<li>Not a compiler. No full generic type inference, no lambda parameter type inference, no
+classpath / JDK / Maven dependency types.</li>
+<li>No LLM in the pipeline (no &quot;concept&quot; or doc nodes like Graphify&#39;s semantic pass).</li>
+<li>No UI; no HTML visualisation yet.</li>
+<li>No network server: the MCP server speaks stdio only (no HTTP/SSE transport, no auth).</li>
+<li>Kafka topics only from string literals or <code>static final String</code> constants (no <code>${...}</code> property
+resolution, no topic names built at runtime).</li>
+</ul>
+<h2 id="4-architecture">4. Architecture</h2>
+<div class="cv-diagram"><pre class="mermaid">flowchart LR
+    A[repo on disk] --&gt; S[scan + sha256 per file]
+    S --&gt;|changed / new files only| P1[Java parser&lt;br/&gt;tree-sitter-java]
+    S --&gt;|changed / new files only| P2[Python parser&lt;br/&gt;stdlib ast]
+    P1 --&gt; F[(SQLite: files&lt;br/&gt;hash + cached facts JSON)]
+    P2 --&gt; F
+    A --&gt; PR[profiles.py&lt;br/&gt;active Spring profiles from&lt;br/&gt;application.yml/.properties or --profiles]
+    PR --&gt; L1
+    F --&gt;|all cached facts| L1[Java linker&lt;br/&gt;types, calls, Spring, Kafka]
+    F --&gt;|all cached facts| L2[Python linker&lt;br/&gt;imports, self, annotations]
+    L1 --&gt; G[(SQLite: nodes, edges, unresolved)]
+    L2 --&gt; G
+    G --&gt; Q[query.py]
+    Q --&gt; CLI[CLI: text or --json]
+    Q --&gt; API[agent_api.py&lt;br/&gt;compact JSON, limits, snippets]
+    API --&gt; MCP[codegraph-mcp&lt;br/&gt;MCP server over stdio]
+    CLI --&gt; H[human]
+    MCP --&gt; AG[AI agent&lt;br/&gt;Claude Code / Cursor / Grok Bot]
+    AG -- build_graph --&gt; S</pre></div>
+<p>Two phases, on purpose:</p>
+<ul>
+<li><strong>Parse (per file, cached):</strong> a parser sees ONE file and writes <em>facts</em>: declarations plus raw
+references exactly as written (<code>state.setStatus</code> with receiver kind <code>name</code>, <code>new Order(...)</code>,
+annotations with their arguments). No cross-file knowledge needed, so the result can be cached
+by content hash.</li>
+<li><strong>Link (global, cheap):</strong> turns raw facts into nodes and edges. It needs the whole repo
+(to know that <code>AgentState</code> in package <code>x</code> is the class <code>x.AgentState</code>), so it always runs over
+all cached facts. It does no parsing, so it is fast (8–9 ms for the 29-file repo below).</li>
+</ul>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>file</th>
+<th>job</th>
+</tr>
+</thead><tbody><tr>
+<td><code>codegraph/java_parser.py</code></td>
+<td>tree-sitter → facts (types, members, annotations, calls with receiver info, local variable types)</td>
+</tr>
+<tr>
+<td><code>codegraph/java_linker.py</code></td>
+<td>type-name resolution, method lookup with inheritance, Spring + Kafka</td>
+</tr>
+<tr>
+<td><code>codegraph/spring_di.py</code></td>
+<td>Spring bean registry and injection candidate selection (qualifier, primary, name, collections, profiles)</td>
+</tr>
+<tr>
+<td><code>codegraph/profiles.py</code></td>
+<td>active-profile detection from config files, <code>@Profile</code> expression evaluation</td>
+</tr>
+<tr>
+<td><code>codegraph/py_parser.py</code></td>
+<td><code>ast</code> → facts (modules, classes, functions, imports, calls, variable types)</td>
+</tr>
+<tr>
+<td><code>codegraph/py_linker.py</code></td>
+<td>import resolution, <code>self</code>/<code>super()</code>, MRO lookup, annotation-based typing, FastAPI/Flask routes</td>
+</tr>
+<tr>
+<td><code>codegraph/builder.py</code></td>
+<td>scan, hash, incremental parse, link, timing report</td>
+</tr>
+<tr>
+<td><code>codegraph/store.py</code></td>
+<td>SQLite schema and read/write helpers</td>
+</tr>
+<tr>
+<td><code>codegraph/query.py</code></td>
+<td>who-calls, calls, path, beans, endpoints, topics, search, stats, export</td>
+</tr>
+<tr>
+<td><code>codegraph/cli.py</code></td>
+<td>argparse CLI</td>
+</tr>
+<tr>
+<td><code>codegraph/agent_api.py</code></td>
+<td>token-lean JSON versions of the queries for agents (grouping, limits, source snippets)</td>
+</tr>
+<tr>
+<td><code>codegraph/mcp_server.py</code></td>
+<td>MCP server (stdio) registering 15 tools over <code>agent_api.py</code></td>
+</tr>
+<tr>
+<td><code>codegraph/integrations.py</code></td>
+<td>phase 5: node helpers, Spring config/build-file reader (<code>RepoConfig</code>), Java HTTP/DB/MCP/LLM detection (hooked into the Java linker), linking of Python integration facts</td>
+</tr>
+<tr>
+<td><code>codegraph/py_integrations.py</code></td>
+<td>phase 5: per-file Python AST pass → integration facts (cached with the file hash)</td>
+</tr>
+<tr>
+<td><code>codegraph/integ_common.py</code></td>
+<td>phase 5: SQL table regex, URL host, Spring AI provider/model-key tables</td>
+</tr>
+</tbody></table></div>
+<h2 id="5-data-model">5. Data model</h2>
+<h3 id="node-kinds">Node kinds</h3>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>kind</th>
+<th>id example</th>
+<th>from</th>
+</tr>
+</thead><tbody><tr>
+<td><code>package</code></td>
+<td><code>java:pkg:com.vivek.agents.state</code></td>
+<td>Java <code>package</code></td>
+</tr>
+<tr>
+<td><code>class</code> / <code>interface</code> / <code>enum</code> / <code>record</code> / <code>annotation</code></td>
+<td><code>java:com.shop.model.Order</code></td>
+<td>Java type declarations</td>
+</tr>
+<tr>
+<td><code>method</code></td>
+<td><code>java:com.shop.service.OrderService#place(Order)</code></td>
+<td>Java method (signature = parameter types as written, generics erased)</td>
+</tr>
+<tr>
+<td><code>constructor</code></td>
+<td><code>java:com.shop.web.OrderController#&lt;init&gt;(OrderService)</code></td>
+<td>Java constructor (records get an implicit canonical one)</td>
+</tr>
+<tr>
+<td><code>field</code></td>
+<td><code>java:com.shop.service.OrderService::repo</code></td>
+<td>Java field / record component</td>
+</tr>
+<tr>
+<td><code>module</code></td>
+<td><code>py:payment_assistant.store</code></td>
+<td>Python file (name from package folders with <code>__init__.py</code>; <code>src/</code> layout works)</td>
+</tr>
+<tr>
+<td><code>class</code></td>
+<td><code>py:payment_assistant.store.TransactionStore</code></td>
+<td>Python class</td>
+</tr>
+<tr>
+<td><code>function</code> / <code>method</code></td>
+<td><code>py:payment_assistant.assistant.PaymentAssistant.ask</code></td>
+<td>Python def at module / class level</td>
+</tr>
+<tr>
+<td><code>endpoint</code></td>
+<td><code>endpoint:POST /api/orders</code></td>
+<td>Spring <code>@*Mapping</code>, FastAPI <code>@app.get(...)</code>, Flask <code>@app.route(...)</code></td>
+</tr>
+<tr>
+<td><code>topic</code></td>
+<td><code>topic:orders.created</code></td>
+<td>Kafka <code>@KafkaListener</code> / <code>KafkaTemplate.send</code> / <code>@SendTo</code></td>
+</tr>
+<tr>
+<td><code>external_service</code></td>
+<td><code>ext:api.razorpay.com</code></td>
+<td>host part of an outbound URL (<code>${svc.url}</code>, <code>(relative)</code> or <code>?</code> when not literal) — phase 5</td>
+</tr>
+<tr>
+<td><code>http_endpoint</code></td>
+<td><code>http:POST https://api.razorpay.com/v1/orders</code></td>
+<td>outbound HTTP call target: verb + URL as written/resolved</td>
+</tr>
+<tr>
+<td><code>db_table</code></td>
+<td><code>db:table:customer_order</code></td>
+<td><code>@Entity</code>/<code>@Table</code>/<code>@Document</code>, SQL/JPQL text, SQLAlchemy <code>__tablename__</code>, Django models, Mongo collections</td>
+</tr>
+<tr>
+<td><code>datastore</code></td>
+<td><code>db:store:postgresql:jdbc:postgresql://...</code></td>
+<td><code>spring.datasource.url</code>, <code>sqlite3.connect(...)</code>, <code>create_engine(...)</code>, <code>MongoClient(...)</code>; <code>db:store:jpa</code> / <code>jdbc</code> / <code>sql</code> when the table is unknown</td>
+</tr>
+<tr>
+<td><code>mcp_server</code></td>
+<td><code>mcp:server:files</code></td>
+<td>MCP server this code connects to (<code>role=client-target</code>) or exposes (<code>role=server</code>)</td>
+</tr>
+<tr>
+<td><code>mcp_tool</code></td>
+<td><code>mcp:tool:weather/forecast</code></td>
+<td>tool exposed (<code>@McpTool</code>, <code>@Tool</code> + MCP server config, <code>@mcp.tool()</code>) or called (<code>callTool</code>, <code>call_tool</code>)</td>
+</tr>
+<tr>
+<td><code>llm_model</code></td>
+<td><code>llm:openai/gpt-4.1-mini</code></td>
+<td>provider/model from code literals, Spring config, <code>@Value</code> placeholders; <code>llm:in-repo/&lt;Class&gt;</code> for in-repo ChatModel classes; <code>llm:?/(injected ChatClient)</code> for call sites whose model is chosen by wiring</td>
+</tr>
+<tr>
+<td><code>llm_client</code> / <code>llm_tool</code></td>
+<td><code>llm:client:openai</code>, <code>llm:tool:&lt;fqn&gt;.&lt;name&gt;</code></td>
+<td>SDK client objects (<code>OpenAI()</code>) / Spring AI <code>@Tool</code> methods used for function calling (no MCP server)</td>
+</tr>
+</tbody></table></div>
+<p>Record accessors (<code>order.id()</code>) and canonical constructors are added as <code>implicit</code> method nodes,
+so calls to them resolve.</p>
+<p>Node <code>props</code> (JSON) hold extra facts: <code>signature</code>, <code>returns</code>, <code>annotations</code>, <code>stereotype</code> (for
+beans), <code>bean</code>/<code>bean_type</code> (for <code>@Bean</code> methods), <code>external_supertypes</code>, <code>external_imports</code>, etc.</p>
+<h3 id="edge-relations">Edge relations</h3>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>relation</th>
+<th>from → to</th>
+<th>confidence rule</th>
+</tr>
+</thead><tbody><tr>
+<td><code>contains</code></td>
+<td>package→type, type→member, module→class/function, class→method</td>
+<td>EXACT</td>
+</tr>
+<tr>
+<td><code>imports</code></td>
+<td>module → in-repo module (Python)</td>
+<td>EXACT</td>
+</tr>
+<tr>
+<td><code>extends</code> / <code>implements</code></td>
+<td>type → in-repo supertype</td>
+<td>EXACT</td>
+</tr>
+<tr>
+<td><code>calls</code></td>
+<td>method/function → method/function</td>
+<td>EXACT when the receiver type is proven; INFERRED for overload ties and for Python variables typed by annotation / assignment / return annotation</td>
+</tr>
+<tr>
+<td><code>instantiates</code></td>
+<td>method → class (<code>new X()</code>, Python <code>X()</code>, <code>cls()</code>)</td>
+<td>EXACT</td>
+</tr>
+<tr>
+<td><code>injects</code></td>
+<td>bean class (or <code>@Bean</code> method) → provider (bean class or <code>@Bean</code> method)</td>
+<td>Spring&#39;s selection order (section 7): EXACT for qualifier / single-candidate / primary / name-match / collection; INFERRED for same-profile tie-break and ambiguous. <code>props.reason</code> says which rule fired</td>
+</tr>
+<tr>
+<td><code>exposes</code></td>
+<td>handler method → endpoint</td>
+<td>EXACT</td>
+</tr>
+<tr>
+<td><code>produces</code> / <code>consumes</code></td>
+<td>method → topic</td>
+<td>EXACT (literal or constant topic name)</td>
+</tr>
+<tr>
+<td><code>calls_http</code></td>
+<td>method/function → http_endpoint</td>
+<td>EXACT when the client type is proven (declaration/import) and the URL is literal/constant; INFERRED when the URL has <code>${...}</code>/<code>{x}</code> parts</td>
+</tr>
+<tr>
+<td><code>queries_db</code></td>
+<td>method/function/repository → db_table or datastore</td>
+<td>EXACT for repository methods, <code>@Query</code>, literal SQL on a typed client; INFERRED for SQL on an untyped Python receiver, <code>session.query(Model)</code>, Django managers</td>
+</tr>
+<tr>
+<td><code>uses_db</code></td>
+<td>function → datastore</td>
+<td>EXACT (<code>connect(...)</code>/<code>create_engine(...)</code>/<code>MongoClient(...)</code>)</td>
+</tr>
+<tr>
+<td><code>maps_to</code></td>
+<td>entity/model class → db_table</td>
+<td>EXACT with <code>@Table(name)</code>/<code>__tablename__</code>/<code>Meta.db_table</code>; INFERRED for default naming</td>
+</tr>
+<tr>
+<td><code>uses_mcp</code> / <code>serves_mcp</code> / <code>exposes_tool</code></td>
+<td>code → mcp_server / mcp_tool (and Spring AI <code>@Tool</code> → llm_tool)</td>
+<td>EXACT for literal commands/URLs/tool names; INFERRED for injected <code>McpSyncClient</code> → config connections</td>
+</tr>
+<tr>
+<td><code>configures_llm</code> / <code>calls_llm</code></td>
+<td>code → llm_model / llm_client</td>
+<td>EXACT when provider class + literal model are in code; INFERRED when the model comes from config/placeholder/env default/one-hop caller argument, or a chat call goes through an injected <code>ChatClient</code>/<code>ChatModel</code></td>
+</tr>
+</tbody></table></div>
+<p>Integration edges carry <code>props.reason</code> (human-readable rule that fired) and, where relevant, <code>op</code> (SQL verb or
+repository method), <code>query</code>, <code>placeholder</code>, <code>model_expr</code>, <code>config_values</code>, <code>bean_profile</code>.</p>
+<p>Every edge has <code>file</code> and <code>line</code> of the source code that created it, plus <code>props.via</code>
+(receiver text, e.g. <code>state</code>) or <code>props.param</code> for injections.</p>
+<h3 id="unresolved-references">Unresolved references</h3>
+<p>Table <code>unresolved(src, kind, name, receiver, receiver_type, reason, file, line)</code>, <code>kind</code> ∈
+<code>call | new | inject | produce</code>. Examples of <code>reason</code>: <code>external type</code> (receiver type known but not
+in the repo, e.g. <code>java.util.List</code>), <code>local variable/lambda parameter with no declared type</code>,
+<code>chained on unresolved/external call prompt()</code>, <code>builtin</code>, <code>not declared on X; maybe inherited from external Y</code>.</p>
+<p><code>who-calls</code> shows proven callers, and separately counts unresolved calls with the same method name
+(&quot;not proven to target this symbol&quot;) so an agent knows where to look manually.</p>
+<h2 id="6-parsing-and-resolution">6. Parsing and resolution</h2>
+<h3 id="java-tree-sitter-java">Java (tree-sitter-java)</h3>
+<p>Parser records per file: <code>package</code>, single-type imports, wildcard imports, static imports, and for
+every type (including nested): kind, <code>extends</code>/<code>implements</code> (raw text), annotations with arguments,
+fields (type, annotations, string-constant value), methods/constructors (params with annotations,
+return type, <code>static</code>), and inside each body:</p>
+<ul>
+<li>local variable types from <code>Type x = ...</code>, <code>var x = new Foo()</code>, enhanced-for, catch params,
+try-with-resources, <code>instanceof Foo f</code> patterns; lambda parameters are recorded as <em>known but
+untyped</em> so they never get confused with a field of the same name;</li>
+<li>every method call with its receiver described structurally: <code>none</code> (unqualified), <code>this</code>,
+<code>super</code>, <code>local</code> (+ declared type), <code>name</code> (field or class name), <code>field</code> (<code>this.x</code>),
+<code>fa</code> (<code>a.b</code>), <code>call</code> (chained, with the inner call nested), <code>type</code> (<code>new X().m()</code>, casts),
+plus argument count and the first argument if it is a literal / identifier (used for Kafka);</li>
+<li>every <code>new X(...)</code> and method reference <code>X::m</code>.</li>
+</ul>
+<p>Linker:</p>
+<ol>
+<li><strong>Type names → FQN</strong>: nested types of the current/enclosing class → single-type imports → same
+package → wildcard imports → <code>java.lang</code>. Fully-qualified names in code work too.</li>
+<li><strong>Receiver → type</strong>: local/param declared type; else field (own class, inherited, enclosing
+class); else the name as a class (static call); <code>this</code>/<code>super</code>; chained call → declared return
+type of the resolved inner method (e.g. <code>result.output().contains()</code> → <code>TestRunResult.output()</code>
+returns <code>String</code> → external).</li>
+<li><strong>Method lookup</strong>: on that type, then superclasses and interfaces breadth-first (in-repo only).
+Overloads are filtered by argument count (varargs aware). One match → <code>EXACT</code>; several with
+the same arity → edges to each, <code>INFERRED</code>.</li>
+<li>Receiver type known but outside the repo → unresolved <code>external type</code> with the FQN.
+Receiver type unknown → unresolved with the reason. <strong>No name-only fallback.</strong></li>
+</ol>
+<h3 id="python-stdlib-ast">Python (stdlib ast)</h3>
+<ul>
+<li>Module name: walk up folders while they contain <code>__init__.py</code> (so <code>src/payment_assistant/x.py</code>
+→ <code>payment_assistant.x</code>). A loose script is named by its file stem.</li>
+<li>Imports: <code>import a.b as m</code>, <code>from x import y</code>, relative imports (<code>from .llm import X</code>), and
+re-exports through a package <code>__init__</code>.</li>
+<li>Calls:<ul>
+<li><code>self.m()</code> / <code>cls.m()</code> → own class, then in-repo bases in MRO order — <strong>EXACT</strong>;
+<code>super().m()</code> → bases only; <code>cls(...)</code> → instantiates own class.</li>
+<li><code>f()</code> / <code>Foo()</code> / <code>mod.f()</code> / <code>Class.m()</code> through module scope or imports — <strong>EXACT</strong>.</li>
+<li><code>x.m()</code> where <code>x</code> comes from a parameter annotation (<code>repo: OrderRepo</code>, <code>Optional[X]</code>, <code>X | None</code>,
+string annotations), <code>x = Foo()</code>, <code>x = make_repo()</code> (uses <code>make_repo</code>&#39;s return annotation),
+<code>x = a or Foo()</code> — <strong>INFERRED</strong> (Python does not enforce it).</li>
+<li><code>self.attr.m()</code> where <code>attr</code> is set in any method from one of the above, or annotated at class
+level (dataclasses) — <strong>INFERRED</strong>.</li>
+<li>Module-level variables (<code>app = FastAPI()</code>, <code>LLM = MockLLM()</code>) used inside functions — same rules.</li>
+<li>Loop/comprehension/except/lambda variables and nested defs are tracked so they do not get
+confused with module names.</li>
+</ul>
+</li>
+<li>Builtins and external libraries go to <code>unresolved</code> (<code>builtin</code>, <code>external module/object</code>).</li>
+</ul>
+<h2 id="7-spring-and-kafka-detection">7. Spring and Kafka detection</h2>
+<ul>
+<li><p><strong>Beans</strong>: classes annotated <code>@Component @Service @Repository @Controller @RestController @Configuration @SpringBootApplication @ControllerAdvice @RestControllerAdvice</code>; methods with
+<code>@Bean</code> (with their resolved return type).</p>
+</li>
+<li><p><strong>Injection</strong> (<code>injects</code> edges) — injection points:</p>
+<ul>
+<li>constructor params of a bean (the <code>@Autowired</code> constructor, or the only constructor);
+<code>@Value</code> params skipped;</li>
+<li>fields and setter methods with <code>@Autowired</code>/<code>@Inject</code>/<code>@Resource</code>;</li>
+<li>parameters of <code>@Bean</code> methods.</li>
+</ul>
+<p>Resolution (phase 3, <code>codegraph/spring_di.py</code>) follows Spring&#39;s candidate-selection order:</p>
+<ol>
+<li><strong>Candidates by type</strong>: stereotype class beans whose class or any supertype (in-repo or external,
+e.g. <code>implements ChatModel</code>) is the requested type; <code>@Bean</code> methods whose declared return type
+(or its in-repo supertypes) is the requested type.</li>
+<li><strong>Bean names</strong>: class bean = <code>@Component(&quot;x&quot;)</code>/<code>@Service(&quot;x&quot;)</code>/... value, else the decapitalized simple
+name (Spring&#39;s <code>Introspector.decapitalize</code>, so <code>URLParser</code> stays <code>URLParser</code>); <code>@Bean</code> = method name,
+or <code>@Bean(name=...)</code> / <code>@Bean(&quot;x&quot;)</code> / <code>@Bean({&quot;a&quot;,&quot;b&quot;})</code> (all aliases; the method name is then NOT a name).</li>
+<li><strong>Qualifier</strong>: <code>@Qualifier(&quot;x&quot;)</code> on the injection point keeps candidates whose name/alias is <code>x</code> or whose
+definition carries <code>@Qualifier(&quot;x&quot;)</code>. Custom qualifier annotations declared in the repo
+(<code>@Qualifier public @interface Fast {}</code>) match beans carrying the same annotation (and value).</li>
+<li>One candidate left → <strong>EXACT</strong> (<code>qualifier</code> or <code>single-candidate</code>). Else exactly one <code>@Primary</code> →
+<strong>EXACT</strong> <code>primary</code>. Else parameter/field name equals exactly one bean name → <strong>EXACT</strong> <code>name-match</code>.</li>
+<li>Still several: if the injection point&#39;s <code>@Profile</code> text is identical to exactly one candidate&#39;s <code>@Profile</code>
+text → one <strong>INFERRED</strong> edge, reason <code>same-profile</code> (a tie-break, profiles are compared as text and never
+evaluated). Otherwise <strong>INFERRED</strong> edges to all remaining candidates, reason <code>ambiguous</code>.</li>
+<li><code>List&lt;T&gt;</code>/<code>Set&lt;T&gt;</code>/<code>Collection&lt;T&gt;</code>/<code>Iterable&lt;T&gt;</code>/<code>Map&lt;String,T&gt;</code> → every (qualifier-filtered) candidate,
+<strong>EXACT</strong>, reason <code>collection</code>. <code>Optional&lt;T&gt;</code>/<code>ObjectProvider&lt;T&gt;</code>/<code>Provider&lt;T&gt;</code>/<code>ObjectFactory&lt;T&gt;</code> → as <code>T</code>.</li>
+<li>Beans under <code>@Profile</code> / <code>@Conditional</code> / <code>@ConditionalOn*</code> (own or the declaring <code>@Configuration</code>&#39;s) get a
+<code>conditional</code> node property and the edge reason gets a <code>; conditional</code> suffix. Qualifier that matches no
+in-repo bean → unresolved <code>inject</code> (<code>qualifier &#39;x&#39; matches no bean in repo</code>). No candidate at all: in-repo
+type → INFERRED edge to the type with reason <code>no-provider</code>; external type → unresolved <code>inject</code>.</li>
+</ol>
+<p><strong>Profiles (phase 4, <code>codegraph/profiles.py</code>).</strong> Active profiles are decided once per build:
+<code>--profiles a,b</code> (CLI, MCP server flag, or <code>build_graph(profiles=...)</code>) overrides; else
+<code>spring.profiles.active</code>, then <code>spring.profiles.default</code> from <code>application.yml</code>/<code>.yaml</code>/<code>.properties</code>
+found under any <code>src/main/resources</code> (else at the repo root); else Spring&#39;s implicit <code>default</code>.
+<code>spring.profiles.include</code> is added and <code>spring.profiles.group.&lt;name&gt;</code> is expanded recursively. Only base
+documents count: in multi-document files (<code>---</code> / <code>#---</code>) a document with
+<code>spring.config.activate.on-profile</code> (or legacy <code>spring.profiles</code>) is profile-specific, and Spring Boot 2.4+
+ignores/forbids these keys there; <code>application-&lt;profile&gt;.yml</code> files are not read for the same reason.
+The result (active, requested, source file+key, config files, groups, mode) is stored in graph meta and
+shown by <code>stats</code> / MCP <code>graph_stats</code> / <code>build</code>.</p>
+<p><code>@Profile</code> values are evaluated with Spring&#39;s <code>Profiles.of</code> syntax (<code>!</code>, <code>&amp;</code>, <code>|</code>, parentheses; several
+values = OR). A bean is active when its declaring <code>@Configuration</code> class&#39;s <code>@Profile</code> AND its own
+<code>@Profile</code> are true. Inactive beans keep their nodes (property <code>active=false</code>) but are removed from
+candidates <em>before</em> the selection order above, and their own injection points are skipped (property
+<code>injection_skipped</code>), since Spring never creates them. Edges to <code>@Profile</code> beans get <code>; profile=&lt;active&gt;</code>.
+If beans of the requested type exist but none is active → unresolved <code>inject</code>,
+<code>no in-repo bean for active profile (likely auto-configured)</code>. An unparsable expression leaves the bean as a
+candidate with <code>; profile=unparsed</code>. <code>@Conditional*</code> is still not evaluated (<code>; conditional</code>).
+<code>--all-profiles</code> turns evaluation off and reproduces phase 3 (including the <code>same-profile</code> tie-break).
+Effect on multi-agent-demo (<code>docs/validation/profiles_eval.txt</code>): default (mock from
+<code>spring.profiles.default</code>) 20 edges all EXACT; <code>--profiles mixed</code> 20 all EXACT; <code>--profiles openai</code> 17 EXACT +
+1 unresolved (Spring AI auto-configured <code>ChatModel</code>); <code>--all-profiles</code> 35 (14 EXACT, 21 INFERRED).</p>
+<p>Every <code>injects</code> edge stores <code>reason</code>, shown by CLI <code>beans</code>, MCP <code>list_beans</code> and <code>symbol_context</code>.
+Bean nodes store <code>bean_names</code>, <code>primary</code>, <code>qualifiers</code>, <code>conditional</code>.
+Effect on multi-agent-demo: 65 → 35 injects edges, INFERRED 51 → 21; see
+<code>docs/validation/qualifier_before_after.txt</code> for why the remaining 21 stay INFERRED.</p>
+</li>
+<li><p><strong>Endpoints</strong>: class-level <code>@RequestMapping</code> prefix × method-level
+<code>@GetMapping/@PostMapping/@PutMapping/@DeleteMapping/@PatchMapping/@RequestMapping(method=...)</code>;
+<code>value</code>/<code>path</code>, single or array; <code>@RequestMapping</code> with no method → <code>ANY</code>.
+Python: FastAPI/Flask-2 style <code>@app.get(&quot;/x&quot;)</code>, <code>@router.post(...)</code>, Flask <code>@app.route(..., methods=[...])</code>.</p>
+</li>
+<li><p><strong>Kafka</strong>: <code>@KafkaListener(topics = &quot;a&quot; | {&quot;a&quot;,&quot;b&quot;} | CONSTANT)</code> → <code>consumes</code>; class-level
+<code>@KafkaListener</code> + <code>@KafkaHandler</code> methods → <code>consumes</code>; <code>@SendTo(&quot;t&quot;)</code> → <code>produces</code>;
+<code>x.send(&quot;t&quot;, ...)</code> / <code>sendDefault</code> where <code>x</code>&#39;s declared type is <code>KafkaTemplate</code> /
+<code>ReactiveKafkaProducerTemplate</code> / <code>KafkaOperations</code> → <code>produces</code>. Topic must be a string literal or
+a <code>static final String</code> constant in the repo; otherwise an unresolved <code>produce</code> entry.</p>
+</li>
+<li><p><code>path</code> follows <code>exposes</code> and <code>consumes</code> backwards, so a path can go
+<em>endpoint → controller → service → topic → listener</em> (see <code>tests/test_java.py::test_path_through_kafka</code>).</p>
+</li>
+</ul>
+<h2 id="7b-integrations-outbound-http-db-mcp-llm-phase-5">7b. Integrations: outbound HTTP, DB, MCP, LLM (phase 5)</h2>
+<p>Java and Python only. Same pattern as Kafka topics / endpoints: a target node per thing outside the code
+(endpoint, table, server, tool, model) and an edge from the method that touches it, with EXACT/INFERRED and a reason.
+EXACT keeps its meaning: the tool proved it (types from declarations/imports, literal or constant values), not
+that it is what runs in production.</p>
+<p><strong>Values.</strong> URLs, SQL and model names are rendered from string literals, <code>static final</code> constants / module constants,
+<code>+</code> concatenation and f-strings; <code>@Value(&quot;${key}&quot;)</code> fields/parameters become <code>${key}</code> and are resolved against
+<code>application*.yml/.properties</code> (values per profile go to <code>config_values</code> / the reason); <code>os.getenv(&quot;X&quot;, &quot;d&quot;)</code> becomes
+<code>${env:X:-d}</code> and <code>d</code> is used as the model name; anything else stays as <code>{expr}</code>. Nothing is guessed.</p>
+<p><strong>Java</strong> (in the linker, so receiver types come from the existing resolution). The parser now records raw argument text
+(<code>argt</code>, first 4 args, 300 chars) and whether a call is the head of a chain (<code>outer</code>). For each chain head the chain is
+flattened (<code>web.get().uri(X).retrieve()</code> → root <code>web</code>: WebClient, items get/uri/retrieve) and matched by root type:
+RestTemplate (<code>getForObject</code>… / <code>exchange(url, HttpMethod.X)</code>), WebClient / RestClient (verb item + <code>uri(...)</code>, or
+<code>baseUrl</code>/<code>create</code>), <code>HttpRequest.newBuilder(URI)</code>/<code>.uri()</code> + <code>GET()/POST()</code>, OkHttp <code>Request.Builder().url()</code>;
+JdbcTemplate / NamedParameterJdbcTemplate / JdbcClient (SQL arg), EntityManager (<code>createQuery</code>/<code>createNativeQuery</code>
+text; <code>find(X.class)</code>/<code>persist(param)</code> → entity table), MongoTemplate; <code>ServerParameters.builder(cmd).args(...)</code>,
+SSE/streamable transports, <code>McpSyncClient.callTool(new CallToolRequest(&quot;name&quot;))</code>; provider chat model / options
+classes (<code>OpenAiChatModel</code>, <code>AnthropicChatOptions</code>, LangChain4j <code>*ChatModel</code> …) with <code>.model(...)</code>/<code>.modelName(...)</code>;
+<code>ChatClient.prompt()...call()</code> / <code>ChatModel.call()</code>. Declarations: <code>@Entity</code>/<code>@Table</code>/<code>@Document</code> (default name =
+snake_case, INFERRED), repositories (<code>extends JpaRepository&lt;E, ID&gt;</code> and 15 other Spring Data bases) incl. <code>@Query</code>
+(JPQL entity names mapped to tables, path joins like <code>join p.items</code> ignored) and derived query methods, plus every
+caller of a repository method (inherited <code>save</code>/<code>findById</code> too); <code>@FeignClient</code> / <code>@HttpExchange</code> interfaces
+(name/url/path + mapping annotations; no url → <code>lb://&lt;name&gt;</code>); <code>@McpTool</code> and <code>@Tool</code> (MCP tool when an MCP server
+starter/config exists, else <code>llm_tool</code>); classes whose supertypes (transitively) include <code>ChatModel</code>.
+One hop of data flow: when a model is a parameter of a private helper (<code>openAiCompatible(key, url, path, model)</code>),
+the values passed by its callers in the same class are used. Config: <code>spring.ai.&lt;provider&gt;.chat.options.model</code>
+(+ ollama/azure variants, <code>langchain4j.*.model-name</code>) → <code>llm_model</code> with the file and profile;
+<code>spring.ai.model.chat</code> per profile; <code>spring.ai.mcp.client.{stdio,sse,streamable-http}.connections.*</code> (and a
+<code>servers-configuration</code> JSON) → <code>mcp_server</code>; <code>spring.ai.mcp.server.name</code>; <code>spring.datasource.url</code> (and r2dbc/mongo/redis)
+→ <code>datastore</code>. Unqualified <code>ChatModel</code>/<code>ChatClient.Builder</code> parameters of beans get INFERRED <code>configures_llm</code> edges
+to the config models, filtered by the class&#39;s <code>@Profile</code> text. Build files (pom.xml, build.gradle, requirements.txt,
+pyproject.toml) are scanned for AI/DB/HTTP dependency names (reported, not turned into nodes).</p>
+<p><strong>Python</strong> (<code>py_integrations.py</code>, during parsing, so cached). Import aliases are expanded (<code>from openai import OpenAI</code>),
+variables/<code>self.x</code> attributes are typed by constructor calls (<code>httpx.Client()</code>, <code>sqlite3.connect()</code>, <code>OpenAI()</code>,
+<code>FastMCP(&quot;x&quot;)</code>, <code>ClientSession(...)</code>, <code>ChatOpenAI(model=...)</code> …, incl. <code>with ... as x</code>), and calls are matched:
+requests/httpx module functions and client methods (relative paths joined with <code>base_url</code>), aiohttp session methods,
+<code>urllib.request.urlopen</code>/<code>Request</code>; <code>execute/executemany/executescript</code> on typed connections/cursors (EXACT) or with
+SQL-looking text on any receiver (INFERRED), <code>sqlalchemy.text</code>, <code>session.query/select(Model)</code> → <code>__tablename__</code>,
+pymongo <code>client[&quot;db&quot;][&quot;coll&quot;].op()</code>, Django <code>Model.objects.*</code> and <code>models.Model</code> classes (<code>&lt;app&gt;_&lt;model&gt;</code> default);
+<code>FastMCP/MCPServer(&quot;name&quot;)</code> + <code>@x.tool()</code> (also inside factory functions), <code>StdioServerParameters</code>, <code>stdio_client</code>,
+<code>sse_client</code>/<code>streamablehttp_client</code>, <code>session.call_tool(&quot;name&quot;)</code>; OpenAI/Anthropic/google-genai/Mistral/Groq/Cohere
+clients (<code>chat.completions.create</code>, <code>responses.create</code>, <code>messages.create</code>, <code>models.generate_content</code> …),
+LangChain chat model classes and <code>init_chat_model(&quot;provider:model&quot;)</code>, <code>litellm.completion(model=&quot;provider/model&quot;)</code>,
+<code>ollama.chat</code>. Raw HTTP to <code>/api/chat</code>, <code>/chat/completions</code>, <code>/v1/messages</code>, <code>:generateContent</code> adds an INFERRED
+<code>calls_llm</code> (model from a <code>&quot;model&quot;</code> key in a dict in the same function).</p>
+<p><strong>Agent tools / CLI.</strong> <code>list_external_calls</code> (grouped by host), <code>list_db_access</code> (per table: mapped by, accessors,
+max 12 per table + <code>access_more</code>), <code>list_mcp_connections</code> (servers with transport/command/url, tools with
+exposed_by/called_by), <code>list_llm_usage</code> (models with config source, <code>configured_by</code>, <code>called_by</code>;
+<code>injected_model_candidates</code> once; <code>spring.ai.model.chat</code> per profile; AI build deps). Same token-lean rules as the
+other tools: compact JSON, repeated sites of one caller grouped as <code>file:12,30</code>, <code>filter</code> + <code>limit</code>,
+<code>truncated</code>; call sites in test sources are hidden by default (<code>test_sites_hidden</code> count, <code>tests=true</code> shows them).
+CLI: <code>codegraph http|db|mcp|llm [filter]</code>, <code>codegraph integrations [filter] --json</code>. <code>find_path</code> can now end at a table,
+endpoint, server or model (<code>codegraph path OrderService.place orders</code>).</p>
+<h2 id="8-storage-and-incremental-strategy">8. Storage and incremental strategy</h2>
+<p>SQLite tables: <code>files(path, lang, hash, size, facts, parsed_at)</code>, <code>nodes</code>, <code>edges</code>, <code>unresolved</code>,
+<code>meta</code> (last build report, parser version, repo path). Indexes on edge src/dst and node names.</p>
+<p>Build steps:</p>
+<ol>
+<li>Walk the repo (skipping excluded dirs), read each <code>.java</code>/<code>.py</code>, sha256 it.</li>
+<li>Parse only files whose hash differs from the stored one (new or changed); delete rows for
+removed files.</li>
+<li>Link everything from cached facts, then replace <code>nodes</code>/<code>edges</code>/<code>unresolved</code> in one transaction.</li>
+<li>Print timing for each phase.</li>
+</ol>
+<p>Safety rules: if the parser source code changes (hash of <code>java_parser.py</code> + <code>py_parser.py</code>) or the DB
+was built for another repo, the file cache is cleared and everything is re-parsed.</p>
+<p>Why re-link everything? A change in one file (e.g. a field type, a new subclass, a new <code>@Bean</code>)
+can change how calls in <em>other</em> files resolve. Re-linking from cached facts is always correct and
+costs milliseconds at this size. Per-file re-linking with a dependency index is on the roadmap
+for very large repos.</p>
+<h2 id="9-cli">9. CLI</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>command</th>
+<th>what</th>
+</tr>
+</thead><tbody><tr>
+<td><code>build &lt;repo&gt; [--exclude DIR]</code></td>
+<td>build / incremental rebuild, prints counts and timings</td>
+</tr>
+<tr>
+<td><code>stats</code></td>
+<td>counts by node kind, relation, confidence; unresolved by reason; last build</td>
+</tr>
+<tr>
+<td><code>calls &lt;symbol&gt;</code></td>
+<td>callees with confidence + file:line, then unresolved calls with reason</td>
+</tr>
+<tr>
+<td><code>who-calls &lt;symbol&gt;</code></td>
+<td>proven callers; count of unresolved same-name calls</td>
+</tr>
+<tr>
+<td><code>path &lt;a&gt; &lt;b&gt;</code></td>
+<td>shortest dependency path (calls, injects, instantiates, contains, endpoint/topic flow)</td>
+</tr>
+<tr>
+<td><code>beans</code></td>
+<td>beans and <code>@Bean</code> methods with their injections</td>
+</tr>
+<tr>
+<td><code>endpoints</code></td>
+<td>HTTP endpoints → handler</td>
+</tr>
+<tr>
+<td><code>topics</code></td>
+<td>Kafka topics → producers, consumers</td>
+</tr>
+<tr>
+<td><code>search &lt;text&gt;</code></td>
+<td>name/qualified-name search</td>
+</tr>
+<tr>
+<td><code>export --json</code></td>
+<td>the whole graph</td>
+</tr>
+<tr>
+<td><code>http [filter]</code> / <code>db [filter]</code> / <code>mcp [filter]</code> / <code>llm [filter]</code></td>
+<td>integration targets with every edge that reaches them (phase 5)</td>
+</tr>
+<tr>
+<td><code>integrations [filter]</code></td>
+<td>all four at once (best with <code>--json</code>)</td>
+</tr>
+</tbody></table></div>
+<p>Global: <code>--db PATH</code> (or <code>$CODEGRAPH_DB</code>, default <code>./codegraph.db</code>), <code>--json</code> (anywhere on the line).</p>
+<h2 id="9a-mcp-server-phase-2">9a. MCP server (phase 2)</h2>
+<p><code>codegraph-mcp [--db PATH] [--repo DIR]</code> (or <code>python -m codegraph.mcp_server</code>) starts an MCP server on
+stdio using the official <code>mcp</code> Python SDK. The SDK installed here is mcp 2.3.0, where the high-level
+class formerly called <code>FastMCP</code> is named <code>MCPServer</code>; the code imports <code>MCPServer</code> and falls back to
+<code>mcp.server.fastmcp.FastMCP</code> on mcp 1.x. With <code>--repo</code>, the graph is built/refreshed incrementally
+before serving (a log line goes to stderr; stdout is reserved for the protocol).</p>
+<p>Tools: <code>build_graph</code>, <code>graph_stats</code>, <code>search_symbols</code>, <code>who_calls</code>, <code>calls</code>, <code>unresolved_calls</code>,
+<code>find_path</code>, <code>list_beans</code>, <code>list_endpoints</code>, <code>list_topics</code>, <code>symbol_context</code>, and (phase 5)
+<code>list_external_calls</code>, <code>list_db_access</code>, <code>list_mcp_connections</code>, <code>list_llm_usage</code>. Server <code>instructions</code>
+explain symbols, <code>file:line</code>, EXACT vs INFERRED and unresolved calls to the LLM.</p>
+<p>Token-lean output rules (in <code>agent_api.py</code>):</p>
+<ul>
+<li>compact JSON (no whitespace);</li>
+<li>repeated call sites to the same target are grouped: <code>{&quot;symbol&quot;, &quot;conf&quot;, &quot;def&quot;: &quot;file:line&quot;, &quot;lines&quot;: [..]}</code>;
+<code>lines</code> are in the queried symbol&#39;s file (callees) or the caller&#39;s own file (callers), so file paths
+are not repeated; <code>in_file</code>/<code>sites</code> only appear when that is not true; <code>rel</code> is omitted when it is <code>calls</code>;</li>
+<li>every list tool has a <code>limit</code> and reports <code>truncated</code> when it cut results;</li>
+<li>ambiguous symbols return at most 10 matches (3 for <code>symbol_context</code>) plus a <code>note</code>.</li>
+</ul>
+<p>Measured on multi-agent-demo through the MCP client (<code>docs/validation/mcp_demo.txt</code>):
+<code>calls(&quot;PlannerAgent.run&quot;)</code> = 3,453 characters for 24 targets / 60 call sites
+(the first ungrouped version was 7,269 characters); <code>who_calls(&quot;Sandbox.write&quot;)</code> = 549;
+<code>symbol_context(&quot;CoderAgent.implement&quot;)</code> = 1,759 incl. a 13-line snippet (1,936 after phase 3 added injection reasons; 1,708 after phase 4, default profile mock).</p>
+<h2 id="10-comparison-with-graphify-on-planneragent-run-multi-agent-demo">10. Comparison with Graphify on <code>PlannerAgent.run()</code> (multi-agent-demo)</h2>
+<p>Graphify&#39;s stored graph (<code>/workspace/graphify-demo/multi-agent-demo/graphify-out/graph.json</code>) for
+<code>PlannerAgent.run()</code>: 4 <code>calls EXTRACTED</code> (banner, log, oneLine, ensureTestsRan), 8 <code>calls INFERRED 0.85</code>
+(fix, rerun, reset, write, root, implement, writeAndRunTests, summary), 1 <code>references</code> (AgentState),
+3 unresolved calls in metadata (prompt, stream, valueOf).</p>
+<p>codegraph, same method (<code>codegraph calls PlannerAgent.run</code>, full output in
+<code>docs/validation/planner_run_calls.txt</code>):</p>
+<ul>
+<li>60 resolved call sites → <strong>24 distinct targets, all EXACT</strong>: <code>AgentLog.banner</code>, <code>AgentLog.log</code>,
+<code>AgentModels.description</code>, <code>AgentState.setRequirement/setStatus/recordFile/getPlan/setPlan/getIteration/nextIteration/getFiles</code>,
+<code>Sandbox.reset/write/root</code>, <code>CoderAgent.oneLine/implement/fix</code>, <code>TesterAgent.writeAndRunTests/rerun</code>,
+<code>PlannerAgent.ensureTestsRan</code>, <code>TestRunResult.passed/output/total/summary</code> (record accessors).</li>
+<li>All 12 Graphify call targets are included; the 8 Graphify called INFERRED are EXACT here
+because the field types are declared.</li>
+<li>26 unresolved call sites, each with a reason: Spring AI <code>ChatClient</code> chain (<code>prompt().user().call().content()</code>),
+<code>java.util.List/Map</code>, <code>String</code>, <code>Path</code>, stream chains, and lambda parameter <code>l</code>.</li>
+<li>Not produced by codegraph: Graphify&#39;s <code>references</code> edge to the return type <code>AgentState</code>
+(codegraph keeps the return type as a node property, not an edge).</li>
+</ul>
+<p>Graphify features codegraph does not have: many more languages, LLM-based semantic extraction from
+docs/images, community detection, HTML graph view, MCP server.</p>
+<h2 id="11-measured-numbers-2026-10-28-this-box">11. Measured numbers (2026-10-28, this box)</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>repo</th>
+<th>files</th>
+<th>nodes</th>
+<th>edges</th>
+<th>unresolved refs</th>
+<th>cold build</th>
+<th>rebuild, no changes</th>
+</tr>
+</thead><tbody><tr>
+<td>multi-agent-demo</td>
+<td>29 (25 Java, 4 Python)</td>
+<td>228</td>
+<td>514</td>
+<td>509</td>
+<td>33.1 ms (parse 19.2)</td>
+<td>13.8–15.1 ms (parse 0, link ~8.5)</td>
+</tr>
+<tr>
+<td>ai-payment-assistant</td>
+<td>12 Python</td>
+<td>72</td>
+<td>143</td>
+<td>207</td>
+<td>24.9 ms (parse 21.6)</td>
+<td>3.8–6.4 ms</td>
+</tr>
+</tbody></table></div>
+<p>Times are the in-process <code>total</code> reported by <code>codegraph build</code>; whole-process wall time incl.
+Python start-up was 0.066 s for the multi-agent-demo no-change rebuild. Both repos are tiny, so
+these numbers say little about large repos. Graphify was not re-timed.</p>
+<h3 id="phase-5-numbers-2026-10-29-this-box">Phase 5 numbers (2026-10-29, this box)</h3>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>repo</th>
+<th>nodes / edges before → after</th>
+<th>integration nodes</th>
+<th>integration edges</th>
+<th>cold build before → after</th>
+<th>no-change rebuild before → after</th>
+</tr>
+</thead><tbody><tr>
+<td>multi-agent-demo</td>
+<td>228 / 469 → 247 / 494</td>
+<td>11 llm_model, 8 llm_tool</td>
+<td>10 configures_llm, 7 calls_llm, 8 exposes_tool</td>
+<td>48.9 → 82.7 ms</td>
+<td>15.0–17.1 → 29.5–34.5 ms</td>
+</tr>
+<tr>
+<td>ai-payment-assistant</td>
+<td>72 / 143 → 79 / 150</td>
+<td>3 llm_model, 2 llm_client, 1 http_endpoint</td>
+<td>3 calls_llm, 2 configures_llm, 1 calls_http</td>
+<td>27.9 → 54.9 ms</td>
+<td>4.1–5.8 → 5.3–7.4 ms</td>
+</tr>
+<tr>
+<td>shree-anandam-storefront/backend</td>
+<td>1,574 / 2,683 → 1,602 / 2,860</td>
+<td>18 db_table, 2 datastore, 5 http_endpoint, 3 external_service</td>
+<td>151 queries_db, 16 maps_to, 5 calls_http</td>
+<td>177.0 → 221.7 ms</td>
+<td>86.6–108.6 → 118.0–134.1 ms</td>
+</tr>
+</tbody></table></div>
+<p>Timings: one cold build + 3 no-change rebuilds per version, same session, HEAD-before-phase-5 run from a
+git worktree (<code>/tmp/meas.py</code>); single runs, noisy. The link step roughly doubles (config scan 5–11 ms + receiver typing of every chain head). Tool output sizes
+(o200k_base tokens, test sources hidden) are in <code>docs/validation/integrations_*.txt</code>; e.g. <code>list_llm_usage</code> on
+multi-agent-demo = 1,832 tokens, <code>list_db_access</code> on the storefront backend = 4,631 tokens for 18 tables / ~150 sites.</p>
+<h2 id="12-limitations">12. Limitations</h2>
+<ul>
+<li>Java: no generics inference (<code>List&lt;Foo&gt;.get(0).bar()</code> is unresolved), no lambda parameter types,
+no JDK/library method knowledge (so no return types for external chains like <code>ChatClient</code>),
+no Lombok-generated getters/setters, block scoping is flattened per method, anonymous-class
+bodies are attributed to the enclosing method, overloads are chosen by argument count only.</li>
+<li>Interface calls point at the interface method; there are no automatic &quot;may dispatch to
+implementation X&quot; edges (implementations are linked via <code>implements</code>).</li>
+<li>Spring: <code>@Qualifier</code>, <code>@Primary</code>, bean names/aliases, name fallback (phase 3) and <code>@Profile</code> (phase 4) are
+handled. Profile detection reads only <code>application.{yml,yaml,properties}</code> base documents: it does not see
+<code>SPRING_PROFILES_ACTIVE</code> / <code>-Dspring.profiles.active</code> / command-line args, <code>spring.config.import</code>,
+<code>bootstrap.yml</code>, <code>@ActiveProfiles</code> in tests, or profiles set programmatically; use <code>--profiles</code> for those.
+Several modules&#39; config files are read in walk order and the first <code>active</code>/<code>default</code> wins.
+<code>@Conditional*</code> / <code>@ConditionalOn*</code> are NOT evaluated (only recorded). Beans from auto-configuration
+or libraries are invisible (e.g. Spring AI&#39;s <code>ChatModel</code>), so an in-repo candidate may be reported where the
+runtime provider is external. Not handled: <code>@Order</code>/<code>@Priority</code> ordering, generic type matching
+(<code>Repository&lt;Order&gt;</code> vs <code>Repository&lt;User&gt;</code> are the same type to codegraph), <code>@Resource(name=...)</code> by-name
+semantics, <code>@Lookup</code>, <code>@Fallback</code>, meta-annotated stereotypes (custom <code>@MyService</code>), component-scan
+boundaries, XML config, <code>@Value</code> / <code>application.yml</code> resolution, Kotlin.</li>
+<li>Kafka: only literal / constant topics; no <code>${...}</code> placeholders resolved; no Spring Cloud Stream;
+Python Kafka clients not detected.</li>
+<li>Python: dynamic dispatch, decorators that wrap functions, <code>getattr</code>, monkey patching, and
+untyped parameters are unresolved; Protocol/ABC calls point at the protocol method.</li>
+<li>The link step is global (fine at thousands of files, not yet tuned for very large monorepos).</li>
+<li>Integrations (phase 5): pattern based, no data-flow beyond one same-class hop: a URL/SQL/model built in another
+method, passed through fields set at runtime, read from <code>Environment</code>/<code>@ConfigurationProperties</code> classes, or
+assembled with <code>StringBuilder</code> stays <code>{x}</code>. Tables come from a regex over SQL/JPQL (no SQL parser: CTE names,
+sub-selects and unusual syntax can add or miss names). Spring Data: generic-type entity from the <code>extends</code> clause
+only; <code>@Query</code> SpEL and named queries not expanded. Feign without <code>url</code> shows <code>lb://&lt;name&gt;</code>. Spring AI: which
+<code>ChatModel</code> bean feeds a <code>ChatClient</code> is not followed through the bean graph, so <code>ChatClient</code> call sites point at
+<code>?/(injected ChatClient)</code> with all candidates; provider auto-configuration is inferred from <code>spring.ai.*</code> keys, not
+from the classpath. <code>@Tool</code> vs MCP server is decided per repo, not per bean. Python: receivers typed only by
+constructor calls in the same file (a client returned from another module is untyped → only SQL-looking text is
+caught, INFERRED); no Celery/Kafka/gRPC/websocket clients; Django default table names assume the app label is the
+parent package. Kotlin, Go, TypeScript not covered. Test sources are included in the graph (hidden by default
+only in the list_* agent tools).</li>
+<li>MCP server: stdio only, one graph DB per server process, no file watching (the agent must call
+<code>build_graph</code> after edits), tool outputs are JSON text (not MCP structured output schemas).</li>
+</ul>
+<h2 id="13-roadmap">13. Roadmap</h2>
+<ol>
+<li><del><strong>MCP server</strong> exposing <code>who_calls</code>, <code>calls</code>, <code>path</code>, <code>beans</code>, <code>endpoints</code>, <code>topics</code>, <code>search</code>
+as tools for Claude Code / Cursor</del> — <strong>done in phase 2</strong> (<code>codegraph-mcp</code>, 11 tools, see 9a; 15 after phase 5).
+Next: multi-repo servers, auto-refresh on file change, MCP resources for files.</li>
+<li><strong>Precise Java option</strong>: JavaParser <code>JavaSymbolSolver</code> or an LSP (Eclipse JDT LS) backend with
+the Maven/Gradle classpath, to resolve generics, lambdas, library return types and Lombok.</li>
+<li>Per-file incremental linking with a reverse dependency index for big repos; <code>watch</code> mode.</li>
+<li>Spring: evaluate <code>@Profile</code> against a chosen active-profile set (<code>--profile mock</code>) and
+<code>spring.profiles.default</code> from <code>application.yml</code>, which would turn most remaining INFERRED injects EXACT.</li>
+<li>More frameworks: Spring Cloud Stream, <code>@Scheduled</code>, <del>JPA repositories, Feign clients, WebClient/RestTemplate
+calls</del> (done in phase 5, plus DB/MCP/LLM), FastAPI dependencies, Celery,
+Python Kafka clients, <code>application.yml</code> placeholder resolution.</li>
+<li>HTML visualisation (vis.js/cytoscape) of a subgraph around a symbol.</li>
+<li>More languages: Kotlin and TypeScript (tree-sitter grammars exist).</li>
+</ol>
+</article></div></div>
+<footer><div class="wrap"><p><a href="../index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+<script src="../assets/mermaid.min.js"></script>
+<script>if(window.mermaid){mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"neutral"});mermaid.run({querySelector:"pre.mermaid"}).catch(function(e){console.warn(e)});}</script>
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Database Internals — Isolation, MVCC, Locks, Indexes (PostgreSQL) — Interview Essentials · Study Hub</title>
+<meta name="description" content="Database isolation levels, MVCC, locking and index design for backend interviews, grounded in PostgreSQL docs.">
+<link rel="stylesheet" href="assets/ie.css">
+</head>
+<body>
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../index.html">⌂ Study Hub</a> / <a href="index.html">Interview Essentials</a></p>
+<p class="kicker">Interview Essentials · Data</p>
+<h1>Database Internals — Isolation, MVCC, Locks, Indexes (PostgreSQL)</h1>
+<p class="lede">Fintech interviews mein "do parallel debit" aur "query slow hai" wale sawaal pakke aate hain. Ye page PostgreSQL ke official behaviour ke saath isolation, MVCC, locking aur indexing ek jagah deta hai.</p>
+<p class="meta">Written 1 Dec 2026 for the Study Hub · Version numbers are linked to official docs at the bottom.</p>
+</div></header>
+<div class="wrap layout">
+<main>
+
+<h2 id="anomalies">Pehle anomalies samjho, phir isolation levels</h2>
+<div class="tw"><table><thead><tr><th>Anomaly</th><th>Kya hota hai</th><th>Payments example</th></tr></thead><tbody><tr><td>Dirty read</td><td>Doosre ka uncommitted data padh liya</td><td>Rollback hone wala credit dikh gaya</td></tr><tr><td>Non-repeatable read</td><td>Same row do baar padhi, beech mein kisi ne update+commit kiya</td><td>Balance check aur debit ke beech balance badal gaya</td></tr><tr><td>Phantom read</td><td>Same query (range) dobara chalayi, nayi rows aa gayi</td><td>"Aaj ke transfers ka sum" do baar alag</td></tr><tr><td>Lost update</td><td>Do txn ne same value padhi, dono ne likha, ek ka update gaya</td><td>Do parallel debits, ek hi minus hua</td></tr><tr><td>Write skew</td><td>Do txn alag rows update karte hain, par combined rule toot jaata hai</td><td>"Kam se kam 1 approver on-duty" — dono ne apna off kar diya</td></tr></tbody></table></div>
+
+<h2 id="iso">PostgreSQL isolation levels (official behaviour)</h2>
+<div class="tw"><table><thead><tr><th>Level</th><th>Dirty read</th><th>Non-repeatable</th><th>Phantom</th><th>Serialization anomaly</th></tr></thead><tbody><tr><td>Read Uncommitted (PG mein Read Committed jaisa hi)</td><td>Not possible in PG</td><td>Possible</td><td>Possible</td><td>Possible</td></tr><tr><td><b>Read Committed</b> (PG default)</td><td>Not possible</td><td>Possible</td><td>Possible</td><td>Possible</td></tr><tr><td>Repeatable Read</td><td>Not possible</td><td>Not possible</td><td>Not possible in PG (standard allows)</td><td>Possible</td></tr><tr><td>Serializable (SSI)</td><td>Not possible</td><td>Not possible</td><td>Not possible</td><td>Not possible</td></tr></tbody></table></div>
+<ul><li>PostgreSQL ka <b>default Read Committed</b> hai: har <i>statement</i> ko naya snapshot milta hai.</li><li>Repeatable Read pe poore transaction ka ek snapshot; concurrent update hua to aapka UPDATE <code>could not serialize access due to concurrent update</code> (SQLSTATE 40001) se fail ho sakta hai — <b>retry karna app ka kaam</b>.</li><li>Serializable (SSI) write skew bhi pakadta hai, par serialization failures aate hain → retry loop zaroori.</li><li>MySQL InnoDB ka default <b>REPEATABLE READ</b> hai (aur woh next-key/gap locks use karta hai) — interview mein "default kya hai" DB ke saath bolo.</li></ul>
+<div class="box pit"><b>Classic trap</b><p>"Read Committed pe <code>SELECT balance</code> phir app mein check phir <code>UPDATE</code>" = lost update / overdraft race. Fix neeche dekho.</p></div>
+
+<h2 id="mvcc">MVCC — readers writers ko block nahi karte</h2>
+<pre class="ascii">row versions (PostgreSQL heap tuples)
+┌──────────────┬────────┬────────┬──────────┐
+│ account=42   │ xmin   │ xmax   │ balance  │
+├──────────────┼────────┼────────┼──────────┤
+│ version 1    │ 100    │ 205    │ 1000     │  &lt;- visible to snapshots taken before txn 205 committed
+│ version 2    │ 205    │  -     │  700     │  &lt;- visible to snapshots after 205 committed
+└──────────────┴────────┴────────┴──────────┘
+UPDATE = new version + old version marked dead (xmax). VACUUM later reclaims dead versions.</pre>
+<ul><li>Har txn ek <b>snapshot</b> dekhta hai — kaunse txn ids committed the. Isliye plain SELECT kabhi row lock ka wait nahi karta.</li><li>Writers abhi bhi same row pe ek-doosre ko block karte hain (row lock).</li><li>Long-running transactions VACUUM ko rokte hain → table/index <b>bloat</b>; "idle in transaction" sessions production mein dhoondho.</li><li>Autovacuum tune karo high-churn tables pe; transaction ID wraparound se bachne ke liye bhi VACUUM zaroori hai.</li></ul>
+
+<h2 id="locks">Locking tools jo daily kaam aate hain</h2>
+<pre><code class="language-sql">-- 1) Atomic conditional update: no read-then-write race (best for counters/balances)
+UPDATE account SET balance = balance - :amt
+ WHERE id = :id AND balance &gt;= :amt;          -- 0 rows updated =&gt; insufficient funds
+
+-- 2) Pessimistic: lock the row for the rest of the txn
+SELECT * FROM account WHERE id = :id FOR UPDATE;          -- waits if locked
+SELECT * FROM account WHERE id = :id FOR UPDATE NOWAIT;   -- error instead of wait
+
+-- 3) Job queue without double-processing (many workers)
+SELECT id FROM payout_job
+ WHERE status = 'PENDING'
+ ORDER BY created_at
+ LIMIT 10
+ FOR UPDATE SKIP LOCKED;                                  -- each worker gets different rows
+
+-- 4) Idempotency: let the DB enforce uniqueness
+CREATE UNIQUE INDEX ux_payment_idem ON payment(merchant_id, idempotency_key);</code></pre>
+<pre><code class="language-java">// Optimistic locking with JPA: version column, retry on conflict
+@Entity
+class Account {
+    @Id Long id;
+    long balance;
+    @Version long version;          // UPDATE ... WHERE id=? AND version=?
+}
+// On conflict Spring throws ObjectOptimisticLockingFailureException -&gt; retry or return 409</code></pre>
+<div class="tw"><table><thead><tr><th>Approach</th><th>Best when</th><th>Cost</th></tr></thead><tbody><tr><td>Atomic UPDATE with condition</td><td>Single-row invariant (balance, stock)</td><td>Cheapest, no extra round trip</td></tr><tr><td>Optimistic (@Version)</td><td>Conflicts rare, user-facing edits</td><td>Retry logic; wasted work on conflict</td></tr><tr><td>Pessimistic (FOR UPDATE)</td><td>Conflicts frequent, multi-step logic on one row</td><td>Lock waits, deadlock risk — keep txn short</td></tr><tr><td>Serializable</td><td>Complex multi-row invariants (write skew)</td><td>Serialization failures → retry</td></tr></tbody></table></div>
+<p>Deadlocks: PostgreSQL detect karke ek txn ko abort karta hai (<code>deadlock detected</code>). Prevent: rows ko hamesha same order mein lock karo (e.g. smaller account id pehle).</p>
+
+<h2 id="indexes">Indexes — jo interview mein poochte hain</h2>
+<ul><li><b>B-tree</b> (default): equality + range + ORDER BY. Composite index <code>(a, b, c)</code> <i>leftmost prefix</i> rule: <code>a</code>, <code>a,b</code>, <code>a,b,c</code> pe kaam karta hai; sirf <code>b</code> pe generally nahi.</li><li>Column order: pehle equality columns, phir range/sort column. e.g. <code>WHERE user_id=? AND created_at &gt; ? ORDER BY created_at</code> → index <code>(user_id, created_at)</code>.</li><li><b>Covering / index-only scan</b>: PostgreSQL <code>INCLUDE (col)</code> se extra columns index mein — table visit kam (visibility map pe depend).</li><li><b>Partial index</b>: <code>WHERE status = 'PENDING'</code> — chhota, fast index for hot subset.</li><li><b>Expression index</b>: <code>lower(email)</code> agar query bhi <code>lower(email)</code> use karti hai.</li><li><b>GIN</b>: jsonb, arrays, full-text. <b>BRIN</b>: bahut badi, naturally ordered tables (time-series) — tiny index.</li><li>Index ka cost: har write pe maintain hota hai; zyada indexes = slow inserts, zyada storage.</li><li>Index use nahi hoga jab: low selectivity (column ki zyada rows match), function lagaya column pe bina expression index, type mismatch/implicit cast, leading wildcard <code>LIKE '%abc'</code>.</li></ul>
+<pre><code class="language-sql">EXPLAIN (ANALYZE, BUFFERS)
+SELECT * FROM txn WHERE user_id = 42 AND created_at &gt; now() - interval '7 days'
+ORDER BY created_at DESC LIMIT 20;
+-- Read: Seq Scan vs Index Scan, estimated rows vs actual rows (bad stats?),
+-- loops, Buffers shared hit/read, and the slowest node's actual time.</code></pre>
+
+<h2 id="lsm">B-tree vs LSM-tree (Postgres/MySQL vs Cassandra/RocksDB)</h2>
+<div class="tw"><table><thead><tr><th></th><th>B-tree (in-place pages)</th><th>LSM (memtable → SSTables + compaction)</th></tr></thead><tbody><tr><td>Writes</td><td>Random page writes, WAL</td><td>Sequential append, very high write throughput</td></tr><tr><td>Reads</td><td>Predictable, 1 tree lookup</td><td>May check several SSTables (bloom filters help)</td></tr><tr><td>Amplification</td><td>Write amp moderate</td><td>Write amp from compaction; read amp before compaction</td></tr><tr><td>Good for</td><td>OLTP with mixed reads/writes, transactions</td><td>Write-heavy, time-series, wide-row partitions</td></tr></tbody></table></div>
+
+<h2 id="pagination">Pagination: OFFSET vs keyset</h2>
+<pre><code class="language-sql">-- OFFSET: DB still walks &amp; discards 100000 rows -&gt; slow on deep pages, unstable under inserts
+SELECT * FROM txn WHERE user_id = 42 ORDER BY created_at DESC, id DESC LIMIT 20 OFFSET 100000;
+
+-- Keyset (seek): use the last row's sort key as cursor -&gt; constant cost, stable
+SELECT * FROM txn
+ WHERE user_id = 42 AND (created_at, id) &lt; (:lastCreatedAt, :lastId)
+ ORDER BY created_at DESC, id DESC
+ LIMIT 20;</code></pre>
+
+<h2 id="jpa">JPA / Spring Data traps</h2>
+<ul><li><b>N+1</b>: list load kiya, phir har item ke liye lazy association query. Fix: <code>JOIN FETCH</code>, <code>@EntityGraph</code>, ya batch fetching; SQL logs/metrics se pakdo.</li><li><code>@Transactional(readOnly = true)</code> read paths pe; long txns mein remote calls mat karo (connection hold hota hai).</li><li>Batch inserts: <code>hibernate.jdbc.batch_size</code> + IDENTITY generation batching tod deta hai — SEQUENCE use karo.</li><li>Pool sizing: HikariCP wiki ka starting formula <code>connections = (core_count × 2) + effective_spindle_count</code>; bada pool aksar slow karta hai. DB side <code>max_connections</code> ko saare instances × pool size se compare karo.</li><li>Self-invocation se <code>@Transactional</code> apply nahi hota (proxy bypass) — detail: <a href="../system-design-hinglish-site/library/spring-boot/spring-transactional-guide.html">@Transactional deep dive</a>.</li></ul>
+
+<h2 id="scale">Replication &amp; sharding (short)</h2>
+<ul><li>Async read replicas → replication lag → <b>read-your-writes</b> issue. Fix: write ke baad kuch time primary se padho, ya LSN/session-based routing.</li><li>Sharding key choose karo access pattern se (e.g. <code>merchant_id</code>); cross-shard joins/transactions avoid karo; hot keys ke liye split/salt.</li><li>Detail: <a href="../system-design-hinglish-site/library/data-messaging/db-scaling-playbook-microservices.html">DB Scaling Playbook</a>, <a href="../system-design-hinglish-site/library/system-design/multi-region-database-design.html">Database across two regions</a>.</li></ul>
+
+<h2 id="qa">Interview Q&amp;A</h2>
+<p class="qa-note">Sawaal pe click karo, jawab khulega. Pehle khud bolke try karo.</p><details><summary>Do log ek saath same wallet se pay kar rahe hain — overdraft kaise rokoge?</summary><div>Single statement conditional update: <code>UPDATE wallet SET bal = bal - x WHERE id=? AND bal &gt;= x</code>, rows affected check karo. Saath mein ledger entry same transaction mein, aur idempotency key unique constraint se duplicate request rok do. Multi-step logic ho to <code>SELECT … FOR UPDATE</code> short txn mein.</div></details><details><summary>PostgreSQL ka default isolation kya hai, aur Repeatable Read pe kya alag hota hai?</summary><div>Default Read Committed (har statement naya snapshot). Repeatable Read pe poora txn ek snapshot; PG mein phantoms bhi nahi aate; concurrent update pe serialization error (40001) aata hai jise app retry kare.</div></details><details><summary>Write skew kya hai, example do.</summary><div>Do txns ek shared rule ke basis pe alag rows update karte hain; individually valid, combined rule tootta hai (e.g. "min 1 on-call"). Fix: Serializable isolation, ya rule ko ek row/lock pe materialise karo (FOR UPDATE on a parent row).</div></details><details><summary>MVCC kya hai?</summary><div>Har update nayi row version banata hai; har txn apne snapshot ke hisaab se visible version padhta hai. Readers aur writers ek doosre ko block nahi karte. Cost: dead tuples → VACUUM; long txns bloat badhate hain.</div></details><details><summary>Composite index (a,b) hai, query WHERE b=? hai — use hoga?</summary><div>Generally nahi (leftmost prefix). Kuch cases mein planner full index scan kar sakta hai par efficient nahi. b ke liye alag index ya order badlo access pattern ke hisaab se.</div></details><details><summary>Optimistic vs pessimistic locking kab?</summary><div>Conflicts rare + user think-time → optimistic (@Version, retry/409). Conflicts frequent ya critical invariant with short txn → pessimistic FOR UPDATE. Simple counters → atomic UPDATE.</div></details><details><summary>Deep pagination slow kyun hoti hai?</summary><div>OFFSET N ke liye DB N rows padhke phenkta hai. Keyset pagination (last seen sort key se WHERE) constant cost deta hai aur inserts ke time stable rehta hai.</div></details><details><summary>Query slow hai — kaise debug karoge?</summary><div>EXPLAIN (ANALYZE, BUFFERS): estimated vs actual rows (stats stale? ANALYZE), seq scan kyun (missing/unused index, low selectivity), sort/hash spill, N+1 app side. pg_stat_statements se top queries. Phir index/query rewrite, aur test.</div></details>
+<h2 id="related">Related pages in this hub</h2><ul class="related"><li><a href="../system-design-hinglish-site/library/data-messaging/cassandra-sql-nosql-design-handbook.html">Cassandra · SQL · NoSQL handbook</a></li><li><a href="../system-design-hinglish-site/library/data-messaging/db-patterns-animated-microservices.html">DB Patterns, Animated</a></li><li><a href="../system-design-hinglish-site/library/data-messaging/db-scaling-playbook-microservices.html">DB Scaling Playbook</a></li><li><a href="../system-design-hinglish-site/library/spring-boot/spring-transactional-guide.html">@Transactional deep dive</a></li><li><a href="distributed-systems-fundamentals.html">Distributed-systems fundamentals</a> — idempotency, outbox</li></ul><h2 id="sources">Official sources</h2><ol class="sources"><li><a href="https://www.postgresql.org/docs/current/transaction-iso.html" target="_blank" rel="noopener">PostgreSQL docs — Transaction Isolation</a></li><li><a href="https://www.postgresql.org/docs/current/mvcc-intro.html" target="_blank" rel="noopener">PostgreSQL docs — MVCC introduction</a></li><li><a href="https://www.postgresql.org/docs/current/explicit-locking.html" target="_blank" rel="noopener">PostgreSQL docs — Explicit Locking</a></li><li><a href="https://www.postgresql.org/docs/current/sql-select.html" target="_blank" rel="noopener">PostgreSQL docs — SELECT (FOR UPDATE, SKIP LOCKED)</a></li><li><a href="https://www.postgresql.org/docs/current/indexes.html" target="_blank" rel="noopener">PostgreSQL docs — Indexes</a></li><li><a href="https://www.postgresql.org/docs/current/using-explain.html" target="_blank" rel="noopener">PostgreSQL docs — Using EXPLAIN</a></li><li><a href="https://www.postgresql.org/docs/current/routine-vacuuming.html" target="_blank" rel="noopener">PostgreSQL docs — Routine Vacuuming</a></li><li><a href="https://dev.mysql.com/doc/refman/8.4/en/innodb-transaction-isolation-levels.html" target="_blank" rel="noopener">MySQL 8.4 — InnoDB transaction isolation levels</a></li><li><a href="https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing" target="_blank" rel="noopener">HikariCP wiki — About Pool Sizing</a></li></ol>
+</main>
+<nav class="toc" aria-label="On this page"><b>Is page par</b><ol><li><a href="#anomalies">Pehle anomalies samjho, phir isolation levels</a></li><li><a href="#iso">PostgreSQL isolation levels (official behaviour)</a></li><li><a href="#mvcc">MVCC — readers writers ko block nahi karte</a></li><li><a href="#locks">Locking tools jo daily kaam aate hain</a></li><li><a href="#indexes">Indexes — jo interview mein poochte hain</a></li><li><a href="#lsm">B-tree vs LSM-tree (Postgres/MySQL vs Cassandra/RocksDB)</a></li><li><a href="#pagination">Pagination: OFFSET vs keyset</a></li><li><a href="#jpa">JPA / Spring Data traps</a></li><li><a href="#scale">Replication &amp; sharding (short)</a></li><li><a href="#qa">Interview Q&amp;A</a></li><li><a href="#related">Related pages</a></li><li><a href="#sources">Official sources</a></li></ol></nav>
+</div>
+<footer><div class="wrap"><p><a href="index.html">← All Interview Essentials</a> · <a href="../index.html">⌂ Study Hub</a></p></div></footer>
+<!-- study-hub-kit --><script src="../_hub/kit.js" defer></script>
+</body>
+</html>

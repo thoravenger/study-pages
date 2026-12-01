@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring System Design Lab 11 — Old vs new · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">Ready file · Spring System Design Lab · source: repo spring-system-design-lab (bot not identified)</p>
+<h1>Spring System Design Lab 11 — Old vs new</h1>
+<p class="meta">Converted from Markdown (GitHub repo file (thoravenger/spring-system-design-lab, docs/11-old-vs-new.md)), Dec 2026. Text unchanged.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>On this page</strong><ol><li><a href="#1-java-8-21">1. Java 8 -&gt; 21</a></li><li><a href="#2-spring-boot-2-3-4-spring-framework-5-6-7">2. Spring Boot 2 -&gt; 3 -&gt; 4 (Spring Framework 5 -&gt; 6 -&gt; 7)</a></li><li><a href="#3-practices-that-changed">3. Practices that changed</a></li></ol></nav><article class="md-body"><h1 id="11-old-way-vs-new-way">11 - Old way vs new way</h1>
+<p>What changed between the versions you probably used (Java 8/11, Spring Boot 2.x) and what this
+project uses (Java 21, Spring Boot 4 / Spring Framework 7), with the reason for each change.</p>
+<h2 id="1-java-8-21">1. Java 8 -&gt; 21</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Topic</th>
+<th>Old</th>
+<th>New</th>
+<th>Where in this project</th>
+</tr>
+</thead><tbody><tr>
+<td>Data classes</td>
+<td>POJO + equals/hashCode/toString or Lombok</td>
+<td><code>record</code> (16)</td>
+<td>DTOs, <code>Money</code>, events, <code>LabResult</code></td>
+</tr>
+<tr>
+<td>Closed hierarchies</td>
+<td>abstract class + <code>default</code> branches</td>
+<td><code>sealed interface ... permits</code> (17)</td>
+<td><code>TicketState</code>, <code>OrderEvent</code>, <code>PaymentResult</code>, <code>DomainException</code></td>
+</tr>
+<tr>
+<td>Type checks</td>
+<td><code>if (o instanceof X) { X x = (X) o; }</code></td>
+<td><code>if (o instanceof X x)</code> (16)</td>
+<td>everywhere</td>
+</tr>
+<tr>
+<td>Switch</td>
+<td>statement with <code>break</code>, fall-through bugs</td>
+<td>switch expressions (14), pattern matching + record patterns (21), exhaustiveness</td>
+<td><code>Java21Showcase</code>, <code>PlaceOrderSaga</code>, <code>TicketState.of</code></td>
+</tr>
+<tr>
+<td>Multi-line strings</td>
+<td>concatenation</td>
+<td>text blocks (15)</td>
+<td>SQL in <code>OrderQueryService</code>, prompts in tests</td>
+</tr>
+<tr>
+<td>Local types</td>
+<td>explicit types</td>
+<td><code>var</code> (10)</td>
+<td>test code, lambdas</td>
+</tr>
+<tr>
+<td>Collections</td>
+<td><code>list.get(list.size()-1)</code></td>
+<td><code>getFirst/getLast/reversed</code> (21, SequencedCollection)</td>
+<td><code>TransactionAnomalyService</code>, <code>StatementService</code></td>
+</tr>
+<tr>
+<td>Immutable collections</td>
+<td><code>Collections.unmodifiableList(new ArrayList&lt;&gt;(...))</code></td>
+<td><code>List.of</code>, <code>List.copyOf</code>, <code>Stream.toList()</code> (9/10/16)</td>
+<td>record compact constructors</td>
+</tr>
+<tr>
+<td>Threads</td>
+<td>pools of platform threads, reactive for scale</td>
+<td>virtual threads (21)</td>
+<td><code>spring.threads.virtual.enabled</code>, <code>VirtualThreadsLab</code></td>
+</tr>
+<tr>
+<td>Strings</td>
+<td><code>trim</code>, <code>isEmpty</code></td>
+<td><code>strip</code>, <code>isBlank</code>, <code>repeat</code>, <code>lines</code>, <code>formatted</code> (11/15)</td>
+<td>everywhere</td>
+</tr>
+<tr>
+<td>NPE messages</td>
+<td>&quot;NullPointerException&quot;</td>
+<td>helpful messages naming the null expression (14)</td>
+<td><code>Java21Showcase</code></td>
+</tr>
+<tr>
+<td>HTTP client</td>
+<td><code>HttpURLConnection</code></td>
+<td><code>java.net.http.HttpClient</code> (11)</td>
+<td>used under Spring&#39;s <code>RestClient</code></td>
+</tr>
+<tr>
+<td>Nullness</td>
+<td>comments / <code>@Nullable</code> from many libraries</td>
+<td>JSpecify <code>@NullMarked</code> + <code>@Nullable</code></td>
+<td>every production package</td>
+</tr>
+</tbody></table></div>
+<h2 id="2-spring-boot-2-3-4-spring-framework-5-6-7">2. Spring Boot 2 -&gt; 3 -&gt; 4 (Spring Framework 5 -&gt; 6 -&gt; 7)</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Topic</th>
+<th>Old</th>
+<th>New</th>
+</tr>
+</thead><tbody><tr>
+<td>Java EE APIs</td>
+<td><code>javax.*</code></td>
+<td><code>jakarta.*</code> (Boot 3); Jakarta EE 11 in Boot 4 (Servlet 6.1, JPA 3.2, Validation 3.1)</td>
+</tr>
+<tr>
+<td>Minimum Java</td>
+<td>8 (Boot 2)</td>
+<td>17 (Boot 3 and 4), 21 recommended for virtual threads</td>
+</tr>
+<tr>
+<td>Security config</td>
+<td><code>extends WebSecurityConfigurerAdapter</code></td>
+<td><code>SecurityFilterChain</code> bean + lambda DSL; <code>requestMatchers</code>; <code>@EnableMethodSecurity</code></td>
+</tr>
+<tr>
+<td>Auto-config registration</td>
+<td><code>spring.factories</code> <code>EnableAutoConfiguration</code></td>
+<td><code>META-INF/spring/...AutoConfiguration.imports</code> (2.7+), <code>@AutoConfiguration</code></td>
+</tr>
+<tr>
+<td>HTTP clients</td>
+<td><code>RestTemplate</code></td>
+<td><code>RestClient</code> (6.1) + HTTP service interfaces; Spring 7 HTTP Service Registry (<code>@ImportHttpServices</code>, <code>spring.http.serviceclient.*</code>)</td>
+</tr>
+<tr>
+<td>JDBC</td>
+<td><code>JdbcTemplate</code>, <code>NamedParameterJdbcTemplate</code></td>
+<td><code>JdbcClient</code> fluent API (6.1)</td>
+</tr>
+<tr>
+<td>Error responses</td>
+<td>custom error JSON</td>
+<td><code>ProblemDetail</code> (RFC 7807 -&gt; 9457) built in (6.0)</td>
+</tr>
+<tr>
+<td>Controller parameter validation</td>
+<td><code>@Validated</code> on the class + <code>ConstraintViolationException</code></td>
+<td>built-in method validation, <code>HandlerMethodValidationException</code> (6.1)</td>
+</tr>
+<tr>
+<td>API versioning</td>
+<td><code>/v1</code>, <code>/v2</code> path copies</td>
+<td><code>@GetMapping(version = &quot;2.0&quot;)</code> + <code>spring.mvc.apiversion.*</code> (7.0)</td>
+</tr>
+<tr>
+<td>Retry / resilience</td>
+<td>Spring Retry library</td>
+<td><code>@Retryable</code>, <code>@ConcurrencyLimit</code>, <code>RetryTemplate</code> in the core (7.0, <code>@EnableResilientMethods</code>)</td>
+</tr>
+<tr>
+<td>Programmatic beans</td>
+<td><code>ImportBeanDefinitionRegistrar</code></td>
+<td><code>BeanRegistrar</code> (7.0)</td>
+</tr>
+<tr>
+<td>Bean defaults</td>
+<td><code>@ConditionalOnMissingBean</code> tricks</td>
+<td><code>@Fallback</code> (6.2)</td>
+</tr>
+<tr>
+<td>Observability</td>
+<td>Sleuth + Micrometer 1.x</td>
+<td>Micrometer Observation API + Micrometer Tracing (Boot 3), OpenTelemetry starter (Boot 4), <code>@Observed</code></td>
+</tr>
+<tr>
+<td>Tests</td>
+<td><code>@MockBean</code>, <code>@SpyBean</code>, MockMvc with Hamcrest</td>
+<td><code>@MockitoBean</code>, <code>@MockitoSpyBean</code>, <code>MockMvcTester</code> (6.2), <code>RestTestClient</code> (7.0)</td>
+</tr>
+<tr>
+<td>Containers in tests</td>
+<td><code>@DynamicPropertySource</code></td>
+<td><code>@ServiceConnection</code> (3.1), Docker Compose support (3.1)</td>
+</tr>
+<tr>
+<td>JSON</td>
+<td>Jackson 2 (<code>com.fasterxml.jackson.databind</code>)</td>
+<td>Jackson 3 (<code>tools.jackson.databind</code>, immutable <code>JsonMapper</code>) in Boot 4</td>
+</tr>
+<tr>
+<td>Hibernate</td>
+<td>5.x</td>
+<td>6.x (Boot 3): new HQL parser, <code>@SoftDelete</code> (6.4), records as embeddables (6.2); 7.x in Boot 4</td>
+</tr>
+<tr>
+<td>Native images</td>
+<td>experimental</td>
+<td>AOT processing + GraalVM support (Boot 3)</td>
+</tr>
+<tr>
+<td>Starters</td>
+<td><code>spring-boot-starter-web</code></td>
+<td>modular technology starters in Boot 4 (<code>spring-boot-starter-webmvc</code>, <code>-restclient</code>, <code>-flyway</code>, test starters per technology)</td>
+</tr>
+<tr>
+<td>Nullness</td>
+<td>Spring&#39;s own <code>@Nullable</code></td>
+<td>JSpecify annotations across the portfolio (Framework 7)</td>
+</tr>
+<tr>
+<td><code>EnvironmentPostProcessor</code></td>
+<td><code>org.springframework.boot.env</code></td>
+<td><code>org.springframework.boot</code> (Boot 4)</td>
+</tr>
+</tbody></table></div>
+<h2 id="3-practices-that-changed">3. Practices that changed</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Then</th>
+<th>Now</th>
+<th>Why</th>
+</tr>
+</thead><tbody><tr>
+<td>Field injection with <code>@Autowired</code></td>
+<td>constructor injection, no annotation needed</td>
+<td>immutability, testability</td>
+</tr>
+<tr>
+<td><code>@Transactional</code> everywhere, OSIV on</td>
+<td>short service-level transactions, OSIV off</td>
+<td>connection usage, explicit fetching</td>
+</tr>
+<tr>
+<td>Thread pools sized by guesswork</td>
+<td>virtual threads + explicit resource limits</td>
+<td>simpler code, better scalability</td>
+</tr>
+<tr>
+<td>Reactive stack for scale</td>
+<td>blocking code on virtual threads (reactive where streaming/backpressure matters)</td>
+<td>readability</td>
+</tr>
+<tr>
+<td><code>ddl-auto=update</code></td>
+<td>Flyway/Liquibase + <code>validate</code></td>
+<td>reproducible schemas</td>
+</tr>
+<tr>
+<td>2PC / XA</td>
+<td>outbox, sagas, idempotent consumers</td>
+<td>availability and broker compatibility</td>
+</tr>
+<tr>
+<td>Session cookies for APIs</td>
+<td>stateless bearer tokens</td>
+<td>horizontal scaling</td>
+</tr>
+<tr>
+<td>Hand-rolled SDK calls to LLMs</td>
+<td>Spring AI abstractions (<code>ChatClient</code>, advisors, tools, structured output)</td>
+<td>portability across providers</td>
+</tr>
+</tbody></table></div>
+</article></div></div>
+<footer><div class="wrap"><p><a href="../index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

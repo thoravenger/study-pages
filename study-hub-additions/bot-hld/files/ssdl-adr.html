@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring System Design Lab — Architecture Decision Records (ADR 0001–0007) · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">Ready file · Spring System Design Lab · source: repo spring-system-design-lab (bot not identified)</p>
+<h1>Spring System Design Lab — Architecture Decision Records (ADR 0001–0007)</h1>
+<p class="meta">Converted from Markdown (GitHub repo file (thoravenger/spring-system-design-lab, docs/adr/)), Dec 2026. Text unchanged.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>On this page</strong><ol><li><a href="#context">Context</a></li><li><a href="#decision">Decision</a></li><li><a href="#consequences">Consequences</a></li><li><a href="#alternatives-considered">Alternatives considered</a></li><li><a href="#context-2">Context</a></li><li><a href="#decision-2">Decision</a></li><li><a href="#consequences-2">Consequences</a></li><li><a href="#alternatives">Alternatives</a></li><li><a href="#context-3">Context</a></li><li><a href="#decision-3">Decision</a></li><li><a href="#consequences-3">Consequences</a></li><li><a href="#alternatives-2">Alternatives</a></li><li><a href="#context-4">Context</a></li><li><a href="#decision-4">Decision</a></li><li><a href="#consequences-4">Consequences</a></li><li><a href="#alternatives-3">Alternatives</a></li><li><a href="#context-5">Context</a></li><li><a href="#decision-5">Decision</a></li><li><a href="#consequences-5">Consequences</a></li><li><a href="#alternatives-4">Alternatives</a></li><li><a href="#context-6">Context</a></li><li><a href="#decision-6">Decision</a></li><li><a href="#consequences-6">Consequences</a></li><li><a href="#alternatives-5">Alternatives</a></li><li><a href="#context-7">Context</a></li><li><a href="#decision-7">Decision</a></li><li><a href="#consequences-7">Consequences</a></li></ol></nav><article class="md-body"><p><a id="adr-0001-modular-monolith"></a></p>
+<h1 id="adr-0001-modular-monolith-instead-of-microservices">ADR-0001: Modular monolith instead of microservices</h1>
+<ul>
+<li>Status: accepted</li>
+<li>Date: 2026-10-01</li>
+</ul>
+<h2 id="context">Context</h2>
+<p>Three business capabilities (commerce, banking, helpdesk) plus an AI analysis layer, developed by
+one small team, deployed together, with strong consistency needs inside each capability (money,
+stock). Traffic fits comfortably on a few instances.</p>
+<h2 id="decision">Decision</h2>
+<p>Build one deployable application with strict module boundaries: packages per bounded context,
+no imports between business modules, communication through events, module-owned tables, rules
+enforced by ArchUnit (<code>ArchitectureTest</code>).</p>
+<h2 id="consequences">Consequences</h2>
+<ul>
+<li><ul>
+<li>Local ACID transactions, one deployment pipeline, simple debugging and refactoring.</li>
+</ul>
+</li>
+<li><ul>
+<li>Extraction path stays open: events and the outbox already decouple modules.</li>
+</ul>
+</li>
+<li><ul>
+<li>One technology stack and one release cadence for all modules.</li>
+</ul>
+</li>
+<li><ul>
+<li>Discipline required: boundaries are code rules, not network boundaries.</li>
+</ul>
+</li>
+</ul>
+<h2 id="alternatives-considered">Alternatives considered</h2>
+<ul>
+<li><strong>Microservices</strong>: independent deployment and scaling, but distributed transactions, network
+failure handling, observability and platform costs far beyond the team&#39;s needs.</li>
+<li><strong>Layered monolith without modules</strong>: fastest start, but erodes into a big ball of mud.</li>
+</ul>
+<hr>
+<p><a id="adr-0002-transactional-outbox"></a></p>
+<h1 id="adr-0002-transactional-outbox-for-integration-events">ADR-0002: Transactional outbox for integration events</h1>
+<ul>
+<li>Status: accepted</li>
+</ul>
+<h2 id="context-2">Context</h2>
+<p>State changes (order paid, transfer completed) must be published to other modules and external
+systems reliably. Writing to the database and to Kafka are two separate systems: publishing
+inside the transaction may announce changes that roll back; publishing after commit may lose
+events on a crash. XA/2PC is not supported by Kafka.</p>
+<h2 id="decision-2">Decision</h2>
+<p>Write events into an <code>outbox_events</code> table in the same transaction as the change
+(<code>OutboxWriter</code>, propagation MANDATORY). A scheduled relay (<code>OutboxRelay</code>, cluster-wide lease
+lock) publishes them in order and marks them published. Consumers deduplicate with an inbox table
+(<code>processed_events</code>).</p>
+<h2 id="consequences-2">Consequences</h2>
+<ul>
+<li><ul>
+<li>No lost or phantom events; works with any broker (or none: <code>LoggingEventPublisher</code>).</li>
+</ul>
+</li>
+<li><ul>
+<li>Events are queryable for debugging and replay.</li>
+</ul>
+</li>
+<li><ul>
+<li>At-least-once delivery: consumers must be idempotent.</li>
+</ul>
+</li>
+<li><ul>
+<li>Polling latency (seconds) and table housekeeping (purge job).</li>
+</ul>
+</li>
+</ul>
+<h2 id="alternatives">Alternatives</h2>
+<p>CDC with Debezium (no polling, more infrastructure), Spring Modulith event publication registry,
+listen-to-yourself with Kafka transactions.</p>
+<hr>
+<p><a id="adr-0003-snowflake-ids"></a></p>
+<h1 id="adr-0003-snowflake-ids-for-orders-sequences-elsewhere">ADR-0003: Snowflake ids for orders, sequences elsewhere</h1>
+<ul>
+<li>Status: accepted</li>
+</ul>
+<h2 id="context-3">Context</h2>
+<p>Order ids are exposed to customers, appear in URLs and events, and may later be generated by
+several instances or services. Sequential database ids leak business volume and need a DB round
+trip; random UUIDv4 fragments B-tree indexes.</p>
+<h2 id="decision-3">Decision</h2>
+<p>Orders use 64-bit Snowflake ids (41-bit milliseconds since a custom epoch, 10-bit node id,
+12-bit sequence) generated in memory (<code>SnowflakeIdGenerator</code>). The node id comes from the
+environment (<code>SpringLabEnvironmentPostProcessor</code>). Other entities keep pooled database sequences
+(<code>allocationSize = 50</code>); outbox events use UUIDs.</p>
+<h2 id="consequences-3">Consequences</h2>
+<ul>
+<li><ul>
+<li>No coordination, time-ordered (good index locality), 4096 ids/ms/node.</li>
+</ul>
+</li>
+<li><ul>
+<li>Node ids must be unique per running instance; a clock moving backwards (NTP correction) must
+be handled: the generator refuses to generate ids (fail fast) rather than risk duplicates.</li>
+</ul>
+</li>
+<li><ul>
+<li>JavaScript precision: ids are serialised as strings.</li>
+</ul>
+</li>
+</ul>
+<h2 id="alternatives-2">Alternatives</h2>
+<p>UUIDv7 (time-ordered UUIDs, 128 bits), database sequences, ticket servers.</p>
+<hr>
+<p><a id="adr-0004-stateless-jwt"></a></p>
+<h1 id="adr-0004-stateless-jwt-authentication">ADR-0004: Stateless JWT authentication</h1>
+<ul>
+<li>Status: accepted</li>
+</ul>
+<h2 id="context-4">Context</h2>
+<p>The API serves single-page apps, mobile apps and other services; instances must scale
+horizontally without sticky sessions.</p>
+<h2 id="decision-4">Decision</h2>
+<p>Spring Security resource server with JWT bearer tokens. In the lab the application issues HS256
+tokens itself (<code>/api/auth/token</code>); in production an identity provider issues RS256 tokens and the
+service only validates them (JWKS). Coarse URL rules plus method security for ownership.</p>
+<h2 id="consequences-4">Consequences</h2>
+<ul>
+<li><ul>
+<li>No server-side session state; any instance can serve any request.</li>
+</ul>
+</li>
+<li><ul>
+<li>Tokens cannot be revoked before expiry without extra infrastructure: keep TTLs short (1 h),
+use refresh tokens at the identity provider.</li>
+</ul>
+</li>
+<li><ul>
+<li>Shared HMAC secret is acceptable only when issuer and validator are the same service.</li>
+</ul>
+</li>
+</ul>
+<h2 id="alternatives-3">Alternatives</h2>
+<p>Server sessions with Spring Session (Redis), opaque tokens with introspection.</p>
+<hr>
+<p><a id="adr-0005-two-level-cache"></a></p>
+<h1 id="adr-0005-two-level-cache-caffeine-redis">ADR-0005: Two-level cache (Caffeine + Redis)</h1>
+<ul>
+<li>Status: accepted</li>
+</ul>
+<h2 id="context-5">Context</h2>
+<p>Catalog reads dominate traffic; several instances run behind a load balancer. A local cache alone
+gives inconsistent views between instances; Redis alone adds a network hop to every read.</p>
+<h2 id="decision-5">Decision</h2>
+<p>Caffeine as L1 (per instance, short TTL), Redis as L2 (shared), pub/sub invalidation of L1
+entries on writes, all behind Spring&#39;s <code>CacheManager</code> (<code>TwoLevelCacheManager</code>), transaction-aware
+so cache writes happen after commit. Without the <code>redis</code> profile only Caffeine is used.</p>
+<h2 id="consequences-5">Consequences</h2>
+<ul>
+<li><ul>
+<li>Hot reads in nanoseconds; Redis load reduced; consistent within milliseconds after writes.</li>
+</ul>
+</li>
+<li><ul>
+<li>More moving parts; invalidation messages can be missed (bounded by TTLs).</li>
+</ul>
+</li>
+<li><ul>
+<li>Cached values must be immutable and serialisable.</li>
+</ul>
+</li>
+</ul>
+<h2 id="alternatives-4">Alternatives</h2>
+<p>Redis only (simpler, slower), Caffeine only with short TTLs (simplest, stale between instances),
+near-cache products (Hazelcast, Infinispan).</p>
+<hr>
+<p><a id="adr-0006-llm-provider-toggles"></a></p>
+<h1 id="adr-0006-llm-providers-as-conditional-beans-behind-a-router">ADR-0006: LLM providers as conditional beans behind a router</h1>
+<ul>
+<li>Status: accepted</li>
+</ul>
+<h2 id="context-6">Context</h2>
+<p>Teams want to compare OpenAI, Anthropic and local models (Ollama), run tests offline, and switch
+providers per environment or per request without code changes. API keys must not be required
+for providers that are not used.</p>
+<h2 id="decision-6">Decision</h2>
+<p>Depend on Spring AI provider modules (not starters) and create each provider&#39;s <code>ChatModel</code> only
+when <code>app.ai.providers.&lt;name&gt;.enabled=true</code>. An offline <code>FakeChatModel</code> exists by default or when
+no real provider is enabled. <code>LlmRouter</code> collects the enabled providers, validates the default at
+startup, resolves <code>?provider=</code> per request, and wraps every call with a circuit breaker and
+metrics. Every analysis has a deterministic fallback.</p>
+<h2 id="consequences-6">Consequences</h2>
+<ul>
+<li><ul>
+<li>Explicit, testable configuration (<code>AiProviderConditionsTest</code>); no accidental vendor calls.</li>
+</ul>
+</li>
+<li><ul>
+<li>Per-provider resilience and cost metrics.</li>
+</ul>
+</li>
+<li><ul>
+<li>Provider-specific features (prompt caching, native structured output) need extra options code.</li>
+</ul>
+</li>
+</ul>
+<h2 id="alternatives-5">Alternatives</h2>
+<p>Spring AI starters with <code>spring.ai.model.chat=</code> selection (less explicit), a single provider
+(lock-in), an external LLM gateway (LiteLLM, etc.) - a good option when many services share it.</p>
+<hr>
+<p><a id="adr-0007-flyway-validate"></a></p>
+<h1 id="adr-0007-flyway-owns-the-schema-hibernate-validates">ADR-0007: Flyway owns the schema, Hibernate validates</h1>
+<ul>
+<li>Status: accepted</li>
+</ul>
+<h2 id="context-7">Context</h2>
+<p><code>ddl-auto=update</code> cannot rename or migrate data, behaves differently per database and hides
+schema drift.</p>
+<h2 id="decision-7">Decision</h2>
+<p>Versioned SQL migrations with Flyway (<code>db/migration/common</code> + <code>db/migration/{vendor}</code>), Hibernate
+<code>ddl-auto=validate</code>. Sequences use <code>INCREMENT BY 50</code> to match <code>allocationSize = 50</code>.</p>
+<h2 id="consequences-7">Consequences</h2>
+<ul>
+<li><ul>
+<li>Reviewable, repeatable schema history; drift fails at startup.</li>
+</ul>
+</li>
+<li><ul>
+<li>Every entity change needs a migration (that is the point).</li>
+</ul>
+</li>
+<li><ul>
+<li>Portable SQL limits the use of vendor features, hence the vendor folders.</li>
+</ul>
+</li>
+</ul>
+</article></div></div>
+<footer><div class="wrap"><p><a href="../index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

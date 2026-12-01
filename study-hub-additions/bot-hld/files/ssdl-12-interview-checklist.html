@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring System Design Lab 12 — Interview checklist · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">Ready file · Spring System Design Lab · source: repo spring-system-design-lab (bot not identified)</p>
+<h1>Spring System Design Lab 12 — Interview checklist</h1>
+<p class="meta">Converted from Markdown (GitHub repo file (thoravenger/spring-system-design-lab, docs/12-interview-checklist.md)), Dec 2026. Text unchanged.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>On this page</strong><ol><li><a href="#spring-core">Spring core</a></li><li><a href="#data-and-transactions">Data and transactions</a></li><li><a href="#web-and-security">Web and security</a></li><li><a href="#distributed-systems-hld">Distributed systems / HLD</a></li><li><a href="#java-21">Java 21</a></li><li><a href="#llm-integration">LLM integration</a></li></ol></nav><article class="md-body"><h1 id="12-interview-checklist">12 - Interview checklist</h1>
+<p>Short answers plus where to look in the code. Practise answering aloud, then open the class.</p>
+<h2 id="spring-core">Spring core</h2>
+<ol>
+<li><strong>How does <code>@Transactional</code> work and when does it not?</strong> AOP proxy around the bean; ignored on
+self-invocation, private/final methods, and when the exception is checked (commit by default).
+-&gt; <code>TransactionPropagationLab</code>, <code>TransferService.deposit</code> Javadoc.</li>
+<li><strong>Bean lifecycle order?</strong> constructor -&gt; injection -&gt; Aware -&gt; BPP before -&gt; <code>@PostConstruct</code>
+-&gt; <code>afterPropertiesSet</code> -&gt; init-method -&gt; BPP after (proxies) -&gt; <code>SmartInitializingSingleton</code>
+-&gt; <code>SmartLifecycle.start</code>. -&gt; <code>GET /api/concepts/beans/lifecycle</code>.</li>
+<li><strong>BeanPostProcessor vs BeanFactoryPostProcessor?</strong> BFPP changes definitions before any bean
+exists; BPP wraps/changes instances. Both declared with <code>static @Bean</code>.</li>
+<li><strong>Prototype bean inside a singleton?</strong> Injected once; fix with <code>ObjectProvider</code>, <code>@Lookup</code> or a
+scoped proxy. -&gt; <code>ScopesDemo</code>.</li>
+<li><strong>How does auto-configuration decide?</strong> Conditions on classpath, properties, existing beans;
+user beans first, auto-configurations after (<code>@ConditionalOnMissingBean</code> backs off). -&gt;
+<code>FeatureFlagsAutoConfiguration</code>, <code>--debug</code>.</li>
+<li><strong>Two beans of the same type?</strong> <code>@Qualifier</code>, custom qualifier, <code>@Primary</code>, <code>@Fallback</code>,
+collections. -&gt; <code>QualifiersDemo</code>.</li>
+<li><strong><code>proxyBeanMethods = false</code>?</strong> Lite configuration, no CGLIB; @Bean methods must not call each
+other. -&gt; <code>ConceptsBeansConfig</code> Javadoc.</li>
+<li><strong>What is new in Spring Framework 7?</strong> API versioning, HTTP Service Registry, core retry and
+concurrency limits, <code>BeanRegistrar</code>, JSpecify, Jackson 3 support, <code>RestTestClient</code>.</li>
+</ol>
+<h2 id="data-and-transactions">Data and transactions</h2>
+<ol start="9">
+<li><strong>Propagation REQUIRES_NEW vs NESTED?</strong> Independent physical transaction (second connection)
+vs savepoint in the same transaction. -&gt; <code>NoteWriter</code>.</li>
+<li><strong>Isolation levels and anomalies?</strong> dirty read, non-repeatable read, phantom, write skew. -&gt;
+<a href="ssdl-04-data-jpa-transactions.html">04</a>.</li>
+<li><strong>N+1 problem?</strong> -&gt; <code>NPlusOneLab</code>; fixes: fetch join, entity graph, batch size, DTO projection.</li>
+<li><strong>Optimistic vs pessimistic locking?</strong> -&gt; <code>InventoryConcurrencyLab</code>, <code>TransferExecutor</code>.</li>
+<li><strong>How do you avoid deadlocks?</strong> consistent lock order (ids ascending), short transactions,
+lock timeouts. -&gt; <code>AccountRepository.lockAllInIdOrder</code>.</li>
+<li><strong>Why <code>allocationSize = 50</code>?</strong> fewer sequence round trips, enables batch inserts; must match
+<code>INCREMENT BY</code>.</li>
+<li><strong>OSIV - why off?</strong> hides lazy loading in the view, holds connections. -&gt; <code>application.yml</code>.</li>
+<li><strong>Offset vs keyset pagination?</strong> -&gt; <code>ProductRepository.findByActiveTrueOrderByIdAsc</code>,
+<code>StatementService.ledger</code>.</li>
+</ol>
+<h2 id="web-and-security">Web and security</h2>
+<ol start="17">
+<li><strong>401 vs 403?</strong> not authenticated vs not allowed. -&gt; <code>ProblemDetail*</code> handlers.</li>
+<li><strong>How to make POST retry-safe?</strong> Idempotency-Key with stored responses. -&gt; <code>shared.idempotency</code>.</li>
+<li><strong>How to prevent lost updates over HTTP?</strong> ETag + If-Match -&gt; 412. -&gt; <code>ProductController</code>.</li>
+<li><strong>API versioning strategies?</strong> path, header, media type, query; Spring 7 built-in. -&gt;
+<code>WebConfig</code>.</li>
+<li><strong>JWT validation steps?</strong> signature, <code>exp</code>/<code>nbf</code>, issuer, audience; map claims to
+authorities. -&gt; <code>SecurityConfig</code>.</li>
+<li><strong>Why is CSRF disabled?</strong> stateless bearer tokens are not sent automatically by browsers.</li>
+<li><strong>Rate limiting algorithms?</strong> fixed window, sliding log/window, token bucket, leaky bucket. -&gt;
+<code>TokenBucketRateLimiter</code>, <code>GET /api/concepts/hld/token-bucket</code>.</li>
+</ol>
+<h2 id="distributed-systems-hld">Distributed systems / HLD</h2>
+<ol start="24">
+<li><strong>Dual-write problem and the outbox?</strong> -&gt; <code>shared.outbox</code>, <a href="ssdl-07-async-messaging-events.html">07</a>.</li>
+<li><strong>Exactly-once processing?</strong> at-least-once delivery + idempotent consumer (inbox). -&gt;
+<code>ProcessedEventStore</code>.</li>
+<li><strong>Saga: orchestration vs choreography?</strong> -&gt; <code>PlaceOrderSaga</code>, <code>PendingOrderReconciler</code>.</li>
+<li><strong>Circuit breaker states?</strong> closed/open/half-open; ignore business errors. -&gt;
+<code>ResilienceConfig</code>, <code>PaymentService</code>.</li>
+<li><strong>Consistent hashing?</strong> minimal key movement when nodes change; virtual nodes for balance. -&gt;
+<code>ConsistentHashRing</code>.</li>
+<li><strong>Unique ids at scale?</strong> Snowflake (time + node + sequence), UUIDv7, DB sequences with
+pooling. -&gt; <code>SnowflakeIdGenerator</code>.</li>
+<li><strong>Cache invalidation strategies?</strong> TTL, explicit eviction, pub/sub invalidation, write-through.
+-&gt; <code>TwoLevelCache</code>.</li>
+<li><strong>Leader election / singleton jobs?</strong> lease lock in DB/Redis/ZooKeeper. -&gt; <code>JdbcLeaseLock</code>.</li>
+<li><strong>Modular monolith vs microservices?</strong> -&gt; ADR-0001.</li>
+<li><strong>How do you scale reads?</strong> caches, replicas (<code>ReadReplicaRoutingConfig</code>), CQRS read models.</li>
+</ol>
+<h2 id="java-21">Java 21</h2>
+<ol start="34">
+<li><strong>Virtual threads - when do they help and when not?</strong> blocking I/O yes, CPU-bound no; pinning
+with <code>synchronized</code> (Java 21-23). -&gt; <code>VirtualThreadsLab</code>.</li>
+<li><strong>Sealed interfaces + records + pattern matching?</strong> exhaustive, compiler-checked modelling. -&gt;
+<code>TicketState</code>, <code>Java21Showcase</code>.</li>
+<li><strong>Records as JPA entities?</strong> No (need mutability/no-arg constructor); as embeddables and DTOs,
+yes.</li>
+</ol>
+<h2 id="llm-integration">LLM integration</h2>
+<ol start="37">
+<li><strong>How do you get reliable JSON from an LLM?</strong> schema in the prompt, parse into a record,
+validate, one self-correction round, deterministic fallback. -&gt; <code>LlmAnalysisPipeline</code>.</li>
+<li><strong>Prompt injection defences?</strong> untrusted text as tagged data, read-only tools, output
+validation, least privilege. -&gt; prompts, <code>ai.tools</code>.</li>
+<li><strong>RAG pipeline and failure points?</strong> chunking, embeddings, threshold, citations, &quot;no
+evidence -&gt; no answer&quot;. -&gt; <code>ai.rag</code>.</li>
+<li><strong>How do you switch providers safely?</strong> conditional beans, router with breakers, fake model in
+tests. -&gt; <code>ai.config</code>, <code>LlmRouter</code>.</li>
+</ol>
+</article></div></div>
+<footer><div class="wrap"><p><a href="../index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlowScope — MCP server · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">Ready file · FlowScope · source: Old · My Thinking</p>
+<h1>FlowScope — MCP server</h1>
+<p class="meta">Converted from Markdown (box: flowscope/docs/MCP.md), Dec 2026. Text unchanged.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>On this page</strong><ol><li><a href="#tools">Tools</a></li><li><a href="#question-tool">Question → tool</a></li><li><a href="#add-it-to-a-client">Add it to a client</a></li><li><a href="#check-it-by-hand">Check it by hand</a></li></ol></nav><article class="md-body"><h1 id="ask-flowscope-questions-over-mcp">Ask flowscope questions over MCP</h1>
+<p><code>flowscope mcp</code> is an <a href="https://modelcontextprotocol.io" target="_blank" rel="noopener">MCP</a> server built with the official Python SDK (<code>mcp</code>
+package; works with 1.x <code>FastMCP</code> and 2.x <code>MCPServer</code>). It opens the flowscope SQLite DB <strong>read-only</strong> (SQLite
+<code>mode=ro</code>) and gives an AI client (Claude Code, Cursor, a Spring AI app) eight read-only tools. The same DB can be
+in use by a running <code>flowscope serve</code> at the same time (WAL).</p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-bash"># stdio (default): the client starts the process
+.venv/bin/flowscope mcp --db out/flowscope.db --codegraph-db out/storefront.cg.db --config clients/acme.yaml
+# streamable HTTP, endpoint http://127.0.0.1:8765/mcp (no auth: keep it on 127.0.0.1)
+.venv/bin/flowscope mcp --db out/flowscope.db --config clients/acme.yaml --transport streamable-http --port 8765</code></pre></div>
+<p><code>--db</code>, <code>--codegraph-db</code>, <code>--config</code>, <code>--kafka-bootstrap</code> work before or after the subcommand (env:
+<code>FLOWSCOPE_DB</code>, <code>FLOWSCOPE_CODEGRAPH_DB</code>, <code>FLOWSCOPE_CONFIG</code>, <code>FLOWSCOPE_KAFKA_BOOTSTRAP</code>). A missing DB or an
+invalid config stops with exit code 2 and a message on stderr (stdout stays clean for the protocol).</p>
+<h2 id="tools">Tools</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>tool</th>
+<th>answers</th>
+<th>main inputs</th>
+</tr>
+</thead><tbody><tr>
+<td><code>flowscope_info</code></td>
+<td>client / tenant / environment, data time range, thresholds, enabled rules, SLOs, deploy marks</td>
+<td>–</td>
+</tr>
+<tr>
+<td><code>list_endpoints</code></td>
+<td>every endpoint and Kafka consumer: count, rps, p50/p95/p99/max, error rate %, DB calls/request, time breakdown, <strong>SLO status</strong> (ok / breach / insufficient-data / no-slo)</td>
+<td><code>minutes</code>, <code>since</code>, <code>until</code>, <code>match</code> (glob), <code>slo_status</code>, <code>sort</code>, <code>limit</code> ≤ 200</td>
+</tr>
+<tr>
+<td><code>get_findings</code></td>
+<td>rule findings (slow endpoint, N+1, slow SQL, self time, errors, consumer lag, dropped spans, SLO breach) with evidence, code location <code>file:line</code>, fix steps</td>
+<td><code>severity</code> (minimum), <code>endpoint</code> (glob), <code>rule</code>, window, <code>include_source</code>, <code>limit</code> ≤ 50</td>
+</tr>
+<tr>
+<td><code>explain_endpoint</code></td>
+<td>where one endpoint&#39;s time goes: db / code / kafka / downstream (ms per request and %), hotspots (span groups by self time, with <code>file:line</code>), slowest spans, N+1 patterns, handler location</td>
+<td><code>endpoint</code>, window, <code>top_spans</code> ≤ 30, <code>traces</code> ≤ 50</td>
+</tr>
+<tr>
+<td><code>compare_windows</code></td>
+<td>before vs after a moment (deploy): per endpoint p50/p95/p99, error rate, deltas, verdict regressed / improved / unchanged / new / gone; findings new / resolved / still present</td>
+<td><code>at</code> (default: latest mark), <code>before_minutes</code>, <code>after_minutes</code>, <code>endpoint</code>, <code>include_findings</code>, <code>limit</code> ≤ 100</td>
+</tr>
+<tr>
+<td><code>kafka_status</code></td>
+<td>per topic produced vs consumed, lag (span offsets + broker if <code>--kafka-bootstrap</code>), produce→consume delay, consumer p95, errors, status vs the client&#39;s lag thresholds</td>
+<td>window, <code>topic</code> (glob), <code>limit</code> ≤ 100</td>
+</tr>
+<tr>
+<td><code>slowest_requests</code></td>
+<td>slowest individual requests: duration, status, DB calls, breakdown, N+1 hint, exception</td>
+<td><code>endpoint</code> (glob), window, <code>errors_only</code>, <code>limit</code> ≤ 50</td>
+</tr>
+<tr>
+<td><code>get_trace</code></td>
+<td>one trace&#39;s span tree (category, duration, self time, SQL, code, attributes)</td>
+<td><code>trace_id</code>, <code>max_spans</code> ≤ 500</td>
+</tr>
+</tbody></table></div>
+<p><strong>Time windows.</strong> <code>minutes</code> (default 60, max 30 days) counts back from the <strong>newest span in the DB</strong>, so the
+same question works on a live system and on a DB a client sent you. <code>since</code> / <code>until</code> take epoch seconds or
+ISO-8601 (<code>2026-10-31T14:05:00+05:30</code>; no offset = the config&#39;s <code>timezone</code>, default UTC). Every answer states the
+window it used and the data range.</p>
+<p><strong>Bounds.</strong> Hard maxima on every limit, at most 30 traces per endpoint analysed for whole-trace rules (same as
+the dashboard&#39;s background analyzer), strings clipped to 600 characters, floats rounded.</p>
+<p><strong>Validation.</strong> Bad input (unknown enum value, limit out of range, unparsable time, unknown endpoint) returns an
+MCP tool error with a readable message, e.g. <code>limit must be between 1 and 200, got 0</code> or
+<code>no requests for endpoint &#39;POST /api/order&#39; in this window. Closest: [&#39;POST /api/orders&#39;, ...]</code>.</p>
+<p><strong>PII masking</strong> (<code>flowscope/pii.py</code>), applied to everything that came from span data: emails → <code>&lt;email&gt;</code>, card
+numbers (13–19 digits passing Luhn) → <code>&lt;card&gt;</code>, phone numbers (10–15 digits with <code>+</code> or separators) → <code>&lt;phone&gt;</code>,
+bare runs of ≥ 9 digits (and ≥ 9-digit integer attribute values) → <code>&lt;id&gt;</code>; whole values under secret/personal
+keys (password, token, authorization, cookie, api key, session, email, phone, …) and under the config&#39;s
+<code>pii.mask_attribute_keys</code> → <code>&lt;masked&gt;</code>. Trace/span ids are kept. It is a best-effort filter for <em>obvious</em> PII.</p>
+<h2 id="question-tool">Question → tool</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>question</th>
+<th>tool call</th>
+</tr>
+</thead><tbody><tr>
+<td>&quot;Which APIs are slow right now?&quot;</td>
+<td><code>list_endpoints(sort=&quot;p95&quot;, limit=10)</code></td>
+</tr>
+<tr>
+<td>&quot;Which endpoints break the client&#39;s SLOs?&quot;</td>
+<td><code>list_endpoints(slo_status=&quot;breach&quot;)</code> or <code>get_findings(rule=&quot;slo-breach&quot;)</code></td>
+</tr>
+<tr>
+<td>&quot;What&#39;s wrong with checkout?&quot;</td>
+<td><code>get_findings(endpoint=&quot;POST /api/orders&quot;)</code> then <code>explain_endpoint(&quot;POST /api/orders&quot;)</code></td>
+</tr>
+<tr>
+<td>&quot;Why is <code>GET /api/orders/{id}</code> slow — DB or code?&quot;</td>
+<td><code>explain_endpoint(&quot;GET /api/orders/{id}&quot;)</code> → <code>time_breakdown</code>, <code>hotspots[].at</code></td>
+</tr>
+<tr>
+<td>&quot;Do we have N+1 queries anywhere?&quot;</td>
+<td><code>get_findings(rule=&quot;n-plus-one&quot;)</code></td>
+</tr>
+<tr>
+<td>&quot;Only the serious problems from the last 15 minutes&quot;</td>
+<td><code>get_findings(severity=&quot;high&quot;, minutes=15)</code></td>
+</tr>
+<tr>
+<td>&quot;Did yesterday&#39;s 18:30 deploy make anything worse?&quot;</td>
+<td><code>compare_windows(at=&quot;2026-10-30T18:30:00+05:30&quot;, before_minutes=60, after_minutes=60)</code></td>
+</tr>
+<tr>
+<td>&quot;Is the order consumer keeping up?&quot;</td>
+<td><code>kafka_status(topic=&quot;order*&quot;)</code></td>
+</tr>
+<tr>
+<td>&quot;Show me the slowest failing requests&quot;</td>
+<td><code>slowest_requests(errors_only=True)</code> → <code>get_trace(trace_id)</code></td>
+</tr>
+<tr>
+<td>&quot;Which client / environment is this, and what data is there?&quot;</td>
+<td><code>flowscope_info()</code></td>
+</tr>
+</tbody></table></div>
+<h2 id="add-it-to-a-client">Add it to a client</h2>
+<p>Use absolute paths. Replace <code>/workspace/flowscope</code> with your checkout and the DB / config paths with yours.</p>
+<h3 id="claude-code">Claude Code</h3>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-bash">claude mcp add flowscope -- /workspace/flowscope/.venv/bin/flowscope mcp \
+  --db /workspace/flowscope/out/flowscope.db \
+  --codegraph-db /workspace/flowscope/out/storefront.cg.db \
+  --config /workspace/flowscope/docs/examples/flowscope.yaml
+# share with the repo instead: add --scope project (writes .mcp.json)
+# or, against a running HTTP server:
+claude mcp add --transport http flowscope http://127.0.0.1:8765/mcp
+claude mcp list            # check it connects; then ask e.g. &quot;use flowscope: which endpoints breach their SLO?&quot;</code></pre></div>
+<h3 id="cursor">Cursor</h3>
+<p><code>.cursor/mcp.json</code> in the project (or <code>~/.cursor/mcp.json</code> for all projects):</p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-json">{
+  &quot;mcpServers&quot;: {
+    &quot;flowscope&quot;: {
+      &quot;command&quot;: &quot;/workspace/flowscope/.venv/bin/flowscope&quot;,
+      &quot;args&quot;: [&quot;mcp&quot;, &quot;--db&quot;, &quot;/workspace/flowscope/out/flowscope.db&quot;,
+               &quot;--codegraph-db&quot;, &quot;/workspace/flowscope/out/storefront.cg.db&quot;,
+               &quot;--config&quot;, &quot;/workspace/flowscope/docs/examples/flowscope.yaml&quot;]
+    }
+  }
+}</code></pre></div>
+<p>HTTP instead: <code>{&quot;mcpServers&quot;: {&quot;flowscope&quot;: {&quot;url&quot;: &quot;http://127.0.0.1:8765/mcp&quot;}}}</code>. Enable it under
+Settings → MCP; the eight tools appear there.</p>
+<h3 id="spring-ai-mcp-client-in-a-spring-boot-app">Spring AI (MCP client in a Spring Boot app)</h3>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-xml">&lt;dependency&gt;
+  &lt;groupId&gt;org.springframework.ai&lt;/groupId&gt;
+  &lt;artifactId&gt;spring-ai-starter-mcp-client&lt;/artifactId&gt;
+&lt;/dependency&gt;</code></pre></div>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-yaml">spring:
+  ai:
+    mcp:
+      client:
+        toolcallback:
+          enabled: true                     # expose MCP tools as ToolCallbacks to ChatClient
+        stdio:
+          connections:
+            flowscope:
+              command: /workspace/flowscope/.venv/bin/flowscope
+              args: [mcp, --db, /workspace/flowscope/out/flowscope.db,
+                     --config, /workspace/flowscope/docs/examples/flowscope.yaml]
+        # or over HTTP (server started with --transport streamable-http):
+        # streamable-http:
+        #   connections:
+        #     flowscope:
+        #       url: http://127.0.0.1:8765
+        #       endpoint: /mcp</code></pre></div>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-java">@Bean
+CommandLineRunner ask(ChatClient.Builder chat, ToolCallbackProvider mcpTools) {
+    return args -&gt; System.out.println(chat.build().prompt()
+        .user(&quot;Which endpoints breach their SLO and why?&quot;)
+        .toolCallbacks(mcpTools)
+        .call().content());
+}</code></pre></div>
+<h2 id="check-it-by-hand">Check it by hand</h2>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-bash">npx @modelcontextprotocol/inspector /workspace/flowscope/.venv/bin/flowscope mcp --db out/flowscope.db</code></pre></div>
+<p>The test suite does the same automatically: <code>tests/test_mcp_stdio.py</code> starts <code>python -m flowscope mcp</code> over stdio
+with the SDK client, runs initialize → tools/list → tools/call (success, PII masking, and a validation error).</p>
+</article></div></div>
+<footer><div class="wrap"><p><a href="../index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring System Design Lab 06 — Web API &amp; security · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">Ready file · Spring System Design Lab · source: repo spring-system-design-lab (bot not identified)</p>
+<h1>Spring System Design Lab 06 — Web API &amp; security</h1>
+<p class="meta">Converted from Markdown (GitHub repo file (thoravenger/spring-system-design-lab, docs/06-web-api-security.md)), Dec 2026. Text unchanged.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>On this page</strong><ol><li><a href="#1-rest-design-rules-applied">1. REST design rules applied</a></li><li><a href="#2-errors-rfc-9457-problem-details">2. Errors: RFC 9457 Problem Details</a></li><li><a href="#3-validation">3. Validation</a></li><li><a href="#4-api-versioning-new-in-spring-framework-7">4. API versioning (NEW in Spring Framework 7)</a></li><li><a href="#5-optimistic-concurrency-over-http-etag-if-match">5. Optimistic concurrency over HTTP (ETag / If-Match)</a></li><li><a href="#6-idempotency-keys-shared-idempotency">6. Idempotency keys (shared.idempotency)</a></li><li><a href="#7-rate-limiting">7. Rate limiting</a></li><li><a href="#8-security-spring-security-7">8. Security (Spring Security 7)</a></li><li><a href="#9-outbound-http">9. Outbound HTTP</a></li><li><a href="#10-openapi">10. OpenAPI</a></li></ol></nav><article class="md-body"><h1 id="06-web-layer-api-design-and-security">06 - Web layer, API design and security</h1>
+<h2 id="1-rest-design-rules-applied">1. REST design rules applied</h2>
+<ul>
+<li><strong>Resources and actions</strong>: nouns for collections (<code>/api/commerce/orders</code>), sub-resources for
+state transitions that need their own rules (<code>POST /api/helpdesk/tickets/{id}/resolve</code>), not a
+generic <code>PATCH status</code>.</li>
+<li><strong>Status codes</strong>: 201 + <code>Location</code> for creations, 204 for deletes, 400 validation, 401 no/invalid
+token, 403 authenticated but not allowed, 404, 409 state conflicts, 412 failed <code>If-Match</code>, 422
+business rule violations, 429 rate limited, 503 dependency down.</li>
+<li><strong>DTOs are records</strong> separate from entities: the API can evolve independently from the schema,
+and lazy-loading/serialisation surprises disappear.</li>
+<li><strong>Ids</strong>: Snowflake order ids are 64-bit; they are serialised as <strong>strings</strong>
+(<code>@JsonFormat(shape = STRING)</code>) because JavaScript numbers lose precision above 2^53.</li>
+</ul>
+<h2 id="2-errors-rfc-9457-problem-details">2. Errors: RFC 9457 Problem Details</h2>
+<p><code>GlobalExceptionHandler</code> (extends <code>ResponseEntityExceptionHandler</code>) maps everything to
+<code>application/problem+json</code>:</p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-json">{
+  &quot;type&quot;: &quot;https://springlab.dev/problems/insufficient-funds&quot;,
+  &quot;title&quot;: &quot;Insufficient funds&quot;,
+  &quot;status&quot;: 422,
+  &quot;detail&quot;: &quot;Account ACC-... cannot cover 5000.00 USD (withdrawable: 2300.00 USD)&quot;,
+  &quot;instance&quot;: &quot;/api/banking/transfers&quot;,
+  &quot;errorCode&quot;: &quot;INSUFFICIENT_FUNDS&quot;,
+  &quot;account&quot;: &quot;ACC-...&quot;, &quot;requested&quot;: &quot;5000.00 USD&quot;, &quot;withdrawable&quot;: &quot;2300.00 USD&quot;,
+  &quot;correlationId&quot;: &quot;4c1f...&quot;,
+  &quot;timestamp&quot;: &quot;2026-10-11T08:15:00Z&quot;
+}</code></pre></div>
+<ul>
+<li><code>DomainException</code> is a <strong>sealed</strong> hierarchy (<code>NotFound</code>, <code>Conflict</code>, <code>BusinessRuleViolation</code>,
+<code>DependencyUnavailable</code>): the handler&#39;s <code>switch</code> over it is exhaustive.</li>
+<li>Validation errors add an <code>errors</code> array (<code>field</code>, <code>message</code>, <code>rejectedValue</code>).</li>
+<li>Never leak stack traces or SQL; log them with the correlation id instead.</li>
+</ul>
+<h2 id="3-validation">3. Validation</h2>
+<ul>
+<li>Bean Validation on records (<code>@NotBlank</code>, <code>@Size</code>, <code>@Digits</code>, custom <code>@ValidCurrency</code>), nested
+<code>@Valid</code>, container elements (<code>List&lt;@Valid LineRequest&gt;</code>).</li>
+<li><strong>Class-level constraint</strong> <code>@ValidDateRange</code> (from &lt;= to, max span) on <code>StatementRequest</code>.</li>
+<li><strong>Validation groups</strong> (<code>ValidationGroups</code>) when the same DTO has different rules per operation.</li>
+<li><strong>Method validation (Spring 6.1+)</strong>: constraints directly on <code>@RequestParam</code>/<code>@PathVariable</code>
+(<code>@Min(1) @Max(100) int size</code>) without <code>@Validated</code> on the class -&gt;
+<code>HandlerMethodValidationException</code> -&gt; 400.</li>
+</ul>
+<h2 id="4-api-versioning-new-in-spring-framework-7">4. API versioning (NEW in Spring Framework 7)</h2>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-java">@GetMapping(path = &quot;/{id}&quot;, version = &quot;1.0&quot;)  ProductResponse getV1(...)
+@GetMapping(path = &quot;/{id}&quot;, version = &quot;2.0&quot;)  ProductDetailsResponse getV2(...)</code></pre></div>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-yaml">spring.mvc.apiversion:
+  default: &quot;1.0&quot;
+  use.header: X-API-Version</code></pre></div>
+<p><code>WebConfig</code> registers a <code>StandardApiVersionDeprecationHandler</code>: v1 responses carry <code>Deprecation</code>,
+<code>Sunset</code> and <code>Link</code> headers (RFC 9745 / 8594). <strong>Before Spring 7</strong>: duplicate controllers under
+<code>/v1</code> and <code>/v2</code> paths, or custom <code>RequestCondition</code>s.</p>
+<h2 id="5-optimistic-concurrency-over-http-etag-if-match">5. Optimistic concurrency over HTTP (ETag / If-Match)</h2>
+<p><code>GET</code> returns <code>ETag: &quot;3&quot;</code> (entity version). <code>PUT</code> requires <code>If-Match: &quot;3&quot;</code>; if someone else updated
+the product meanwhile, the versions differ and the API answers <strong>412 Precondition Failed</strong> instead
+of silently overwriting (lost update across HTTP requests).</p>
+<h2 id="6-idempotency-keys-shared-idempotency">6. Idempotency keys (<code>shared.idempotency</code>)</h2>
+<p>Networks fail after the server committed; clients retry. <code>@Idempotent</code> on <code>POST /orders</code>:</p>
+<ol>
+<li>key = hash(user, method, path, <code>Idempotency-Key</code> header); request hash = hash(body).</li>
+<li><code>INSERT</code> the key with status IN_PROGRESS in its own transaction (<code>REQUIRES_NEW</code>) - the primary
+key makes &quot;first request wins&quot; atomic across instances.</li>
+<li>Same key + same body after completion -&gt; <strong>replay</strong> the stored status and body with header
+<code>Idempotent-Replayed: true</code>; same key + different body -&gt; 422; still running -&gt; 409.</li>
+<li>Failure -&gt; the key is released so the client can retry.</li>
+</ol>
+<p>Transfers additionally use a <strong>business reference</strong> as a domain-level idempotency key (unique
+constraint).</p>
+<h2 id="7-rate-limiting">7. Rate limiting</h2>
+<p>Token bucket per user (or per IP for anonymous endpoints like login), declared with
+<code>@RateLimited(name, capacity, refillPerSecond, scope)</code> and enforced by <code>RateLimitInterceptor</code>
+(429 + <code>Retry-After</code> + <code>RateLimit-Remaining</code>). In-memory buckets by default; with Redis the same
+algorithm runs atomically in a Lua script, shared by all instances.</p>
+<h2 id="8-security-spring-security-7">8. Security (Spring Security 7)</h2>
+<div class="cv-diagram"><pre class="mermaid">flowchart LR
+    req[request] --&gt; cors[CorsFilter] --&gt; bearer[BearerTokenAuthenticationFilter&lt;br/&gt;JwtDecoder: HS256 signature, exp, iss] --&gt; authz[AuthorizationFilter&lt;br/&gt;URL rules] --&gt; mvc[DispatcherServlet] --&gt; ms[&quot;@PreAuthorize / @PostAuthorize&lt;br/&gt;method security&quot;]</pre></div>
+<ul>
+<li><strong>Stateless JWT resource server</strong>: <code>POST /api/auth/token</code> authenticates username/password
+(<code>DaoAuthenticationProvider</code> + <code>DelegatingPasswordEncoder</code>, bcrypt) and issues an HS256 JWT
+(<code>JwtTokenService</code>) with a <code>roles</code> claim. <code>JwtAuthenticationConverter</code> maps it to
+<code>ROLE_*</code> authorities. Production: an identity provider (Keycloak, Okta, Entra ID) with RS256
+keys from a JWKS endpoint - only the decoder configuration changes.</li>
+<li><strong>CSRF disabled</strong> because no cookies authenticate requests; keep it on for session/cookie apps.</li>
+<li><strong>URL rules</strong> (coarse) + <strong>method security</strong> (fine): <code>@PreAuthorize(&quot;hasRole(&#39;ADMIN&#39;)&quot;)</code>,
+ownership with a bean in SpEL (<code>@accountSecurity.isOwner(#accountId, authentication)</code>),
+<code>@PostAuthorize(&quot;returnObject.customerId() == authentication.name or hasAnyRole(...)&quot;)</code>.</li>
+<li><strong>401 vs 403</strong> with ProblemDetail bodies (<code>ProblemDetailAuthenticationEntryPoint</code>,
+<code>ProblemDetailAccessDeniedHandler</code>).</li>
+<li><strong>Async dispatches</strong> (SSE, <code>Flux</code>) are permitted because the initial request was authorized.</li>
+<li><strong>CORS</strong>: explicit allowed origins only; exposed headers for <code>ETag</code>, <code>Location</code>,
+<code>X-Correlation-Id</code>, rate limit headers.</li>
+<li><strong>Old vs new</strong>: <code>WebSecurityConfigurerAdapter</code> (removed in Security 6) -&gt; <code>SecurityFilterChain</code>
+bean; <code>antMatchers</code> -&gt; <code>requestMatchers</code>; <code>@EnableGlobalMethodSecurity</code> -&gt;
+<code>@EnableMethodSecurity</code>; lambda DSL everywhere.</li>
+</ul>
+<h2 id="9-outbound-http">9. Outbound HTTP</h2>
+<ul>
+<li><code>RestClient</code> (6.1+) replaces <code>RestTemplate</code> for synchronous calls.</li>
+<li><strong>HTTP service interfaces</strong> + <code>@ImportHttpServices(group = &quot;fx&quot;)</code> (Spring 7 HTTP Service
+Registry): declare <code>@GetExchange</code> methods on an interface (<code>FxRateClient</code>); the group&#39;s base URL
+and timeouts come from <code>spring.http.serviceclient.fx.*</code>.</li>
+<li>Every remote call has: connect/read timeouts, retries only for idempotent operations with
+backoff and jitter, a circuit breaker or fallback, metrics.</li>
+</ul>
+<h2 id="10-openapi">10. OpenAPI</h2>
+<p>springdoc generates <code>/v3/api-docs</code> and Swagger UI (<code>/swagger-ui.html</code>) from the controllers,
+validation annotations and <code>@Operation</code>/<code>@Tag</code>; <code>OpenApiConfig</code> adds the bearer security scheme.
+Disabled in the <code>prod</code> profile.</p>
+</article></div></div>
+<footer><div class="wrap"><p><a href="../index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+<script src="../assets/mermaid.min.js"></script>
+<script>if(window.mermaid){mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"neutral"});mermaid.run({querySelector:"pre.mermaid"}).catch(function(e){console.warn(e)});}</script>
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

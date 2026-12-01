@@ -1,0 +1,40 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Neo Kim · ByteByteGo · AlgoMaster · Design Gurus — AI &amp; System Design Posts · Study</title><link rel="stylesheet" href="assets/app.css"></head><body>
+<div id="nav"></div>
+<main class="wrap study">
+ <aside class="side"><div class="card toc" id="toc"></div></aside>
+ <section id="main"></section>
+</main>
+<script src="assets/data.js"></script><script src="assets/study.js"></script><script src="assets/common.js"></script>
+<script>
+(function(){
+const {P,T,TOP,esc,nav,chip,sorted}=SP;const N=STUDY.notes;
+document.getElementById('nav').innerHTML=nav('study');
+const first=x=>(x.text.split('\n').find(l=>l.trim())||x.media||'(image post)').slice(0,110);
+const one=p=>{const n=N[p.id];if(!n)return '';
+ return '<div class="sitem" id="n-'+p.id+'"><div class="sih"><a class="dt2" href="post.html?id='+p.id+'#study">'+esc(n.h)+'</a>'+(p.topic2?' '+chip(p.topic2,true):'')+'</div>'+
+ '<ul class="bl">'+n.p.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>'+
+ (n.q&&n.q.length?'<div class="iq"><span class="mine">Interview angle · meri analysis</span>'+n.q.map(([q,a])=>'<p><b>Q:</b> '+esc(q)+'<br><b>Hint:</b> '+esc(a)+'</p>').join('')+'</div>':'')+
+ '<span class="src">Source: <a href="post.html?id='+p.id+'">'+esc(p.author)+', '+esc(p.time)+'</a>'+(p.status!=='full'?' · <i>'+esc(p.status)+'</i>':'')+(p.sp?' · <i>'+esc(p.sp)+'</i>':'')+(p.permalink?' · <a href="'+esc(p.permalink)+'" target="_blank" rel="noopener">View on LinkedIn</a>':'')+'</span></div>'};
+let h='<div class="card head"><h1>Study notes (Hinglish)</h1><p>'+P.length+' posts ('+esc(SAVED_META.range)+', IST) — har post ka chhota HLD/interview note, <b>sirf usi post ke text aur uske resolved links ke titles se</b>. Jahan post ka content image/carousel mein hai, note mein ye clearly likha hai aur koi extra content add nahi kiya. “Interview angle” mera framing hai, post ka summary nahi.</p></div>';
+const ord=sorted('newest');
+T.forEach(t=>{const ps=ord.filter(p=>p.topic===t.key);if(!ps.length)return;
+ h+='<div class="card snote" id="t-'+t.key+'" style="border-top:4px solid '+t.color+'"><h2>'+esc(t.label)+' <span style="color:#888;font-size:14px;font-weight:400">· '+ps.length+' notes</span></h2><p class="cap">'+esc(t.full)+'</p>'+ps.map(one).join('')+'</div>'});
+const ex=SAVED_META.excluded||[];
+h+='<div class="card snote" id="about"><h2>Coverage &amp; gaps</h2><ul class="bl">'+
+ '<li>Window: 1 Oct 2026 00:00 IST se 1 Dec 2026 tak (LinkedIn activity id se date). Newest post: '+esc(ord[0].time)+'; oldest: '+esc(ord[ord.length-1].time)+'.</li>'+
+ '<li>ByteByteGo company page pe is window mein koi post nahi mila (newest company post ~2 mahine purana). Alex Xu (ByteByteGo co-founder) ke posts ByteByteGo voice ke roop mein shaamil hain.</li>'+
+ '<li>AlgoMaster: company page (algomaster-io) pe window mein 0 posts (newest ~4 Aug). Ashish Pratap Singh (founder) ki personal feed: 1 Oct–31 Oct koi post nahi (feed 1 Nov se seedha 4 Aug pe jaati hai). 15 unique posts window mein: 14 rakhe, 1 self-repost (30 Blogs) original mein merge, 1 free DSA-patterns signup CTA exclude. 30 Nov–1 Dec check: company + Ashish feed pe 0 nayi posts. Image alt text capture nahi hua (sirf generic "View image"), isliye image content describe nahi kiya.</li>'+
+ '<li>Design Gurus company page: 2 educational posts rakhe (AI engineering fluency, 2027 skillset). Course landing links drop kiye. Cyber Monday 70% off wala promo-only post exclude kiya.</li>'+
+ '<li>Neo Kim ka 30 Nov cheatsheet entry self-repost tha (original 7532797786791034880, 29 Nov, pehle se site mein); wrapper 7533070366273892352 ko nayi post ki tarah add nahi kiya. Viktor brand ad exclude kiya.</li>'+
+ '<li>Neo Kim ke “reposted this” entries ko original post id/date/permalink pe map kiya, har post ek hi baar.</li>'+
+ '<li>Pinned/first comments ke links capture nahi hue. Image/carousel posts mein sirf caption/alt text hai.</li>'+
+ '<li>Links: '+SAVED_META.links_kept+' study links rakhe, '+SAVED_META.links_dropped+' newsletter-signup/promo/course links hataye.</li></ul>'+
+ '<h3>Excluded ('+ex.length+')</h3><ul class="bl exl">'+ex.map(e=>'<li>'+esc(e.date)+' · '+esc(e.author||'')+' — '+esc(e.reason)+(e.url?' · <a href="'+esc(e.url)+'" target="_blank" rel="noopener">post</a>':'')+'</li>').join('')+'</ul></div>';
+document.getElementById('main').innerHTML=h;
+document.getElementById('toc').innerHTML='<div class="tg">Topics</div>'+T.map(t=>{const n=P.filter(p=>p.topic===t.key).length;return n?'<a href="#t-'+t.key+'"><span style="color:'+t.color+'">●</span> '+esc(t.label)+' ('+n+')</a>':''}).join('')+'<div class="tg">About</div><a href="#about">Coverage &amp; gaps</a>';
+if(location.hash){const el=document.getElementById(location.hash.slice(1));if(el)el.scrollIntoView();}
+window.__ready=true;
+})();
+</script><!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body></html>

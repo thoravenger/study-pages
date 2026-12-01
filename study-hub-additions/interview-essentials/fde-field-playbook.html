@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FDE Field Playbook — Discovery → Pilot → Production → Handover — Interview Essentials · Study Hub</title>
+<meta name="description" content="Process playbook for Forward Deployed Engineers: discovery, scoping, pilots, production readiness and handover.">
+<link rel="stylesheet" href="assets/ie.css">
+</head>
+<body>
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../index.html">⌂ Study Hub</a> / <a href="index.html">Interview Essentials</a></p>
+<p class="kicker">Interview Essentials · FDE</p>
+<h1>FDE Field Playbook — Discovery → Pilot → Production → Handover</h1>
+<p class="lede">FDE Prep mein scenarios aur plan hain; ye page uske saath ka process playbook hai — customer ke saath kaam ke har phase ka checklist aur interview mein bolne layak structure.</p>
+<p class="meta">Written 1 Dec 2026 for the Study Hub · Version numbers are linked to official docs at the bottom.</p>
+</div></header>
+<div class="wrap layout">
+<main>
+
+<h2 id="role">FDE kya karta hai (ek line mein)</h2>
+<p>Forward Deployed Engineer customer ke saath embedded rehkar unki <b>real problem</b> ko company ke platform pe <b>production solution</b> mein badalta hai — aur jo seekha woh product team ko wapas deta hai. Interview mein teen cheezein judge hoti hain: <b>customer empathy + scoping</b>, <b>hands-on building speed</b>, <b>production ownership</b>.</p>
+<div class="mermaid">
+flowchart LR
+  A[0. Prep] --&gt; B[1. Discovery] --&gt; C[2. Scope &amp; success criteria] --&gt; D[3. Pilot build] --&gt; E[4. Production readiness] --&gt; F[5. Rollout &amp; adoption] --&gt; G[6. Handover + product feedback]
+  F -.-&gt;|issues| D
+</div>
+
+<h2 id="prep">0. Engagement se pehle</h2>
+<ul class="check"><li>Customer ka business model, regulators, recent news/annual report padho.</li><li>Unke current systems ka andaaza (core banking, card processor, CRM, data warehouse).</li><li>Internal: platform ki limits, similar past deployments, kaun SME help karega.</li><li>Stakeholder map draft: sponsor (budget), owner (day-to-day), users, IT/security, compliance.</li></ul>
+
+<h2 id="discovery">1. Discovery — question bank</h2>
+<div class="tw"><table><thead><tr><th>Area</th><th>Poochne wale sawaal</th></tr></thead><tbody><tr><td>Business outcome</td><td>Problem solve hua to kaunsa number badlega? Abhi baseline kya hai? Kisko report hota hai?</td></tr><tr><td>Users &amp; workflow</td><td>Aaj ye kaam kaun, kaise, kitni baar karta hai? Sabse painful step? Ek din shadow kar sakte hain?</td></tr><tr><td>Data</td><td>Data kahan hai, owner kaun, quality kaisi, refresh kitni baar, access kaise milega (API/DB/files)? PII?</td></tr><tr><td>Systems</td><td>Kis system mein result jaana chahiye? Auth (SSO), network (VPN/private link), deployment target (their cloud/on-prem)?</td></tr><tr><td>Constraints</td><td>Compliance (data residency, audit), change windows, approval process, budget, timeline driver (regulatory date?)</td></tr><tr><td>Risk</td><td>Galat answer ka cost kya hai? Human-in-the-loop zaroori? Kaunse actions kabhi automate nahi honge?</td></tr><tr><td>Success</td><td>Pilot "done" kab maanenge? Kaun sign-off karega? Kaunsa metric, kitna improvement?</td></tr></tbody></table></div>
+<div class="box tip"><b>Technique</b><ul><li>"Why" 2-3 baar poocho — pehli request aksar solution hoti hai, problem nahi.</li><li>Ek real example/ticket/file maango; abstract requirements se zyada sach bolte hain.</li><li>Meeting ke baad same day written summary + open questions bhejo.</li></ul></div>
+
+<h2 id="scope">2. Scope &amp; success criteria</h2>
+<pre><code class="language-text">ONE-PAGE PILOT CHARTER
+Problem      : [in customer's words]
+Users        : [roles, count]
+In scope     : [3-5 bullets — thin vertical slice]
+Out of scope : [explicit non-goals]
+Success      : [metric, baseline, target, how measured, by when]
+Data/access  : [sources, owner, access date]
+Risks        : [top 3 + mitigation]
+Decision log : [link]      Sign-off: [sponsor name/role]</code></pre>
+<p>Senior signal: <b>non-goals likhna</b> aur success metric pe pehle agree karna. Scope creep pe: "Great idea — isko phase 2 list mein daal raha hoon; pilot ke metric pe iska effect kya hoga?"</p>
+
+<h2 id="pilot">3. Pilot build</h2>
+<ul><li>Thin <b>end-to-end slice</b> pehle (real data ka chhota subset → real user screen), phir depth.</li><li>Weekly demo working software ka — slides nahi. Feedback same week mein shamil.</li><li>Platform ka standard path use karo; customer-specific hacks ko clearly isolate (adapter/config) taaki baad mein product bana sakein.</li><li>Shuru se logging, metrics, aur evaluation set (AI features ke liye) — "pilot" bhi measurable ho.</li></ul>
+
+<h2 id="prod">4. Production readiness checklist</h2>
+<ul class="check">
+<li>Security review: authN/authZ (SSO, roles), secrets management, network path, pen-test findings closed.</li>
+<li>Data: PII classification, masking in logs, retention, residency — India mein DPDP Act 2023 aur payments ke liye RBI ka payment-data storage direction (customer ka compliance team confirm kare).</li>
+<li>Reliability: timeouts, retries, idempotency, rate limits, graceful degradation, backups/restore tested.</li>
+<li>Observability: dashboards (RED + business KPI), alerts with runbooks, on-call owner (customer vs us) clear.</li>
+<li>Release: environments (UAT → prod), change approval, rollback plan, feature flags, data migration rehearsal.</li>
+<li>AI-specific: eval suite passed, guardrails, human-review path, prompt/model versioning, audit logs.</li>
+<li>Support: RACI — kaun L1/L2/L3, escalation contacts, SLA.</li>
+</ul>
+
+<h2 id="debug">Customer production mein debugging (jab access limited ho)</h2>
+<ol><li><b>Impact first</b>: kitne users/transactions, workaround hai? Severity agree karo.</li><li><b>Evidence maango</b> structured tareeke se: timestamp (timezone ke saath), request/correlation ID, screenshot, exact error, kya badla (deploy, config, data).</li><li><b>Reproduce</b> apne environment mein same version/config ke saath; nahi ho raha to difference list karo (data, network, permissions).</li><li><b>Hypothesis list</b> + cheapest test pehle; har update pe "kya pata hai / kya nahi / next step / next update time".</li><li><b>Fix + prevention</b>: test, alert, runbook; customer ko short RCA.</li></ol>
+<pre><code class="language-text">STATUS UPDATE — [issue title]          [date, time IST]
+Impact     : [who/what, since when]
+Current    : [what we know]   |  Unknown: [what we don't know yet]
+Actions    : [done] / [in progress — owner]
+Workaround : [if any]
+Next update: [time]</code></pre>
+
+<h2 id="adopt">5–6. Rollout, adoption, handover</h2>
+<ul><li>Phased rollout: ek team/region → measure → expand. Adoption metric track karo (active users, tasks done via tool).</li><li>Training: short videos/docs, office hours; champions inside customer team.</li><li>Handover: runbooks, architecture doc, known issues, ownership transfer meeting.</li><li><b>Product feedback loop</b>: jo customization baar baar lagi, woh product team ko evidence ke saath (kitne customers, kitna effort) — FDE ka long-term value yahi hai.</li></ul>
+
+<h2 id="qa">FDE round ke sawaal</h2>
+<p class="qa-note">Sawaal pe click karo, jawab khulega. Pehle khud bolke try karo.</p><details><summary>Customer bolta hai "AI ka answer galat hai" — kya karoge?</summary><div>Examples maango (exact inputs/outputs), severity samjho, retrieval vs generation vs data issue alag karo, golden set mein add karo, fix + eval re-run, customer ko evidence ke saath batao. Meanwhile guardrail/human review strengthen.</div></details><details><summary>Pilot ke beech requirement badal gayi?</summary><div>Impact assess (timeline, metric), sponsor ke saath trade-off decide (swap scope, extend date, phase 2), decision log mein likho, team ko inform. Silent absorb nahi.</div></details><details><summary>Customer aisa feature maang raha jo platform support nahi karta?</summary><div>Underlying need samjho; existing capabilities se workaround; nahi to isolated extension with clear ownership; product team ko request evidence ke saath; customer ko honest timeline.</div></details><details><summary>Non-technical stakeholder ko technical risk kaise samjhaoge?</summary><div>Business terms mein: kya ho sakta hai, kitna likely, impact kya (money, customers, regulator), mitigation aur uska cost. Ek recommendation ke saath.</div></details><details><summary>Pehle 30 din mein naye customer pe kya karoge?</summary><div>Stakeholder map, discovery sessions + shadowing, access/data unblock, pilot charter sign-off, first thin slice demo.</div></details>
+<p>Real fintech scenarios practice ke liye: <a href="../fde-prep/scenarios/index.html">FDE scenarios</a> (remittance, chargeback, AML, KYC, ISO 20022, support copilot, migration, GMAP).</p>
+<h2 id="related">Related pages in this hub</h2><ul class="related"><li><a href="../fde-prep/index.html">Vivek ka Senior FDE Prep Plan</a></li><li><a href="../fde-prep/05-interview-rounds.html">FDE interview rounds</a></li><li><a href="../fde-prep/scenarios/index.html">Real-life fintech scenarios</a></li><li><a href="../field-academy/index.html">Harborline Field Academy</a></li><li><a href="../system-design-hinglish-site/library/interview-prep/fde-learning-path.html">Forward Deployed Engineer — the route</a></li><li><a href="production-observability-debugging.html">Observability & incident debugging</a></li></ul><h2 id="sources">Official sources</h2><ol class="sources"><li><a href="https://www.meity.gov.in/data-protection-framework" target="_blank" rel="noopener">MeitY — Data Protection Framework (DPDP Act, 2023)</a></li><li><a href="https://www.rbi.org.in/Scripts/NotificationUser.aspx?Id=11244" target="_blank" rel="noopener">RBI — Storage of Payment System Data (directive, April 2018)</a></li></ol>
+</main>
+<nav class="toc" aria-label="On this page"><b>Is page par</b><ol><li><a href="#role">FDE kya karta hai (ek line mein)</a></li><li><a href="#prep">0. Engagement se pehle</a></li><li><a href="#discovery">1. Discovery — question bank</a></li><li><a href="#scope">2. Scope &amp; success criteria</a></li><li><a href="#pilot">3. Pilot build</a></li><li><a href="#prod">4. Production readiness checklist</a></li><li><a href="#debug">Customer production mein debugging (jab access limited ho)</a></li><li><a href="#adopt">5–6. Rollout, adoption, handover</a></li><li><a href="#qa">FDE round ke sawaal</a></li><li><a href="#related">Related pages</a></li><li><a href="#sources">Official sources</a></li></ol></nav>
+</div>
+<footer><div class="wrap"><p><a href="index.html">← All Interview Essentials</a> · <a href="../index.html">⌂ Study Hub</a></p></div></footer>
+<script src="../_runtime/mermaid-11.16.1.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true,theme:"neutral",securityLevel:"strict",flowchart:{useMaxWidth:true},sequence:{useMaxWidth:true}});</script>
+<!-- study-hub-kit --><script src="../_hub/kit.js" defer></script>
+</body>
+</html>

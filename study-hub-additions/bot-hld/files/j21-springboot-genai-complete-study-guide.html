@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring Boot GenAI — Complete study guide · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">Ready file · java21-spring-boot-projects · source: repo java21-spring-boot-projects (bot not identified)</p>
+<h1>Spring Boot GenAI — Complete study guide</h1>
+<p class="meta">Converted from Markdown (GitHub repo file (thoravenger/java21-spring-boot-projects)), Dec 2026. Text unchanged.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>On this page</strong><ol><li><a href="#everything-you-need-to-know">Everything You Need to Know</a></li><li><a href="#real-world-use-cases">Real-World Use Cases</a></li><li><a href="#capabilities-matrix">Capabilities Matrix</a></li><li><a href="#what-you-cannot-do">What You CANNOT Do</a></li><li><a href="#3-1-tokens-everything-you-need-to-know">3.1 Tokens — Everything You Need to Know</a></li><li><a href="#3-2-embeddings-deep-dive">3.2 Embeddings — Deep Dive</a></li><li><a href="#3-3-vector-databases-comparison">3.3 Vector Databases — Comparison</a></li><li><a href="#3-4-rag-advanced-patterns">3.4 RAG — Advanced Patterns</a></li><li><a href="#3-5-ai-agents-deep-dive">3.5 AI Agents — Deep Dive</a></li><li><a href="#3-6-memory-management">3.6 Memory Management</a></li><li><a href="#round-1-hr-introductory-questions">Round 1: HR/Introductory Questions</a></li><li><a href="#round-2-technical-conceptual">Round 2: Technical Conceptual</a></li><li><a href="#round-3-technical-implementation">Round 3: Technical Implementation</a></li><li><a href="#round-4-system-design">Round 4: System Design</a></li><li><a href="#round-5-coding">Round 5: Coding</a></li></ol></nav><article class="md-body"><h1 id="java-gen-ai-complete-study-guide-interview-bible">Java + Gen AI — Complete Study Guide &amp; Interview Bible</h1>
+<h2 id="everything-you-need-to-know">Everything You Need to Know</h2>
+<hr>
+<h1 id="section-1-when-to-use-gen-ai-with-spring-boot">SECTION 1: WHEN TO USE GEN AI WITH SPRING BOOT</h1>
+<h2 id="real-world-use-cases">Real-World Use Cases</h2>
+<h3 id="1-customer-support-automation">1. Customer Support Automation</h3>
+<ul>
+<li><strong>What:</strong> AI chatbot that answers customer queries 24/7</li>
+<li><strong>How:</strong> RAG on FAQs + Agent tools for order lookup</li>
+<li><strong>Benefit:</strong> Reduces support tickets by 60-70%</li>
+<li><strong>Companies:</strong> Flipkart, Amazon, Zomato</li>
+</ul>
+<h3 id="2-document-intelligence">2. Document Intelligence</h3>
+<ul>
+<li><strong>What:</strong> Extract, summarize, search information from PDFs</li>
+<li><strong>How:</strong> RAG pipeline on uploaded documents</li>
+<li><strong>Benefit:</strong> Lawyers, banks, hospitals process docs 10x faster</li>
+<li><strong>Example:</strong> &quot;What are the payment terms in this 200-page contract?&quot;</li>
+</ul>
+<h3 id="3-code-assistant-devtools">3. Code Assistant / DevTools</h3>
+<ul>
+<li><strong>What:</strong> AI that reviews code, generates tests, explains bugs</li>
+<li><strong>How:</strong> Specialized agents with code prompts</li>
+<li><strong>Benefit:</strong> GitHub Copilot-style tool for your company</li>
+<li><strong>Example:</strong> Internal tool for dev teams</li>
+</ul>
+<h3 id="4-data-analysis-reporting">4. Data Analysis &amp; Reporting</h3>
+<ul>
+<li><strong>What:</strong> Ask questions about your database in plain English</li>
+<li><strong>How:</strong> Text-to-SQL agent tool</li>
+<li><strong>Benefit:</strong> Non-technical users can query data</li>
+<li><strong>Example:</strong> &quot;Show me top 10 customers by revenue last quarter&quot;</li>
+</ul>
+<h3 id="5-content-generation">5. Content Generation</h3>
+<ul>
+<li><strong>What:</strong> Auto-generate product descriptions, emails, reports</li>
+<li><strong>How:</strong> Template-based LLM calls</li>
+<li><strong>Benefit:</strong> Marketing teams save hours daily</li>
+<li><strong>Example:</strong> E-commerce product description generator</li>
+</ul>
+<h3 id="6-recommendation-systems">6. Recommendation Systems</h3>
+<ul>
+<li><strong>What:</strong> Semantic product/content recommendations</li>
+<li><strong>How:</strong> Embeddings + vector similarity search</li>
+<li><strong>Benefit:</strong> Better than keyword search</li>
+<li><strong>Example:</strong> &quot;Find products similar to what I just viewed&quot;</li>
+</ul>
+<h3 id="7-fraud-detection-explanation">7. Fraud Detection + Explanation</h3>
+<ul>
+<li><strong>What:</strong> AI explains why a transaction was flagged</li>
+<li><strong>How:</strong> Classification + explanation agent</li>
+<li><strong>Benefit:</strong> Regulators require explainable AI</li>
+<li><strong>Example:</strong> &quot;Why was this payment blocked?&quot;</li>
+</ul>
+<h3 id="8-healthcare-legal-ai">8. Healthcare / Legal AI</h3>
+<ul>
+<li><strong>What:</strong> AI that understands medical/legal jargon</li>
+<li><strong>How:</strong> RAG on domain documents + specialized prompts</li>
+<li><strong>Benefit:</strong> Faster diagnosis, contract review</li>
+<li><strong>Example:</strong> &quot;Is this symptom serious? Based on WHO guidelines...&quot;</li>
+</ul>
+<hr>
+<h1 id="section-2-what-you-can-achieve-with-this-tech-stack">SECTION 2: WHAT YOU CAN ACHIEVE WITH THIS TECH STACK</h1>
+<h2 id="capabilities-matrix">Capabilities Matrix</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Technology</th>
+<th>What It Enables</th>
+</tr>
+</thead><tbody><tr>
+<td>Spring Boot</td>
+<td>Production REST APIs, security, monitoring</td>
+</tr>
+<tr>
+<td>LangChain4j</td>
+<td>AI agents, RAG, memory, tool calling</td>
+</tr>
+<tr>
+<td>OpenAI GPT-4o</td>
+<td>Understanding and generating human language</td>
+</tr>
+<tr>
+<td>Embeddings</td>
+<td>Semantic search, similarity matching</td>
+</tr>
+<tr>
+<td>Vector DB</td>
+<td>Store and search millions of text chunks</td>
+</tr>
+<tr>
+<td>Streaming</td>
+<td>Real-time AI responses (ChatGPT-style)</td>
+</tr>
+<tr>
+<td>Tools</td>
+<td>AI accessing real data (DB, APIs, web)</td>
+</tr>
+<tr>
+<td>Memory</td>
+<td>Context-aware multi-turn conversations</td>
+</tr>
+</tbody></table></div>
+<h2 id="what-you-cannot-do">What You CANNOT Do</h2>
+<ul>
+<li>Real-time data without tools (LLMs have knowledge cutoff)</li>
+<li>100% accurate facts without RAG (hallucination risk)</li>
+<li>Replace structured queries with AI for critical calculations</li>
+<li>Train custom models (need Python/PyTorch for that)</li>
+</ul>
+<hr>
+<h1 id="section-3-deep-technical-concepts">SECTION 3: DEEP TECHNICAL CONCEPTS</h1>
+<h2 id="3-1-tokens-everything-you-need-to-know">3.1 Tokens — Everything You Need to Know</h2>
+<p>A token = roughly 4 characters or 0.75 words</p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>&quot;Hello, how are you?&quot; = 5 tokens
+&quot;Generative AI is transforming software development&quot; = 8 tokens</code></pre></div>
+<h3 id="why-tokens-matter">Why Tokens Matter:</h3>
+<ol>
+<li>API Cost = tokens used × price per token</li>
+<li>Context Window = max tokens per request (input + output)</li>
+<li>Speed = more tokens = slower response</li>
+</ol>
+<h3 id="gpt-4o-token-limits">GPT-4o Token Limits:</h3>
+<ul>
+<li>Context window: 128,000 tokens (~96,000 words)</li>
+<li>Max output: 4,096 tokens</li>
+<li>Cost: ~$5 per 1M input tokens</li>
+</ul>
+<h3 id="rule-of-thumb">Rule of Thumb:</h3>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>1,000 tokens ≈ 750 words ≈ 1.5 pages
+128K tokens ≈ a 100-page document</code></pre></div>
+<hr>
+<h2 id="3-2-embeddings-deep-dive">3.2 Embeddings — Deep Dive</h2>
+<h3 id="what-are-embeddings">What are Embeddings?</h3>
+<p>Mathematical representation of text as vectors.</p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>&quot;I love Java programming&quot;  → [0.23, -0.87, 0.45, ...] (1536 dimensions)
+&quot;I enjoy coding in Java&quot;   → [0.22, -0.85, 0.44, ...] (very close!)
+&quot;I love eating pizza&quot;      → [0.91,  0.34, -0.67, ...] (far away)</code></pre></div>
+<h3 id="types-of-embeddings">Types of Embeddings:</h3>
+<ul>
+<li>Word embeddings (Word2Vec, GloVe) — old</li>
+<li>Sentence embeddings (BERT, SBERT) — better</li>
+<li>OpenAI embeddings (text-embedding-ada-002) — production ready</li>
+</ul>
+<h3 id="cosine-similarity">Cosine Similarity:</h3>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>similarity = (A · B) / (||A|| × ||B||)
+
+1.0 = identical
+0.9 = very similar
+0.7 = related
+0.5 = somewhat related
+0.0 = unrelated
+-1.0 = opposite</code></pre></div>
+<h3 id="use-cases">Use Cases:</h3>
+<ol>
+<li>Semantic search (find similar documents)</li>
+<li>Recommendation systems (find similar products)</li>
+<li>Clustering (group similar content)</li>
+<li>Anomaly detection (find unusual patterns)</li>
+<li>Duplicate detection (find similar questions)</li>
+</ol>
+<hr>
+<h2 id="3-3-vector-databases-comparison">3.3 Vector Databases — Comparison</h2>
+<h3 id="why-not-use-regular-db">Why Not Use Regular DB?</h3>
+<p>Regular DB: WHERE name = &#39;Java&#39; → exact match only
+Vector DB: find text SIMILAR TO &#39;Java programming&#39; → semantic match</p>
+<h3 id="popular-vector-dbs">Popular Vector DBs:</h3>
+<h4 id="pinecone-recommended-for-production">Pinecone (Recommended for production)</h4>
+<ul>
+<li>Fully managed cloud service</li>
+<li>Fast and scalable</li>
+<li>Free tier: 1 index, 100K vectors</li>
+</ul>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-java">EmbeddingStore&lt;TextSegment&gt; store = PineconeEmbeddingStore.builder()
+    .apiKey(&quot;your-pinecone-key&quot;)
+    .index(&quot;my-index&quot;)
+    .build();</code></pre></div>
+<h4 id="pgvector-best-for-postgresql-users">pgvector (Best for PostgreSQL users)</h4>
+<ul>
+<li>Extension for PostgreSQL</li>
+<li>No new infrastructure needed</li>
+<li>Good for &lt;10M vectors</li>
+</ul>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-sql">CREATE EXTENSION vector;
+CREATE TABLE docs (id SERIAL, content TEXT, embedding vector(1536));
+SELECT content FROM docs ORDER BY embedding &lt;=&gt; '[0.1, 0.2, ...]' LIMIT 5;</code></pre></div>
+<h4 id="weaviate-best-open-source">Weaviate (Best open source)</h4>
+<ul>
+<li>Can run locally with Docker</li>
+<li>Supports hybrid search (vector + keyword)</li>
+<li>GraphQL API</li>
+</ul>
+<h4 id="qdrant-best-performance">Qdrant (Best performance)</h4>
+<ul>
+<li>Written in Rust — very fast</li>
+<li>Great for high-throughput apps</li>
+<li>Can self-host</li>
+</ul>
+<h4 id="chroma-best-for-development">Chroma (Best for development)</h4>
+<ul>
+<li>Dead simple to use</li>
+<li>In-process or client-server</li>
+<li>Python-first but has Java support</li>
+</ul>
+<hr>
+<h2 id="3-4-rag-advanced-patterns">3.4 RAG — Advanced Patterns</h2>
+<h3 id="basic-rag">Basic RAG</h3>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>Question → Search → Top 3 chunks → LLM → Answer</code></pre></div>
+<h3 id="advanced-rag-techniques">Advanced RAG Techniques:</h3>
+<h4 id="1-hybrid-search">1. Hybrid Search</h4>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>Vector Search (semantic) + BM25 Search (keyword) → Combine → Rerank → LLM</code></pre></div>
+<p>Better for: technical terms, product names, IDs</p>
+<h4 id="2-query-rewriting">2. Query Rewriting</h4>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>User: &quot;what's the return thing?&quot;
+Rewrite: &quot;What is the product return and refund policy?&quot;
+→ Better search results</code></pre></div>
+<h4 id="3-hyde-hypothetical-document-embeddings">3. HyDE (Hypothetical Document Embeddings)</h4>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>Question → LLM generates hypothetical answer
+→ Embed hypothetical answer → Search → Better results</code></pre></div>
+<h4 id="4-parent-child-chunking">4. Parent-Child Chunking</h4>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>Index: Small chunks (100 tokens) for precision
+Retrieve: Return parent chunk (500 tokens) for context
+Benefit: Precise retrieval + rich context</code></pre></div>
+<h4 id="5-re-ranking">5. Re-Ranking</h4>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>Retrieve top 10 chunks → Re-rank with cross-encoder
+→ Use top 3 → Better precision
+Tools: Cohere Rerank, BGE Reranker</code></pre></div>
+<h4 id="6-self-rag">6. Self-RAG</h4>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>LLM decides IF it needs to retrieve
+LLM decides WHAT to retrieve
+LLM critiques its own answer
+→ Most accurate but slowest</code></pre></div>
+<hr>
+<h2 id="3-5-ai-agents-deep-dive">3.5 AI Agents — Deep Dive</h2>
+<h3 id="what-makes-an-agent">What Makes an Agent?</h3>
+<ol>
+<li><strong>LLM as the brain</strong> — reasons and plans</li>
+<li><strong>Tools</strong> — actions it can take</li>
+<li><strong>Memory</strong> — remembers context</li>
+<li><strong>Loop</strong> — keeps acting until goal is achieved</li>
+</ol>
+<h3 id="agent-patterns">Agent Patterns:</h3>
+<h4 id="react-reason-act-most-common">ReAct (Reason + Act) — Most Common</h4>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>Thought: I need to find the order status
+Action: call getOrderById(&quot;ORD001&quot;)
+Observation: Order status is SHIPPED
+Thought: I have the answer now
+Answer: Your order ORD001 is currently shipped and will arrive by Jan 25.</code></pre></div>
+<h4 id="plan-and-execute">Plan-and-Execute</h4>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>Plan: 1) Find order, 2) Check policy, 3) Calculate refund, 4) Respond
+Execute each step sequentially
+Better for: complex multi-step tasks</code></pre></div>
+<h4 id="multi-agent">Multi-Agent</h4>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>Orchestrator assigns tasks to specialized agents:
+- Research Agent (finds information)
+- Analysis Agent (processes data)
+- Writer Agent (generates response)
+Better for: complex workflows</code></pre></div>
+<h3 id="tool-best-practices">Tool Best Practices:</h3>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-java">// Good tool description — LLM reads this!
+@Tool(&quot;Get order details by order ID. 
+       Call this when customer mentions an order number like ORD001.&quot;)
+public String getOrder(String orderId) { ... }
+
+// Bad tool description
+@Tool(&quot;Get order&quot;)
+public String getOrder(String orderId) { ... }</code></pre></div>
+<hr>
+<h2 id="3-6-memory-management">3.6 Memory Management</h2>
+<h3 id="types-of-memory">Types of Memory:</h3>
+<h4 id="1-window-memory-most-common">1. Window Memory (Most Common)</h4>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-java">// Keep last 20 messages
+MessageWindowChatMemory.withMaxMessages(20)</code></pre></div>
+<h4 id="2-token-window-memory">2. Token Window Memory</h4>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-java">// Keep messages within token limit
+TokenWindowChatMemory.withMaxTokens(4000, tokenizer)</code></pre></div>
+<h4 id="3-summary-memory">3. Summary Memory</h4>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>Keep summary of old messages + recent messages
+Saves tokens, preserves context</code></pre></div>
+<h4 id="4-external-memory-production">4. External Memory (Production)</h4>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-java">// Store in Redis with TTL
+RedisMessageStore store = new RedisMessageStore(redisClient);
+MessageWindowChatMemory.builder()
+    .maxMessages(20)
+    .chatMemoryStore(store)
+    .id(sessionId)
+    .build();</code></pre></div>
+<h3 id="memory-architecture-for-production">Memory Architecture for Production:</h3>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>User Session → SessionId → Redis (TTL: 1 hour)
+               ↓
+        MessageHistory
+        [user: &quot;hello&quot;, assistant: &quot;hi&quot;, user: &quot;what's my order?&quot;, ...]</code></pre></div>
+<hr>
+<h1 id="section-4-complete-interview-preparation">SECTION 4: COMPLETE INTERVIEW PREPARATION</h1>
+<h2 id="round-1-hr-introductory-questions">Round 1: HR/Introductory Questions</h2>
+<p><strong>Q: Tell me about yourself and your Gen AI experience.</strong></p>
+<blockquote>
+<p>&quot;I have X years of Java/Spring Boot experience. I&#39;ve been studying Gen AI integration specifically with LangChain4j and Spring AI frameworks. I&#39;ve built [project] which uses RAG to answer questions from documents, and an AI agent that can query databases using tool calling. I understand concepts like embeddings, vector databases, prompt engineering, and the ReAct agent pattern.&quot;</p>
+</blockquote>
+<p><strong>Q: Why do you want to work in Gen AI?</strong></p>
+<blockquote>
+<p>&quot;Gen AI is fundamentally changing how we build software. Instead of hardcoded logic, we can build systems that understand intent, process unstructured data, and provide intelligent responses. As a Java developer, integrating these capabilities with Spring Boot means building enterprise-grade AI applications — which is exactly where the industry is heading.&quot;</p>
+</blockquote>
+<hr>
+<h2 id="round-2-technical-conceptual">Round 2: Technical Conceptual</h2>
+<p><strong>Q1: Explain RAG end to end.</strong>
+→ Document ingestion → chunking → embedding → vector store
+→ Query comes in → embed query → similarity search → top-k chunks
+→ Stuff chunks into prompt → LLM generates answer grounded in context</p>
+<p><strong>Q2: What is the difference between RAG and Fine-tuning?</strong>
+→ RAG: runtime knowledge injection, cheap, updatable
+→ Fine-tuning: baked into weights, expensive, static, for behavior change</p>
+<p><strong>Q3: What is hallucination? How do you prevent it?</strong>
+→ LLM generating confident but false information
+→ Prevention: RAG with relevant context, min similarity score, &quot;say I don&#39;t know&quot; instruction, source citation</p>
+<p><strong>Q4: What is an embedding?</strong>
+→ Numerical vector representation of text
+→ Similar text → similar vectors → enables semantic search</p>
+<p><strong>Q5: What is a context window?</strong>
+→ Max tokens an LLM can process per request
+→ GPT-4o: 128K tokens
+→ Why it matters: chunking, cost, speed</p>
+<p><strong>Q6: What is function/tool calling?</strong>
+→ LLM can call predefined functions to get real data
+→ LLM decides WHICH function to call based on context
+→ Returns function result to LLM for final answer</p>
+<p><strong>Q7: What is chunking? Best practices?</strong>
+→ Splitting documents into smaller pieces for embedding
+→ Best: 500 tokens, 50 overlap
+→ Types: fixed-size, sentence, paragraph, recursive</p>
+<p><strong>Q8: What is cosine similarity?</strong>
+→ Measures angle between two vectors (0 to 1)
+→ 1 = identical, 0.7+ = very similar
+→ Used in vector DB to find relevant chunks</p>
+<p><strong>Q9: What is prompt engineering?</strong>
+→ Crafting inputs to LLMs to get better outputs
+→ Techniques: zero-shot, few-shot, chain-of-thought, system prompts</p>
+<p><strong>Q10: What is a vector database?</strong>
+→ Database optimized for storing and searching vectors
+→ Examples: Pinecone, Weaviate, Qdrant, pgvector
+→ Enables semantic similarity search at scale</p>
+<hr>
+<h2 id="round-3-technical-implementation">Round 3: Technical Implementation</h2>
+<p><strong>Q11: How do you implement RAG in Spring Boot?</strong>
+→ LangChain4j: EmbeddingStoreIngestor + EmbeddingStoreContentRetriever
+→ Spring AI: VectorStore + QuestionAnswerAdvisor
+→ Both auto-embed query and inject relevant chunks into prompt</p>
+<p><strong>Q12: How do you handle conversation memory?</strong>
+→ MessageWindowChatMemory (last N messages)
+→ Per-session using Map&lt;sessionId, ChatMemory&gt;
+→ Production: Redis with TTL for auto-expiry</p>
+<p><strong>Q13: How do you implement streaming?</strong>
+→ StreamingChatLanguageModel instead of ChatLanguageModel
+→ Returns Flux<String> for reactive streaming
+→ Client receives tokens one by one (SSE or WebSocket)</p>
+<p><strong>Q14: How do you secure an LLM application?</strong>
+→ API key in env variables never in code
+→ Rate limiting per user (Bucket4j)
+→ Input validation (prompt injection prevention)
+→ Output filtering (content moderation)
+→ Audit logging (all LLM calls logged)</p>
+<p><strong>Q15: How do you handle LLM errors and rate limits?</strong>
+→ @Retryable with exponential backoff
+→ Circuit breaker (Resilience4j)
+→ Fallback response when LLM unavailable
+→ Queue-based async processing for bulk tasks</p>
+<p><strong>Q16: How do you evaluate RAG quality?</strong>
+→ Faithfulness: is answer grounded in context?
+→ Answer relevance: does it answer the question?
+→ Context recall: were right chunks retrieved?
+→ Tool: RAGAs framework, LLM-as-judge</p>
+<p><strong>Q17: What is the difference between minScore and maxResults?</strong>
+→ maxResults: how many chunks to retrieve (e.g., top 3)
+→ minScore: minimum similarity threshold (e.g., 0.7)
+→ Both together prevent irrelevant context injection</p>
+<p><strong>Q18: How do you implement multi-tenant RAG?</strong>
+→ Namespace per tenant in vector DB
+→ Filter by tenantId during retrieval
+→ Separate embedding stores per organization</p>
+<hr>
+<h2 id="round-4-system-design">Round 4: System Design</h2>
+<p><strong>Q19: Design a document Q&amp;A system for 10M documents</strong></p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>Architecture:
+
+INGESTION:
+S3/Drive → Kafka → Worker Fleet
+→ PDF Parser → Chunker → Embedding Model
+→ Pinecone (1 vector per chunk)
+
+QUERY:
+User → API Gateway → Auth → Rate Limit
+→ Query Service:
+  1. Embed query
+  2. Pinecone similarity search (top 5)
+  3. Rerank results (Cohere)
+  4. Build prompt
+  5. GPT-4o call
+  6. Cache response (Redis)
+→ Response with sources
+
+SCALE:
+- Async ingestion via Kafka
+- Horizontal worker pods
+- Redis cache (hit rate: 30-40% for common queries)
+- CDN for static responses</code></pre></div>
+<p><strong>Q20: Design a customer support AI for 1M users/day</strong></p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>Components:
+1. Intent Detection → classify query type
+2. Router → sends to right agent:
+   - OrderAgent (has DB tools)
+   - PolicyAgent (has RAG on docs)
+   - EscalationAgent (complex issues → human)
+3. Each agent has session memory
+4. Response quality monitoring
+5. Fallback to human support
+
+Infrastructure:
+- Kubernetes with auto-scaling
+- Redis for session memory
+- PostgreSQL + pgvector for knowledge base
+- Prometheus + Grafana for monitoring</code></pre></div>
+<hr>
+<h2 id="round-5-coding">Round 5: Coding</h2>
+<p><strong>Q21: Build a REST endpoint that uses RAG</strong>
+→ Already done in the project! See ChatController.java</p>
+<p><strong>Q22: Write a tool that the LLM can use</strong>
+→ Already done! See AgentTools.java</p>
+<p><strong>Q23: How would you test an AI-powered endpoint?</strong></p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-java">@Test
+void testRagChat() {
+    // 1. Ingest test document
+    ingestionService.ingestText(&quot;Refund policy: 30 days&quot;, &quot;test&quot;);
+    
+    // 2. Ask related question
+    String response = chatService.ragChat(&quot;What is refund policy?&quot;, &quot;test-session&quot;);
+    
+    // 3. Assert response contains relevant info
+    assertThat(response).containsIgnoringCase(&quot;30&quot;);
+    assertThat(response).isNotEmpty();
+    assertThat(response.length()).isGreaterThan(10);
+}</code></pre></div>
+<hr>
+<h1 id="section-5-quick-revision-cards">SECTION 5: QUICK REVISION CARDS</h1>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>TOKEN: ~4 chars, unit of LLM pricing and limits
+
+EMBEDDING: text → vector (numbers), similar text → similar vectors
+
+COSINE SIMILARITY: angle between vectors, 1=identical, 0=unrelated
+
+CHUNKING: split docs into 500-token pieces with 50-token overlap
+
+RAG: store docs as vectors → search at query time → inject into prompt
+
+HALLUCINATION: LLM making up confident but false information
+
+AGENT: LLM + tools + loop → can take real actions
+
+TOOL CALLING: LLM decides which Java method to call for data
+
+MEMORY: stores conversation history for multi-turn context
+
+VECTOR DB: stores and searches vectors (Pinecone, pgvector, Qdrant)
+
+LANGCHAIN4J: Java AI framework for agents, RAG, memory
+
+SPRING AI: Spring-native AI integration (simpler, less features)
+
+STREAMING: send tokens one by one as LLM generates them
+
+FINE-TUNING: change model behavior (expensive, for style/tone)
+
+RAG vs FINE-TUNE: RAG for knowledge, Fine-tune for behavior</code></pre></div>
+<hr>
+<h1 id="section-6-projects-to-build-resume-boosters">SECTION 6: PROJECTS TO BUILD (RESUME BOOSTERS)</h1>
+<ol>
+<li><strong>PDF Q&amp;A Bot</strong> — Upload PDF, ask questions via RAG</li>
+<li><strong>Customer Support Agent</strong> — Order lookup + policy Q&amp;A</li>
+<li><strong>Code Review Tool</strong> — Paste Java code, get AI review</li>
+<li><strong>Resume Analyzer</strong> — Match resume to job description</li>
+<li><strong>SQL from English</strong> — Ask DB questions in plain English</li>
+<li><strong>Meeting Summarizer</strong> — Transcribe and summarize meetings</li>
+<li><strong>Multilingual Support</strong> — Customer support in any language</li>
+<li><strong>Fraud Explainer</strong> — Explain why a transaction was flagged</li>
+</ol>
+<hr>
+<p><em>Good Luck with your interviews! You&#39;ve got this! 🚀</em></p>
+</article></div></div>
+<footer><div class="wrap"><p><a href="../index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

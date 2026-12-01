@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring System Design Lab 08 — Resilience &amp; observability · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">Ready file · Spring System Design Lab · source: repo spring-system-design-lab (bot not identified)</p>
+<h1>Spring System Design Lab 08 — Resilience &amp; observability</h1>
+<p class="meta">Converted from Markdown (GitHub repo file (thoravenger/spring-system-design-lab, docs/08-resilience-observability.md)), Dec 2026. Text unchanged.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>On this page</strong><ol><li><a href="#1-failure-is-normal">1. Failure is normal</a></li><li><a href="#2-observability-logs-metrics-traces">2. Observability: logs, metrics, traces</a></li><li><a href="#3-graceful-shutdown">3. Graceful shutdown</a></li></ol></nav><article class="md-body"><h1 id="08-resilience-and-observability">08 - Resilience and observability</h1>
+<h2 id="1-failure-is-normal">1. Failure is normal</h2>
+<p>Every remote dependency (payment provider, FX API, LLM vendor, Redis, Kafka) will be slow or down
+at some point. The goal is <strong>graceful degradation</strong>: fail fast, protect your own resources, give
+a useful answer anyway when possible.</p>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Pattern</th>
+<th>Protects against</th>
+<th>In this project</th>
+</tr>
+</thead><tbody><tr>
+<td>Timeout</td>
+<td>hanging calls holding threads/connections</td>
+<td><code>spring.http.clients.*</code>, <code>@Transactional(timeout)</code>, lock timeouts, <code>orTimeout</code> on futures</td>
+</tr>
+<tr>
+<td>Retry with backoff + jitter</td>
+<td>transient failures</td>
+<td>Spring 7 <code>@Retryable</code> (<code>FxRateFetcher</code>, <code>OrderCreationStep</code>), <code>RetryTemplate</code> (<code>PaymentService</code>)</td>
+</tr>
+<tr>
+<td>Circuit breaker</td>
+<td>hammering a dead dependency, cascading latency</td>
+<td>Resilience4j: <code>payment-&lt;METHOD&gt;</code> (<code>PaymentService</code>), <code>llm-&lt;provider&gt;</code> (<code>LlmRouter</code>)</td>
+</tr>
+<tr>
+<td>Bulkhead / concurrency limit</td>
+<td>one dependency exhausting shared resources</td>
+<td><code>@ConcurrencyLimit(2)</code> on the executive report, per-provider breakers</td>
+</tr>
+<tr>
+<td>Rate limiting</td>
+<td>abusive or runaway clients</td>
+<td>token buckets per user/IP</td>
+</tr>
+<tr>
+<td>Fallback</td>
+<td>total outage</td>
+<td>FX fallback rates, heuristic AI analysis (<code>degraded=true</code>), extractive RAG answer</td>
+</tr>
+<tr>
+<td>Idempotency</td>
+<td>retries causing duplicates</td>
+<td>idempotency keys, transfer references, inbox table</td>
+</tr>
+</tbody></table></div>
+<h3 id="retry-rules">Retry rules</h3>
+<ul>
+<li>Retry only <strong>idempotent</strong> operations or ones protected by an idempotency key (payments carry
+one, so a retried charge cannot double-charge).</li>
+<li>Exponential backoff with <strong>jitter</strong> (avoid synchronized retry storms).</li>
+<li>Bound the total time; retries inside a transaction multiply lock time - retry <strong>outside</strong>
+(<code>OrderCreationStep</code>: <code>@Retryable</code> wraps a <code>TransactionTemplate</code>, every attempt is a fresh
+transaction with fresh data after an optimistic-lock conflict).</li>
+<li>Spring Framework 7 brought <code>@Retryable</code>, <code>@ConcurrencyLimit</code> and <code>RetryTemplate</code> into
+<code>spring-core</code>/<code>spring-context</code> (<code>@EnableResilientMethods</code>); before, you needed the separate
+Spring Retry project.</li>
+</ul>
+<h3 id="circuit-breaker-states">Circuit breaker states</h3>
+<p>CLOSED (calls flow, failures counted in a sliding window) -&gt; OPEN (calls fail immediately with
+<code>CallNotPermittedException</code> -&gt; mapped to 503) -&gt; after a wait, HALF_OPEN (a few trial calls) -&gt;
+CLOSED or OPEN again. Business errors (declined payment) are <strong>ignored</strong> by the breaker
+(<code>ResilienceConfig</code>): a declined card is not an unhealthy provider.</p>
+<h2 id="2-observability-logs-metrics-traces">2. Observability: logs, metrics, traces</h2>
+<h3 id="logs">Logs</h3>
+<ul>
+<li>Correlation id (<code>X-Correlation-Id</code>, generated if absent) in the MDC and echoed in the response;
+<code>logging.pattern.correlation</code> adds trace/span ids from Micrometer Tracing.</li>
+<li><code>prod</code> profile: structured JSON logs (<code>logging.structured.format.console: ecs</code>).</li>
+<li><code>PerformanceLoggingAspect</code> warns about slow service calls (<code>app.aop.slow-call-threshold</code>).</li>
+</ul>
+<h3 id="metrics-micrometer-prometheus-at-actuator-prometheus">Metrics (Micrometer -&gt; Prometheus at <code>/actuator/prometheus</code>)</h3>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Metric</th>
+<th>Source</th>
+</tr>
+</thead><tbody><tr>
+<td><code>http.server.requests</code> (with histogram)</td>
+<td>Spring MVC</td>
+</tr>
+<tr>
+<td><code>banking.transfer</code>, <code>commerce.place-order</code>, <code>ai.insights.report</code> timers</td>
+<td><code>@Observed</code> on business methods</td>
+</tr>
+<tr>
+<td><code>ai.llm.calls{provider,outcome}</code>, <code>ai.tokens{provider,type}</code></td>
+<td><code>LlmRouter</code></td>
+</tr>
+<tr>
+<td><code>outbox.backlog</code></td>
+<td><code>OutboxHealthIndicator</code></td>
+</tr>
+<tr>
+<td><code>resilience4j.circuitbreaker.*</code></td>
+<td><code>TaggedCircuitBreakerMetrics</code></td>
+</tr>
+<tr>
+<td><code>cache.gets{result=hit/miss}</code></td>
+<td>Caffeine/Redis cache metrics</td>
+</tr>
+<tr>
+<td><code>hikaricp.connections.*</code>, <code>jvm.*</code>, <code>jvm.threads.*</code></td>
+<td>auto-configured</td>
+</tr>
+</tbody></table></div>
+<p>Golden signals per endpoint: latency (p50/p95/p99), traffic, errors, saturation (pool usage,
+backlog).</p>
+<h3 id="traces">Traces</h3>
+<p><code>spring-boot-starter-opentelemetry</code> + <code>@Observed</code> create spans for HTTP requests, JDBC, outbound
+HTTP and our annotated business methods; the <code>otel</code> profile exports them via OTLP to Grafana LGTM
+(<code>compose.yaml</code>, UI on <a href="http://localhost:3000" target="_blank" rel="noopener">http://localhost:3000</a>). Sampling: 100% in the lab, 1-10% in production.</p>
+<h3 id="health">Health</h3>
+<p><code>/actuator/health</code> (public, details for ADMIN), liveness and readiness groups for Kubernetes
+(<code>/actuator/health/liveness</code>, <code>/readiness</code>), custom <code>OutboxHealthIndicator</code>. Readiness should
+reflect &quot;can serve traffic&quot; (DB reachable); liveness only &quot;process is not stuck&quot; - never put
+external dependencies into liveness (a Redis outage would restart every pod).</p>
+<h3 id="info-and-operations-endpoints">Info and operations endpoints</h3>
+<p><code>/actuator/info</code> (build info, Java, OS, <code>ModulesInfoContributor</code> with enabled toggles),
+<code>/actuator/featureflags</code> (custom endpoint from the starter: read and toggle flags at runtime),
+<code>/actuator/conditions</code>, <code>/actuator/beans</code>, <code>/actuator/mappings</code>, <code>/actuator/caches</code>,
+<code>/actuator/scheduledtasks</code>, <code>/actuator/loggers</code> (change log levels at runtime) - all ADMIN only.</p>
+<h2 id="3-graceful-shutdown">3. Graceful shutdown</h2>
+<p><code>server.shutdown: graceful</code> + <code>spring.lifecycle.timeout-per-shutdown-phase: 20s</code>: stop accepting
+new requests, finish in-flight ones, then stop <code>SmartLifecycle</code> beans (Kafka listeners, schedulers)
+in phase order. Combine with readiness DOWN during shutdown so the load balancer stops routing first.</p>
+</article></div></div>
+<footer><div class="wrap"><p><a href="../index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

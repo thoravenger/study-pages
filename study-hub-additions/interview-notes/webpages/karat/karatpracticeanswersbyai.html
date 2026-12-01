@@ -1,0 +1,2656 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backend / System Design — Q&A Playbook</title>
+<style>
+  :root{
+    --bg:#0d1117; --bg2:#161b22; --bg3:#1f2630; --border:#30363d;
+    --fg:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --accent2:#3fb950;
+    --warn:#d29922; --danger:#f85149; --code:#0b1020;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--fg);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    line-height:1.6; display:flex; min-height:100vh;
+  }
+  /* Sidebar */
+  aside{
+    width:290px; flex-shrink:0; background:var(--bg2);
+    border-right:1px solid var(--border); height:100vh;
+    position:sticky; top:0; overflow-y:auto; padding:18px 12px;
+  }
+  aside h1{font-size:15px; letter-spacing:.4px; color:var(--accent); margin-bottom:4px}
+  aside .sub{font-size:11px; color:var(--muted); margin-bottom:16px}
+  .search{
+    width:100%; padding:9px 11px; border-radius:8px; border:1px solid var(--border);
+    background:var(--bg); color:var(--fg); font-size:13px; margin-bottom:14px; outline:none;
+  }
+  .search:focus{border-color:var(--accent)}
+  .navitem{
+    display:flex; justify-content:space-between; align-items:center;
+    padding:8px 10px; border-radius:7px; cursor:pointer; font-size:13px;
+    color:var(--muted); margin-bottom:2px; transition:.15s;
+  }
+  .navitem:hover{background:var(--bg3); color:var(--fg)}
+  .navitem.active{background:var(--accent); color:#04121f; font-weight:600}
+  .navitem .cnt{font-size:11px; opacity:.7}
+  /* Main */
+  main{flex:1; padding:28px 34px; max-width:1100px; margin:0 auto; overflow-x:hidden}
+  .hero{margin-bottom:26px}
+  .hero h2{font-size:26px; margin-bottom:6px}
+  .hero p{color:var(--muted); font-size:14px}
+  .cat-title{
+    font-size:19px; margin:34px 0 14px; padding-bottom:8px;
+    border-bottom:1px solid var(--border); display:flex; gap:9px; align-items:center;
+  }
+  .cat-title:first-of-type{margin-top:0}
+  .card{
+    background:var(--bg2); border:1px solid var(--border); border-radius:11px;
+    padding:16px 18px; margin-bottom:12px; transition:.15s;
+  }
+  .card:hover{border-color:#3d444d}
+  .q{
+    font-size:14.5px; font-weight:600; color:var(--fg);
+    display:flex; gap:10px; align-items:flex-start; cursor:pointer;
+  }
+  .q .num{
+    font-size:11px; background:var(--bg3); color:var(--muted);
+    padding:2px 7px; border-radius:5px; flex-shrink:0; margin-top:2px;
+  }
+  .q .arrow{margin-left:auto; color:var(--muted); font-size:11px; transition:.2s}
+  .card.open .arrow{transform:rotate(90deg)}
+  .a{display:none; margin-top:12px; padding-top:12px; border-top:1px solid var(--border); font-size:13.5px; color:#c9d1d9}
+  .card.open .a{display:block}
+  .a p{margin-bottom:9px}
+  .a ul,.a ol{margin:0 0 10px 20px}
+  .a li{margin-bottom:5px}
+  .a b,.a strong{color:var(--fg)}
+  .a code{
+    background:var(--bg3); padding:1.5px 5px; border-radius:4px;
+    font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:12.5px; color:#79c0ff;
+  }
+  pre{
+    background:var(--code); border:1px solid var(--border); border-radius:8px;
+    padding:13px 15px; overflow-x:auto; margin:10px 0; font-size:12.5px; line-height:1.55;
+  }
+  pre code{background:none; padding:0; color:#c9d1d9}
+  .tag{
+    display:inline-block; font-size:10.5px; padding:2px 8px; border-radius:20px;
+    background:#1f2d3d; color:var(--accent); margin:0 5px 8px 0;
+  }
+  .tag.g{background:#132a1c; color:var(--accent2)}
+  .tag.w{background:#2d2413; color:var(--warn)}
+  .tag.d{background:#2d1618; color:var(--danger)}
+  .empty{color:var(--muted); padding:40px; text-align:center}
+  @media(max-width:860px){
+    body{flex-direction:column}
+    aside{width:100%; height:auto; position:relative; border-right:none; border-bottom:1px solid var(--border)}
+    main{padding:20px}
+  }
+</style>
+</head>
+<body>
+
+<aside>
+  <h1>⚙️ Backend Playbook</h1>
+  <div class="sub">System Design • DSA • Payments</div>
+  <input class="search" id="search" placeholder="🔍 Search questions...">
+  <div id="nav"></div>
+</aside>
+
+<main>
+  <div class="hero">
+    <h2>Interview Q&A Playbook</h2>
+    <p>124 questions — answers in Hinglish / English. Click any question to expand.</p>
+  </div>
+  <div id="content"></div>
+</main>
+
+<script>
+/* ============================================================
+   DATA  —  saara Q&A yahan JSON mein hai, rendering isse hoti hai
+   ============================================================ */
+const DATA = {
+  categories: [
+  /* ================= 1. CACHING & CONCURRENCY ================= */
+  {
+    id:"cache", name:"Caching & Concurrency", icon:"⚡",
+    items:[
+      {
+        q:"Design an LRU cache supporting get() and put() with O(1) average time. Evict LRU when capacity exceeded.",
+        a:`<p><b>Idea:</b> <code>HashMap&lt;Key, Node&gt;</code> + <b>doubly linked list</b>. Map gives O(1) lookup, DLL gives O(1) move-to-front aur O(1) tail removal.</p>
+        <ul>
+          <li><b>get(k):</b> map se node nikalo → node ko head pe move karo → value return. Absent ho to <code>-1</code>.</li>
+          <li><b>put(k,v):</b> exists → value update + move to head. Naya → head pe insert. Size &gt; cap → tail.prev (LRU) delete + map se remove.</li>
+          <li>Dummy <code>head</code>/<code>tail</code> sentinels use karo — null checks bach jaate hain.</li>
+        </ul>`,
+        code:`class LRUCache {
+    class Node { int k, v; Node prev, next;
+        Node(int k,int v){this.k=k;this.v=v;} }
+    private final int cap;
+    private final Map<Integer,Node> map = new HashMap<>();
+    private final Node head = new Node(0,0), tail = new Node(0,0);
+
+    public LRUCache(int capacity){
+        this.cap = capacity;
+        head.next = tail; tail.prev = head;
+    }
+    private void addFirst(Node n){
+        n.next = head.next; n.prev = head;
+        head.next.prev = n; head.next = n;
+    }
+    private void remove(Node n){
+        n.prev.next = n.next; n.next.prev = n.prev;
+    }
+    public int get(int key){
+        Node n = map.get(key);
+        if(n == null) return -1;
+        remove(n); addFirst(n);
+        return n.v;
+    }
+    public void put(int key,int value){
+        Node n = map.get(key);
+        if(n != null){ n.v = value; remove(n); addFirst(n); return; }
+        if(map.size() == cap){
+            Node lru = tail.prev;
+            remove(lru); map.remove(lru.k);
+        }
+        Node node = new Node(key,value);
+        map.put(key,node); addFirst(node);
+    }
+}`
+      },
+      {
+        q:"Average time complexity of Put, Get, and eviction in an optimal LRU cache?",
+        a:`<ul>
+          <li><b>get:</b> O(1) average (HashMap lookup + O(1) pointer rewiring)</li>
+          <li><b>put:</b> O(1) average</li>
+          <li><b>eviction:</b> O(1) — tail se node hatao + map se remove</li>
+          <li><b>Space:</b> O(capacity)</li>
+        </ul>
+        <p>Worst case HashMap collision pe O(n) tak ja sakta hai, isliye "average" bolte hain. Java <code>LinkedHashMap</code> with <code>accessOrder=true</code> + <code>removeEldestEntry</code> override karke bhi same milta hai.</p>`
+      },
+      {
+        q:"Make an LRU cache thread-safe for high QPS without coarse locks.",
+        a:`<p>Ek global <code>synchronized</code> ya single <code>ReentrantLock</code> high QPS pe bottleneck ban jaata hai. Options:</p>
+        <ul>
+          <li><b>Striping / Segmented LRU:</b> N segments (e.g. 16–64), har segment ka apna lock + apna LRU. Key hash se segment choose karo. Contention 1/N ho jaata hai. Trade-off: global LRU ordering approximate ho jaati hai (isliye "near-LRU").</li>
+          <li><b>ConcurrentHashMap + per-node locking:</b> Map concurrent, DLL operations ke liye node-level <code>synchronized</code>. Complex aur deadlock-prone.</li>
+          <li><b>Read-buffer approach (Caffeine-style):</b> Reads ek lock-free ring buffer mein record karo, background thread batch mein LRU order update kare. Reads almost wait-free.</li>
+          <li><b>Production answer:</b> <b>Caffeine</b> use karo — W-TinyLFU eviction, high hit-rate, concurrent, aur O(1)-ish amortized.</li>
+        </ul>
+        <p><b>Interview point:</b> "exact LRU + high concurrency" ek fundamental trade-off hai — accuracy vs throughput.</p>`
+      },
+      {
+        q:"Implement a bounded blocking queue with put() and take() using locks and conditions.",
+        a:`<p>Classic producer–consumer. <code>ReentrantLock</code> + 2 <code>Condition</code>s (<code>notFull</code>, <code>notEmpty</code>).</p>`,
+        code:`class BoundedQueue<T> {
+    private final Object[] buf;
+    private int head, tail, count;
+    private final ReentrantLock lock = new ReentrantLock();
+    private final Condition notFull  = lock.newCondition();
+    private final Condition notEmpty = lock.newCondition();
+
+    public BoundedQueue(int cap){ buf = new Object[cap]; }
+
+    public void put(T item) throws InterruptedException {
+        lock.lock();
+        try {
+            while (count == buf.length) notFull.await();   // while, not if
+            buf[tail] = item;
+            tail = (tail + 1) % buf.length;
+            count++;
+            notEmpty.signal();
+        } finally { lock.unlock(); }
+    }
+    @SuppressWarnings("unchecked")
+    public T take() throws InterruptedException {
+        lock.lock();
+        try {
+            while (count == 0) notEmpty.await();           // while, not if
+            T item = (T) buf[head];
+            buf[head] = null;
+            head = (head + 1) % buf.length;
+            count--;
+            notFull.signal();
+            return item;
+        } finally { lock.unlock(); }
+    }
+}`
+      },
+      {
+        q:"Concurrent account transfer avoiding deadlock via global lock ordering.",
+        a:`<p><b>Problem:</b> Thread-1 A→B lock karta hai (A then B), Thread-2 B→A lock karta hai (B then A) → circular wait → deadlock.</p>
+        <p><b>Fix — global lock ordering:</b> Hamesha consistent order mein locks lo, e.g. <code>accountId</code> ke natural order se. Chhota ID pehle lock hoga, bada baad mein — dono threads same order follow karenge, circular wait impossible.</p>`,
+        code:`void transfer(Account from, Account to, BigDecimal amt) {
+    Account first  = from.id < to.id ? from : to;
+    Account second = from.id < to.id ? to   : from;
+
+    synchronized (first) {
+        synchronized (second) {
+            if (from.balance.compareTo(amt) < 0)
+                throw new InsufficientFundsException();
+            from.balance = from.balance.subtract(amt);
+            to.balance   = to.balance.add(amt);
+            // ledger entries, outbox event, etc.
+        }
+    }
+}`
+      },
+      {
+        q:"Identify and fix deadlocks caused by locking accounts in different orders across services.",
+        a:`<p><b>Diagnosis:</b></p>
+        <ul>
+          <li><code>jstack &lt;pid&gt;</code> / thread dump → "Found one Java-level deadlock" section</li>
+          <li>APM (Datadog/New Relic) mein lock-wait graph dekho</li>
+          <li>DB side: <code>pg_locks</code>, <code>SHOW ENGINE INNODB STATUS</code> — row-level lock cycles</li>
+        </ul>
+        <p><b>Root cause:</b> Service-A <code>lock(A); lock(B)</code>, Service-B <code>lock(B); lock(A)</code>.</p>
+        <p><b>Fixes (in order of preference):</b></p>
+        <ol>
+          <li><b>Global lock ordering</b> — deterministic order by a stable key (account id / UUID). Sabse robust.</li>
+          <li><b>Distributed lock with timeout</b> — Redis/etcd me <code>SET NX PX</code>, aur <code>tryLock(timeout)</code> so one side gives up and retries.</li>
+          <li><b>Single-writer per aggregate</b> — account ko ek hi service own kare (saga/event-driven), cross-service lock hi na ho.</li>
+          <li><b>Optimistic concurrency</b> — version column / CAS, locks avoid karo.</li>
+          <li>Retry with jitter + backoff deadlock detect hone pe.</li>
+        </ol>`
+      }
+    ]
+  },
+
+  /* ================= 2. PAYMENTS & MONEY ================= */
+  {
+    id:"pay", name:"Payments, Money & Ledger", icon:"💳",
+    items:[
+      {
+        q:"Apply fees/taxes to a currency amount with correct rounding; explain why double is unsafe for money.",
+        a:`<p><b>Why not double:</b> IEEE-754 binary floating point 0.1, 0.2 jaise decimal fractions ko exactly represent nahi kar sakta. <code>0.1 + 0.2 == 0.30000000000000004</code>. Iterative accumulation pe error compound hota hai — payments mein ek paisa bhi mismatch audit fail kar deta hai. <code>double</code> pe rounding bhi non-deterministic lagti hai across platforms/JIT.</p>
+        <p><b>Correct approach:</b></p>
+        <ul>
+          <li><b>BigDecimal</b> (Java) — <code>new BigDecimal("0.1")</code> string constructor, <code>double</code> constructor nahi.</li>
+          <li><b>Scale + RoundingMode</b> explicitly set karo. Currency ka scale: INR=2, JPY=0, KWD=3.</li>
+          <li>Rounding <b>banker's (HALF_EVEN)</b> use karo — statistically unbiased, financial standard.</li>
+          <li>Ya <b>long minor units</b> (paise, cents) mein store karo — integer maths, no float.</li>
+        </ul>`,
+        code:`public static BigDecimal applyFee(BigDecimal amount,
+                                    BigDecimal feeRate,   // e.g. 0.015
+                                    BigDecimal taxRate,   // e.g. 0.18
+                                    Currency cur) {
+    int scale = cur.getDefaultFractionDigits();      // INR -> 2
+    BigDecimal fee = amount.multiply(feeRate)
+                           .setScale(scale, RoundingMode.HALF_EVEN);
+    BigDecimal tax = fee.multiply(taxRate)
+                        .setScale(scale, RoundingMode.HALF_EVEN);
+    return amount.add(fee).add(tax)
+                 .setScale(scale, RoundingMode.HALF_EVEN);
+}
+// amount = 100.00, fee=1.50, tax=0.27 -> 101.77`
+      },
+      {
+        q:"Reconcile two ledgers (ID, BigDecimal amount) and report missing entries and amount deltas.",
+        a:`<p>Set-difference + amount compare. O(n) time, O(n) space.</p>`,
+        code:`record Entry(String id, BigDecimal amount) {}
+
+record Diff(String id, BigDecimal left, BigDecimal right,
+            BigDecimal delta, String status) {}
+
+List<Diff> reconcile(List<Entry> a, List<Entry> b) {
+    Map<String, BigDecimal> m1 = a.stream()
+        .collect(Collectors.toMap(Entry::id, Entry::amount,
+                                  BigDecimal::add, LinkedHashMap::new));
+    Map<String, BigDecimal> m2 = b.stream()
+        .collect(Collectors.toMap(Entry::id, Entry::amount,
+                                  BigDecimal::add, LinkedHashMap::new));
+
+    Set<String> ids = new LinkedHashSet<>();
+    ids.addAll(m1.keySet());
+    ids.addAll(m2.keySet());
+
+    List<Diff> out = new ArrayList<>();
+    for (String id : ids) {
+        BigDecimal l = m1.get(id), r = m2.get(id);
+        if (l == null)      out.add(new Diff(id,null,r,r,"MISSING_IN_A"));
+        else if (r == null) out.add(new Diff(id,l,null,l.negate(),"MISSING_IN_B"));
+        else if (l.compareTo(r) != 0)
+                            out.add(new Diff(id,l,r,r.subtract(l),"DELTA"));
+    }
+    return out;
+}`
+      },
+      {
+        q:"Implement transfer(from, to, amount, idempotencyKey) with exactly-once semantics under retries.",
+        a:`<p><b>Exactly-once = at-least-once delivery + idempotent processing.</b> Network pe exactly-once impossible hai, isliye duplicate suppress karte hain.</p>
+        <p><b>Recipe:</b></p>
+        <ol>
+          <li><b>Idempotency table</b> with UNIQUE constraint on <code>idempotencyKey</code>.</li>
+          <li>Pehle <code>INSERT</code> karo key ke saath (PENDING). Duplicate key pe unique violation → purana result return karo.</li>
+          <li>Same DB transaction mein: balances update + ledger entries + idempotency record COMPLETED + <b>outbox</b> event insert.</li>
+          <li>Retry pe: agar key mila aur COMPLETED → cached response return. Agar PENDING → 409 / retry later.</li>
+          <li>Outbox dispatcher alag se Kafka pe publish kare (exactly-once via transactional outbox).</li>
+        </ol>`,
+        code:`@Transactional
+public TransferResult transfer(String key, String from, String to,
+                               BigDecimal amt) {
+    // 1. Idempotency guard
+    try {
+        idemRepo.insert(new IdemRecord(key, "PENDING"));
+    } catch (DuplicateKeyException e) {
+        IdemRecord rec = idemRepo.find(key);
+        if ("COMPLETED".equals(rec.status)) return rec.result;   // replay
+        throw new ConflictException("In flight");
+    }
+
+    // 2. Lock in global order
+    Account f = repo.lockForUpdate(from);
+    Account t = repo.lockForUpdate(to);
+
+    // 3. Business rules
+    if (f.balance().compareTo(amt) < 0) throw new InsufficientFundsException();
+    f.debit(amt); t.credit(amt);
+    ledgerRepo.save(Ledger.doubleEntry(f, t, amt, key));
+
+    // 4. Outbox — same tx
+    outboxRepo.save(new Outbox("TRANSFER", key, payload(...)));
+
+    // 5. Mark done
+    TransferResult res = TransferResult.success(key);
+    idemRepo.complete(key, res);
+    return res;
+}`
+      },
+      {
+        q:"Ensure idempotency across multi-region active-active APIs.",
+        a:`<p>Har region apna local idempotency store rakhe to same key do regions mein process ho sakti hai. Solutions:</p>
+        <ul>
+          <li><b>Deterministic key routing:</b> Key ko hash karke <b>home region</b> assign karo. Sirf wahi region us key ko process karega. Baaki regions forward kar dete hain. Yeh sabse simple aur reliable hai.</li>
+          <li><b>Global strongly-consistent store:</b> DynamoDB conditional writes / Spanner / etcd — <code>PutItem</code> with <code>attribute_not_exists(key)</code>. Cross-region latency cost.</li>
+          <li><b>Region-scoped keys:</b> Client se <code>regionId:uuid</code> format ka key lo — collisions impossible.</li>
+          <li><b>Two-phase:</b> Local claim + async global reconciliation with conflict resolution (CRDT-ish). Complex, last resort.</li>
+        </ul>
+        <p><b>Best practice:</b> Route by key + store the final response so replay from any region returns identical result. Add TTL (24h–7d) on idempotency records.</p>`
+      },
+      {
+        q:"Implement payment write with outbox table and background dispatcher to emit Kafka events exactly once.",
+        a:`<p><b>Transactional Outbox pattern:</b> DB transaction aur event publish ko atomic banata hai — dual-write problem solve karta hai.</p>
+        <ol>
+          <li>Payment write + <code>outbox</code> row insert — <b>same DB transaction</b>.</li>
+          <li>Background poller/dispatcher outbox rows padhta hai, Kafka pe publish karta hai.</li>
+          <li>Publish success pe row ko <code>SENT</code> mark karo (ya delete).</li>
+          <li>Kafka producer <code>enable.idempotence=true</code> + <code>acks=all</code> → broker-side dedup.</li>
+          <li>Consumer side dedup via event-id table (exactly-once processing).</li>
+        </ol>`,
+        code:`// --- outbox table ---
+// id | aggregate_id | type | payload(JSON) | status | created_at | retries
+
+@Scheduled(fixedDelay = 500)
+public void dispatch() {
+    List<Outbox> batch = outboxRepo.findTop100ByStatusOrderById("NEW");
+    for (Outbox o : batch) {
+        try {
+            kafka.send(o.type, o.aggregateId, o.payload)
+                 .get(5, TimeUnit.SECONDS);
+            outboxRepo.markSent(o.id);          // at-least-once
+        } catch (Exception e) {
+            outboxRepo.incrementRetry(o.id);
+            if (o.retries > 10) outboxRepo.markFailed(o.id);
+        }
+    }
+}
+// Consumer:
+// if (processedEventRepo.exists(evt.id)) return;  // dedup
+// process(evt); processedEventRepo.save(evt.id);  // same tx`
+      },
+      {
+        q:"Implement audit log entries with a hash chain and provide a verification function.",
+        a:`<p>Har entry ka hash previous entry ke hash ko include karta hai — koi bhi tamper poori chain tod deta hai.</p>`,
+        code:`record AuditEntry(long seq, String actor, String action,
+                  String payload, Instant ts,
+                  String prevHash, String hash) {}
+
+static String computeHash(AuditEntry e) throws Exception {
+    String data = e.seq() + "|" + e.actor() + "|" + e.action() + "|"
+                + e.payload() + "|" + e.ts() + "|" + e.prevHash();
+    MessageDigest md = MessageDigest.getInstance("SHA-256");
+    return HexFormat.of().formatHex(
+        md.digest(data.getBytes(StandardCharsets.UTF_8)));
+}
+
+// append: prevHash = last.hash; hash = computeHash(this)
+static boolean verify(List<AuditEntry> chain) throws Exception {
+    String prev = "GENESIS";
+    for (AuditEntry e : chain) {
+        if (!prev.equals(e.prevHash()))            return false; // broken link
+        if (!computeHash(e).equals(e.hash()))      return false; // tampered
+        prev = e.hash();
+    }
+    return true;
+}`
+      },
+      {
+        q:"Concurrent account transfer avoiding deadlock via global lock ordering.",
+        a:`<p>Same answer as caching section ka "global lock ordering" — chhota ID pehle lock karo, hamesha. Consistent order = no circular wait = no deadlock.</p>
+        <p>DB transactions mein bhi same: <code>SELECT ... FOR UPDATE</code> ko <code>ORDER BY id</code> ke saath karo taaki row locks bhi deterministic order mein lagein.</p>`
+      },
+      {
+        q:"Test plan for idempotent payment saga covering retries, duplicates, partial failures, and exactly-once events.",
+        a:`<p><b>Test matrix:</b></p>
+        <ul>
+          <li><b>Happy path</b> — single success, ledger balanced (debits == credits).</li>
+          <li><b>Duplicate retry</b> — same idempotency key 5x bhejo → exactly 1 payment, identical response, 1 ledger entry.</li>
+          <li><b>Concurrent duplicates</b> — 20 parallel requests same key → 1 success, 19 replay/409. DB unique constraint verify karo.</li>
+          <li><b>Partial failure</b> — debit succeed, credit fail → saga compensation (reverse debit) chale, no money lost.</li>
+          <li><b>Timeout + retry</b> — downstream timeout simulate karo, retry pe duplicate na ho.</li>
+          <li><b>Crash recovery</b> — payment write ke baad service kill karo, restart pe outbox event publish ho.</li>
+          <li><b>Out-of-order events</b> — Kafka consumer ko shuffled events do, state consistent rahe.</li>
+          <li><b>Poison message</b> — malformed event → DLQ, main flow block na ho.</li>
+          <li><b>Reconciliation</b> — kuch time baad ledger vs bank statement match karo, zero drift.</li>
+        </ul>
+        <p><b>Tools:</b> Testcontainers (Kafka + Postgres), WireMock/Toxiproxy for fault injection, Chaos Monkey for random kills.</p>`
+      },
+      {
+        q:"Gaming station which accepts payment in 2 modes: (1) cash, (2) credit card which can get refilled and debited. What things need to be considered?",
+        a:`<p><b>Considerations:</b></p>
+        <ul>
+          <li><b>Double-spend / balance consistency:</b> Card balance debit karte waqt atomicity chahiye — race condition pe ek hi balance do jagah use na ho. DB row lock ya optimistic versioning.</li>
+          <li><b>Cash handling:</b> Cash mein change, drawer balance, end-of-day reconciliation, shrinkage/theft tracking. Cash ko bhi ledger entry banao (kisne accept kiya, kab).</li>
+          <li><b>Card recharge:</b> Refund/chargeback risk, top-up limits, daily caps, expiry of stored value (unclaimed balance liability).</li>
+          <li><b>Offline mode:</b> Network down ho to card se debit? Local balance cache + sync on reconnect — double-spend risk, isliye offline limits rakho.</li>
+          <li><b>Idempotency:</b> Har transaction ka unique ID, retries pe duplicate charge na ho.</li>
+          <li><b>Audit & compliance:</b> Har transaction ka immutable log, PCI-DSS agar card data store karte ho (better: tokenize, store na karo).</li>
+          <li><b>Settlement:</b> Card processor ke saath T+1/T+2 settlement, fees, chargeback handling.</li>
+          <li><b>Refunds:</b> Cash refund alag flow, card refund alag (processor ke through).</li>
+          <li><b>Fraud:</b> Velocity checks (ek card se bahut zyada recharge), anomalous patterns.</li>
+          <li><b>UI/UX:</b> Partial payment? Split payment (cash + card)? Clearly handle karo.</li>
+        </ul>`
+      },
+      {
+        q:"Identify and fix defect in a given stock pricing program, then run all test cases.",
+        a:`<p><b>Approach (generic):</b></p>
+        <ol>
+          <li>Test cases padho — kya expect kar rahe hain vs kya mil raha hai.</li>
+          <li>Boundary conditions check karo: empty input, single element, negative price, zero, duplicates.</li>
+          <li>Common bugs: <code>==</code> vs <code>.equals()</code>, <code>int</code> overflow in price calc, wrong comparison direction (min vs max), missing null check, mutation of shared state.</li>
+          <li>Fix karo, phir saare tests run karo — sirf failing test fix karke baaki na todo.</li>
+        </ol>
+        <p>Agar aapko actual code diya gaya hai to woh paste karo, main exact bug pinpoint kar dunga.</p>`
+      },
+      {
+        q:"Stock trading data management: StockCollection test failing due to a bug — fix it. Also add getBiggestChange.",
+        a:`<p><b>Likely bugs (StockCollection class):</b></p>
+        <ul>
+          <li><code>totalSongs</code>-type counter — collection ka size manually track kiya gaya, add/remove pe update nahi hua → <code>size()</code> se derive karo.</li>
+          <li>Duplicate check — <code>List.contains</code> O(n), ya equals/hashCode missing → <code>Set</code> use karo.</li>
+          <li>Null handling — missing null check NPE de raha hoga.</li>
+        </ul>
+        <p><b>getBiggestChange:</b> consecutive PriceRecords ke beech max absolute ya max positive change nikalo.</p>`,
+        code:`public BigDecimal getBiggestChange() {
+    if (prices == null || prices.size() < 2)
+        return BigDecimal.ZERO;
+    BigDecimal maxChange = BigDecimal.ZERO;
+    for (int i = 1; i < prices.size(); i++) {
+        BigDecimal change = prices.get(i).getPrice()
+                            .subtract(prices.get(i-1).getPrice())
+                            .abs();
+        if (change.compareTo(maxChange) > 0)
+            maxChange = change;
+    }
+    return maxChange;
+}`
+      },
+      {
+        q:"AccountManager bug fix — payment transaction monitoring system. Implement addTransaction and getAverageTransactionAmountByAccount.",
+        a:`<p><b>Common bugs:</b> average divide-by-zero, <code>int</code> division losing precision, map key case-sensitivity, not resetting accumulator.</p>`,
+        code:`class AccountManager {
+    private final Map<String, List<BigDecimal>> txByAccount = new HashMap<>();
+
+    public void addTransaction(String accountId, BigDecimal amount) {
+        if (accountId == null || amount == null) return;
+        txByAccount.computeIfAbsent(accountId, k -> new ArrayList<>())
+                   .add(amount);
+    }
+
+    public BigDecimal getAverageTransactionAmountByAccount(String accountId) {
+        List<BigDecimal> list = txByAccount.get(accountId);
+        if (list == null || list.isEmpty()) return BigDecimal.ZERO;
+        BigDecimal sum = list.stream()
+                             .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return sum.divide(BigDecimal.valueOf(list.size()), 2,
+                          RoundingMode.HALF_EVEN);
+    }
+}`
+      }
+    ]
+  },
+
+  /* ================= 3. DSA & JAVA ================= */
+  {
+    id:"dsa", name:"DSA, Java & Streams", icon:"🧩",
+    items:[
+      {
+        q:"Normalize and deduplicate account IDs (trim + uppercase) from a list of strings.",
+        a:`<p>Order preserve karna hai to <code>LinkedHashSet</code> use karo.</p>`,
+        code:`List<String> normalize(List<String> raw) {
+    if (raw == null) return List.of();
+    return raw.stream()
+              .filter(Objects::nonNull)
+              .map(String::trim)
+              .filter(s -> !s.isEmpty())
+              .map(s -> s.toUpperCase(Locale.ROOT))
+              .distinct()
+              .collect(Collectors.toList());
+}
+
+// LinkedHashSet version (imperative)
+Set<String> out = new LinkedHashSet<>();
+for (String s : raw) {
+    if (s == null) continue;
+    String n = s.trim().toUpperCase(Locale.ROOT);
+    if (!n.isEmpty()) out.add(n);
+}`
+      },
+      {
+        q:"Compute top-K merchants by total spend from a stream of (merchant, amount) transactions.",
+        a:`<p>Do approaches: full sort O(n log n), ya min-heap O(n log k) — bada n aur chhota k ke liye heap better.</p>`,
+        code:`record Tx(String merchant, BigDecimal amount) {}
+
+List<String> topK(Stream<Tx> stream, int k) {
+    // Aggregate
+    Map<String, BigDecimal> totals = stream.collect(
+        Collectors.groupingBy(Tx::merchant,
+            Collectors.reducing(BigDecimal.ZERO, Tx::amount, BigDecimal::add)));
+
+    // Min-heap of size k  -> O(n log k)
+    PriorityQueue<Map.Entry<String,BigDecimal>> heap =
+        new PriorityQueue<>(Comparator.comparing(Map.Entry::getValue));
+
+    for (var e : totals.entrySet()) {
+        heap.offer(e);
+        if (heap.size() > k) heap.poll();
+    }
+    List<String> out = new ArrayList<>();
+    while (!heap.isEmpty()) out.add(heap.poll().getKey());
+    Collections.reverse(out);          // descending
+    return out;
+}`
+      },
+      {
+        q:"Group transaction reference IDs that are anagrams and return grouped lists.",
+        a:`<p>Sort characters of each string → woh key ban jaati hai. O(n · L log L).</p>`,
+        code:`List<List<String>> groupAnagrams(List<String> ids) {
+    Map<String, List<String>> map = new LinkedHashMap<>();
+    for (String s : ids) {
+        char[] c = s.toCharArray();
+        Arrays.sort(c);
+        String key = new String(c);
+        map.computeIfAbsent(key, k -> new ArrayList<>()).add(s);
+    }
+    return new ArrayList<>(map.values());
+}
+// n = number of ids, L = avg length`
+      },
+      {
+        q:"Detect cycles in a directed account transfer graph and return one cycle if present.",
+        a:`<p>DFS with colors (WHITE/GRAY/BLACK). GRAY node pe wapas aana = back edge = cycle.</p>`,
+        code:`enum Color { WHITE, GRAY, BLACK }
+
+List<String> findCycle(Map<String, List<String>> g) {
+    Map<String,Color> color = new HashMap<>();
+    Map<String,String> parent = new HashMap<>();
+    Deque<String> stack = new ArrayDeque<>();
+
+    for (String s : g.keySet()) color.put(s, Color.WHITE);
+
+    for (String s : g.keySet()) {
+        if (color.get(s) == Color.WHITE && dfs(s, g, color, parent, stack))
+            return buildCycle(stack, parent);
+    }
+    return List.of();
+}
+
+boolean dfs(String u, Map<String,List<String>> g,
+            Map<String,Color> color, Map<String,String> parent,
+            Deque<String> stack) {
+    color.put(u, Color.GRAY);
+    stack.push(u);
+    for (String v : g.getOrDefault(u, List.of())) {
+        if (color.get(v) == Color.GRAY) { parent.put(v, u); return true; }
+        if (color.get(v) == Color.WHITE) {
+            parent.put(v, u);
+            if (dfs(v, g, color, parent, stack)) return true;
+        }
+    }
+    color.put(u, Color.BLACK);
+    stack.pop();
+    return false;
+}`
+      },
+      {
+        q:"Find strongly connected components (SCCs) in the transfer graph and output clusters.",
+        a:`<p><b>Tarjan's</b> (single DFS, O(V+E)) ya <b>Kosaraju's</b> (two DFS passes). Tarjan ek hi pass mein kaam kar deta hai.</p>`,
+        code:`class Tarjan {
+    int time = 0;
+    Map<String,Integer> disc = new HashMap<>(), low = new HashMap<>();
+    Deque<String> stack = new ArrayDeque<>();
+    Set<String> onStack = new HashSet<>();
+    List<List<String>> sccs = new ArrayList<>();
+
+    List<List<String>> run(Map<String,List<String>> g) {
+        for (String u : g.keySet())
+            if (!disc.containsKey(u)) dfs(u, g);
+        return sccs;
+    }
+    void dfs(String u, Map<String,List<String>> g) {
+        disc.put(u, time); low.put(u, time); time++;
+        stack.push(u); onStack.add(u);
+
+        for (String v : g.getOrDefault(u, List.of())) {
+            if (!disc.containsKey(v)) {
+                dfs(v, g);
+                low.put(u, Math.min(low.get(u), low.get(v)));
+            } else if (onStack.contains(v)) {
+                low.put(u, Math.min(low.get(u), disc.get(v)));
+            }
+        }
+        if (low.get(u).equals(disc.get(u))) {
+            List<String> comp = new ArrayList<>();
+            String w;
+            do { w = stack.pop(); onStack.remove(w); comp.add(w); }
+            while (!w.equals(u));
+            sccs.add(comp);
+        }
+    }
+}`
+      },
+      {
+        q:"Design a simplified order book to match buy/sell orders by price-time priority.",
+        a:`<p><b>Data structures:</b></p>
+        <ul>
+          <li>Buy side: max-heap (highest price first), tie-break by earliest time.</li>
+          <li>Sell side: min-heap (lowest price first), tie-break by earliest time.</li>
+          <li>Java mein <code>TreeMap&lt;BigDecimal, Deque&lt;Order&gt;&gt;</code> — price level pe FIFO queue. Best bid = lastKey(), best ask = firstKey().</li>
+        </ul>`,
+        code:`class OrderBook {
+    record Order(long id, String symbol, boolean buy,
+                 BigDecimal price, long qty, long seq) {}
+
+    private final TreeMap<BigDecimal, Deque<Order>> bids =
+        new TreeMap<>(Comparator.reverseOrder());   // highest first
+    private final TreeMap<BigDecimal, Deque<Order>> asks =
+        new TreeMap<>();                            // lowest first
+    private final AtomicLong seqGen = new AtomicLong();
+    private final List<Trade> trades = new ArrayList<>();
+
+    void submit(Order o) {
+        Order order = new Order(o.id(), o.symbol(), o.buy(),
+                                o.price(), o.qty(), seqGen.incrementAndGet());
+        if (order.buy()) matchBuy(order); else matchSell(order);
+    }
+
+    void matchBuy(Order buy) {
+        while (buy.qty() > 0 && !asks.isEmpty()) {
+            var bestAsk = asks.firstEntry();
+            if (bestAsk.getKey().compareTo(buy.price()) > 0) break;
+            Deque<Order> q = bestAsk.getValue();
+            Order sell = q.peekFirst();
+            long fill = Math.min(buy.qty(), sell.qty());
+            trades.add(new Trade(buy.id(), sell.id(),
+                                 bestAsk.getKey(), fill));
+            // reduce quantities, remove filled orders...
+            break; // simplified
+        }
+        // remaining quantity -> bids
+    }
+    void matchSell(Order sell) { /* mirror */ }
+}`
+      },
+      {
+        q:"Compute sliding-window total spend per customer for the last N minutes on each new event.",
+        a:`<p>Do approaches:</p>
+        <ul>
+          <li><b>Event-time buckets:</b> per-minute ring buffer of size N, sum update O(1) amortized, expiry old bucket subtract.</li>
+          <li><b>Streaming engine:</b> Flink/Kafka Streams windowed aggregation with watermarking.</li>
+        </ul>`,
+        code:`class SlidingWindowSpend {
+    private final int windowMinutes;
+    private final Map<String, Deque<long[]>> byCustomer = new HashMap<>();
+    // each entry: [epochMinute, amountInMinorUnits]
+
+    SlidingWindowSpend(int windowMinutes) {
+        this.windowMinutes = windowMinutes;
+    }
+
+    synchronized BigDecimal onEvent(String customer, BigDecimal amt,
+                                    long epochMillis) {
+        long minute = epochMillis / 60_000;
+        Deque<long[]> q = byCustomer.computeIfAbsent(customer,
+                                                     k -> new ArrayDeque<>());
+        q.addLast(new long[]{ minute, amt.movePointRight(2).longValueExact() });
+
+        long cutoff = minute - windowMinutes + 1;
+        while (!q.isEmpty() && q.peekFirst()[0] < cutoff) q.pollFirst();
+
+        long sum = q.stream().mapToLong(a -> a[1]).sum();
+        return BigDecimal.valueOf(sum, 2);
+    }
+}`
+      },
+      {
+        q:"Perform external sort and dedup for massive statements that don't fit in memory.",
+        a:`<p><b>External merge sort:</b></p>
+        <ol>
+          <li><b>Chunk:</b> File ko blocks mein padho jo RAM mein fit ho (e.g. 100 MB).</li>
+          <li><b>Sort + dedup</b> each chunk in memory, unique run file likho disk pe.</li>
+          <li><b>K-way merge:</b> Saare runs ko min-heap se merge karo (k = number of runs).</li>
+          <li>Merge ke waqt consecutive equal records skip karo → dedup.</li>
+        </ol>
+        <p><b>Complexity:</b> O(N log N) time, O(N/B) I/O passes. Unix: <code>sort -u -S 2G --parallel=4 big.csv</code> exactly yahi karta hai.</p>`,
+        code:`// K-way merge with dedup
+PriorityQueue<Cursor> pq = new PriorityQueue<>(
+    Comparator.comparing(Cursor::peek));
+
+String lastEmitted = null;
+try (BufferedWriter w = ...) {
+    while (!pq.isEmpty()) {
+        Cursor c = pq.poll();
+        String line = c.next();
+        if (!line.equals(lastEmitted)) {      // dedup
+            w.write(line); w.newLine();
+            lastEmitted = line;
+        }
+        if (c.hasNext()) pq.offer(c);
+    }
+}`
+      },
+      {
+        q:"Aggregate CSV transactions to totals per customer using Java Streams; handle malformed lines.",
+        a:`<p>Malformed lines ko gracefully skip karo — poora job fail na ho.</p>`,
+        code:`record Tx(String customer, BigDecimal amount) {}
+
+Map<String, BigDecimal> totals(Path csv) throws IOException {
+    try (Stream<String> lines = Files.lines(csv)) {
+        return lines
+            .skip(1)                                    // header
+            .map(String::trim)
+            .filter(s -> !s.isEmpty())
+            .map(line -> {
+                try {
+                    String[] p = line.split(",");
+                    if (p.length < 2) return null;
+                    return new Tx(p[0].trim(),
+                                  new BigDecimal(p[1].trim()));
+                } catch (Exception e) {
+                    log.warn("Bad line: {}", line);
+                    return null;                        // skip
+                }
+            })
+            .filter(Objects::nonNull)
+            .collect(Collectors.groupingBy(
+                Tx::customer,
+                Collectors.reducing(BigDecimal.ZERO,
+                                    Tx::amount, BigDecimal::add)));
+    }
+}`
+      },
+      {
+        q:"Implement a custom Collector to produce {count,total,min,max} over transactions; support parallel.",
+        a:`<p><code>Collector</code> ke 3 core parts: supplier, accumulator, combiner. Parallel ke liye combiner associative hona chahiye.</p>`,
+        code:`record Stats(long count, BigDecimal total,
+                  BigDecimal min, BigDecimal max) {}
+
+class StatsCollector implements
+        Collector<BigDecimal, StatsAcc, Stats> {
+
+    public Supplier<StatsAcc> supplier() { return StatsAcc::new; }
+
+    public BiConsumer<StatsAcc, BigDecimal> accumulator() {
+        return (acc, v) -> {
+            acc.count++;
+            acc.total = acc.total.add(v);
+            if (acc.min == null || v.compareTo(acc.min) < 0) acc.min = v;
+            if (acc.max == null || v.compareTo(acc.max) > 0) acc.max = v;
+        };
+    }
+
+    public BinaryOperator<StatsAcc> combiner() {
+        return (a, b) -> {
+            a.count += b.count;
+            a.total = a.total.add(b.total);
+            if (b.min != null && (a.min == null || b.min.compareTo(a.min) < 0))
+                a.min = b.min;
+            if (b.max != null && (a.max == null || b.max.compareTo(a.max) > 0))
+                a.max = b.max;
+            return a;
+        };
+    }
+
+    public Function<StatsAcc, Stats> finisher() {
+        return a -> new Stats(a.count, a.total, a.min, a.max);
+    }
+
+    public Set<Characteristics> characteristics() {
+        return EnumSet.of(Characteristics.UNORDERED);
+    }
+
+    static class StatsAcc {
+        long count = 0;
+        BigDecimal total = BigDecimal.ZERO, min, max;
+    }
+}
+
+// usage
+Stats s = txs.parallelStream().map(Tx::amount).collect(new StatsCollector());`
+      },
+      {
+        q:"Refactor to parallelStream() and explain pitfalls in ordering, thread safety, and performance.",
+        a:`<p><b>Pitfalls:</b></p>
+        <ul>
+          <li><b>Ordering:</b> <code>parallelStream()</code> encounter order guarantee nahi karta unless <code>forEachOrdered</code> / ordered collector use karo. <code>findFirst</code> vs <code>findAny</code> ka farq.</li>
+          <li><b>Thread safety:</b> Shared mutable state (ArrayList, HashMap) mein parallel writes → data race, corruption. <code>Collectors.toList()</code> safe hai, manual <code>list.add()</code> nahi.</li>
+          <li><b>Stateful lambdas</b> non-deterministic results dete hain.</li>
+          <li><b>Performance:</b> Common ForkJoinPool use hota hai — blocking I/O ya slow ops poore pool ko starve kar dete hain. Small collections pe overhead > benefit.</li>
+          <li><b>False sharing / cache contention</b> atomic counters pe.</li>
+          <li><b>Exceptions</b> worker threads mein propagate karna messy hai.</li>
+        </ul>
+        <p><b>Rule of thumb:</b> Parallel tabhi jab data bada ho (&gt;10k), CPU-bound ho, side-effect-free ho, aur benchmark se fayda dikhe.</p>`
+      },
+      {
+        q:"Exception handling: fix arithmetic exceptions in given snippets.",
+        a:`<p>Common arithmetic exceptions aur fixes:</p>`,
+        code:`// 1. Divide by zero
+int a = 10, b = 0;
+// int c = a / b;          // ArithmeticException
+int c = (b == 0) ? 0 : a / b;
+
+// 2. Integer overflow (silent!)
+int big = Integer.MAX_VALUE;
+// int bad = big + 1;      // -2147483648
+long safe = (long) big + 1;
+
+// 3. BigDecimal divide without scale
+BigDecimal x = new BigDecimal("10");
+BigDecimal y = new BigDecimal("3");
+// x.divide(y);            // ArithmeticException: non-terminating
+BigDecimal q = x.divide(y, 2, RoundingMode.HALF_EVEN);   // 3.33
+
+// 4. Modulo by zero
+// 5 % 0;                   // ArithmeticException
+if (divisor != 0) { ... }
+
+// 5. Parse errors
+try {
+    int n = Integer.parseInt(s);
+} catch (NumberFormatException e) {
+    // handle gracefully
+}`
+      },
+      {
+        q:"int[] x = {1,9,2,5,3,4}; Which is better, selection sort or bubble sort?",
+        a:`<p><b>Theoretical:</b> Dono O(n²). Selection sort hamesha n(n-1)/2 comparisons karta hai, swaps sirf O(n) — <b>selection sort better</b> jab swaps costly ho.</p>
+        <p><b>Practical (is array pe):</b> n=6 chhota hai, farq negligible. Bubble sort early-exit (already sorted detection) ke saath best case O(n) de sakta hai, selection sort nahi.</p>
+        <p><b>Real answer:</b> Dono ko chhodo — <code>Arrays.sort()</code> (Dual-Pivot Quicksort, O(n log n)) use karo. Interview mein yeh bolo aur explain karo ki kyun.</p>`
+      },
+      {
+        q:"What is merge sort and its time complexity?",
+        a:`<p><b>Merge sort:</b> Divide and conquer. Array ko mid se do halves mein todo, recursively sort karo, phir merge karo.</p>
+        <ul>
+          <li><b>Time:</b> O(n log n) — best, average, worst sab mein (predictable)</li>
+          <li><b>Space:</b> O(n) auxiliary (arrays), O(log n) recursion stack</li>
+          <li><b>Stable:</b> Haan — equal elements ka relative order preserve</li>
+          <li><b>Not in-place</b> (standard version)</li>
+          <li>External sorting ke liye ideal — sequential disk access friendly</li>
+        </ul>`
+      },
+      {
+        q:"Types of sorting mechanisms, time complexity of each and how they internally work.",
+        a:`<table style="width:100%;border-collapse:collapse;font-size:12.5px">
+          <tr style="color:var(--accent)"><th align="left">Algo</th><th align="left">Best</th><th align="left">Avg</th><th align="left">Worst</th><th align="left">Space</th><th align="left">Stable</th><th align="left">Idea</th></tr>
+          <tr><td>Bubble</td><td>O(n)</td><td>O(n²)</td><td>O(n²)</td><td>O(1)</td><td>Yes</td><td>Adjacent swap</td></tr>
+          <tr><td>Selection</td><td>O(n²)</td><td>O(n²)</td><td>O(n²)</td><td>O(1)</td><td>No</td><td>Min nikaal ke aage rakho</td></tr>
+          <tr><td>Insertion</td><td>O(n)</td><td>O(n²)</td><td>O(n²)</td><td>O(1)</td><td>Yes</td><td>Sorted part mein insert</td></tr>
+          <tr><td>Merge</td><td>O(n log n)</td><td>O(n log n)</td><td>O(n log n)</td><td>O(n)</td><td>Yes</td><td>Divide + merge</td></tr>
+          <tr><td>Quick</td><td>O(n log n)</td><td>O(n log n)</td><td>O(n²)</td><td>O(log n)</td><td>No</td><td>Pivot partition</td></tr>
+          <tr><td>Heap</td><td>O(n log n)</td><td>O(n log n)</td><td>O(n log n)</td><td>O(1)</td><td>No</td><td>Binary heap</td></tr>
+          <tr><td>Counting</td><td>O(n+k)</td><td>O(n+k)</td><td>O(n+k)</td><td>O(k)</td><td>Yes</td><td>Non-comparison, bucket</td></tr>
+          <tr><td>Radix</td><td>O(d(n+k))</td><td>O(d(n+k))</td><td>O(d(n+k))</td><td>O(n+k)</td><td>Yes</td><td>Digit-wise counting</td></tr>
+          <tr><td>Tim (Java)</td><td>O(n)</td><td>O(n log n)</td><td>O(n log n)</td><td>O(n)</td><td>Yes</td><td>Merge+Insertion hybrid</td></tr>
+        </table>`
+      },
+      {
+        q:"University project: find courses students share with friends — function that takes (student ID, course) pairs and returns, for every pair of students, all courses they share.",
+        a:`<p><b>Approach:</b> Course → set of students invert karo. Phir har course ke students ke har pair ka shared set mein course add karo.</p>`,
+        code:`List<String> sharedCourses(List<Pair<String,String>> enrollments) {
+    // course -> students
+    Map<String, Set<String>> byCourse = new HashMap<>();
+    for (var e : enrollments)
+        byCourse.computeIfAbsent(e.course(), k -> new HashSet<>())
+                .add(e.studentId());
+
+    // (s1,s2) sorted -> shared courses
+    Map<String, Set<String>> shared = new TreeMap<>();
+    for (var entry : byCourse.entrySet()) {
+        List<String> students = new ArrayList<>(entry.getValue());
+        for (int i = 0; i < students.size(); i++)
+            for (int j = i + 1; j < students.size(); j++) {
+                String a = students.get(i), b = students.get(j);
+                String key = a.compareTo(b) < 0 ? a + "|" + b : b + "|" + a;
+                shared.computeIfAbsent(key, k -> new TreeSet<>())
+                      .add(entry.getKey());
+            }
+    }
+    List<String> out = new ArrayList<>();
+    for (var e : shared.entrySet())
+        out.add(e.getKey() + " -> " + e.getValue());
+    return out;
+}
+// Time: O(C * S²) worst case, C = courses, S = avg students/course`
+      },
+      {
+        q:"What is the time and space complexity of recursive maxDepth of a binary tree?",
+        a:`<ul>
+          <li><b>Time:</b> O(n) — har node ek baar visit</li>
+          <li><b>Space:</b> O(h) recursion stack, where h = tree height. Balanced tree: O(log n). Skewed tree: O(n).</li>
+          <li>Total space including tree: O(n).</li>
+        </ul>`,
+        code:`int maxDepth(TreeNode root) {
+    if (root == null) return 0;
+    return 1 + Math.max(maxDepth(root.left), maxDepth(root.right));
+}`
+      },
+      {
+        q:"System processes a lot of files, and some files are larger than RAM — how does the system process those files?",
+        a:`<ul>
+          <li><b>Streaming:</b> File ko line-by-line / chunk-by-chunk padho (<code>BufferedReader</code>, <code>Files.lines</code>, <code>FileChannel</code>), poora load na karo.</li>
+          <li><b>Memory-mapped files:</b> <code>MappedByteBuffer</code> — OS page cache manage karega, virtual memory se bade files bhi handle ho jaate hain.</li>
+          <li><b>External sort:</b> Sort karna ho to chunks mein sort + k-way merge (upar wala answer).</li>
+          <li><b>Streaming parsers:</b> XML ke liye SAX/StAX (DOM nahi), JSON ke liye Jackson streaming API.</li>
+          <li><b>Database/bulk load:</b> Direct DB mein COPY/LOAD DATA, memory mein nahi.</li>
+          <li><b>Backpressure:</b> Bounded queues — producer slow kar do jab consumer peeche ho.</li>
+        </ul>`
+      },
+      {
+        q:"Puzzle mobile app: preload hints beforehand vs load hints after each step. Pros and cons?",
+        a:`<p><b>(1) Preload hints:</b></p>
+        <ul>
+          <li>✅ Instant UX, offline-friendly, no latency spikes mid-puzzle</li>
+          <li>❌ Larger initial download / cache, waste agar user hint use nahi karta, stale ho sakte hain, hints "leak" ho sakte hain (reverse engineering)</li>
+        </ul>
+        <p><b>(2) Load on demand:</b></p>
+        <ul>
+          <li>✅ Fresh content, smaller install, easy to update/A-B test, monetization control server-side</li>
+          <li>❌ Latency har step pe, network fail pe blocked UX, offline mein kaam nahi</li>
+        </ul>
+        <p><b>Hybrid (recommended):</b> Pehle 2-3 hints preload karo (smooth start), baaki on-demand fetch karo with local cache. Offline fallback ke liye last-known hints store karo.</p>`
+      },
+      {
+        q:"Rotate an array by K positions. (a) correctness (b) time and space complexity.",
+        a:`<p><b>Best approach — reversal algorithm:</b> O(n) time, O(1) space.</p>`,
+        code:`void rotate(int[] a, int k) {
+    int n = a.length;
+    if (n == 0) return;
+    k = ((k % n) + n) % n;          // handle negative & >n
+    reverse(a, 0, n - 1);
+    reverse(a, 0, k - 1);
+    reverse(a, k, n - 1);
+}
+void reverse(int[] a, int i, int j) {
+    while (i < j) { int t = a[i]; a[i++] = a[j]; a[j--] = t; }
+}
+
+// Alternative: juggling algorithm (GCD-based) — also O(n)/O(1)
+// Simple: extra array copy — O(n)/O(n)`
+      },
+      {
+        q:"4x4 matrix with 0 and X — find path based on given conditions.",
+        a:`<p>Generic grid pathfinding (BFS for shortest, DFS for any path). Conditions usually: sirf X pe chal sakte ho, 4-directional, visited track karo.</p>`,
+        code:`static final int[] DX = {1,-1,0,0};
+static final int[] DY = {0,0,1,-1};
+
+boolean bfs(char[][] g, int sx, int sy, int tx, int ty) {
+    int n = g.length, m = g[0].length;
+    boolean[][] vis = new boolean[n][m];
+    Queue<int[]> q = new ArrayDeque<>();
+    q.add(new int[]{sx, sy});
+    vis[sx][sy] = true;
+
+    while (!q.isEmpty()) {
+        int[] c = q.poll();
+        if (c[0] == tx && c[1] == ty) return true;
+        for (int d = 0; d < 4; d++) {
+            int nx = c[0] + DX[d], ny = c[1] + DY[d];
+            if (nx < 0 || ny < 0 || nx >= n || ny >= m) continue;
+            if (vis[nx][ny] || g[nx][ny] != 'X') continue;
+            vis[nx][ny] = true;
+            q.add(new int[]{nx, ny});
+        }
+    }
+    return false;
+}`
+      },
+      {
+        q:"Given a list of songs and their durations, return names of any two distinct songs that add up exactly 7 minutes. If none, return empty.",
+        a:`<p>Classic two-sum with HashMap. O(n) time, O(n) space.</p>`,
+        code:`List<String> findPair(List<Song> songs) {
+    int target = 7 * 60;                 // seconds
+    Map<Integer, String> seen = new HashMap<>();
+
+    for (Song s : songs) {
+        int need = target - s.durationSec();
+        if (seen.containsKey(need))
+            return List.of(seen.get(need), s.name());
+        seen.putIfAbsent(s.durationSec(), s.name());
+    }
+    return List.of();
+}`
+      },
+      {
+        q:"Count the number of repeating elements in a list. Write code.",
+        a:`<p>HashMap se frequency count, phir filter count &gt; 1.</p>`,
+        code:`// Distinct values that repeat
+long repeatingCount(List<String> list) {
+    return list.stream()
+        .collect(Collectors.groupingBy(x -> x, Collectors.counting()))
+        .values().stream()
+        .filter(c -> c > 1)
+        .count();
+}
+
+// Total number of repeated occurrences (each extra occurrence counted)
+long totalRepeats(List<String> list) {
+    Map<String, Long> freq = list.stream()
+        .collect(Collectors.groupingBy(x -> x, Collectors.counting()));
+    return freq.values().stream()
+               .mapToLong(c -> c - 1)
+               .sum();
+}`
+      },
+      {
+        q:"In an array, elements are streamed and counted and then incremented. Determine if implementation is correct and consider time/space complexity.",
+        a:`<p>Common implementation bugs:</p>
+        <ul>
+          <li><code>map.get(x)</code> null return karega missing key pe → NPE. Fix: <code>getOrDefault(x, 0)</code> ya <code>merge()</code> ya <code>compute()</code>.</li>
+          <li>Shared HashMap across threads → race. Fix: <code>ConcurrentHashMap</code> + <code>merge()</code> (atomic).</li>
+        </ul>`,
+        code:`// Correct + thread-safe
+ConcurrentHashMap<String, Long> freq = new ConcurrentHashMap<>();
+freq.merge(key, 1L, Long::sum);
+
+// Time: O(n) average
+// Space: O(k) where k = distinct elements`
+      },
+      {
+        q:"Scenario-based: determine time and space complexity for a HashMap implementation, justify correctness.",
+        a:`<p><b>Typical implementation (array of buckets + chaining):</b></p>
+        <ul>
+          <li><b>put/get/remove:</b> O(1) average, O(n) worst (all keys collide)</li>
+          <li><b>Resize:</b> O(n) amortized O(1) per operation</li>
+          <li><b>Space:</b> O(n) — load factor ~0.75 keeps buckets sparse</li>
+        </ul>
+        <p><b>Correctness checks:</b> equals/hashCode contract (equal objects → equal hash), rehashing during resize, tombstone handling in open addressing, concurrent modification behaviour.</p>
+        <p>Java 8+ mein long chains red-black tree mein convert ho jaati hain (threshold 8) — worst case O(log n).</p>`
+      },
+      {
+        q:"Time and space complexity for LinkedList, TreeMap, HashSet scenarios.",
+        a:`<table style="width:100%;border-collapse:collapse;font-size:12.5px">
+          <tr style="color:var(--accent)"><th align="left">Collection</th><th align="left">add</th><th align="left">get/index</th><th align="left">contains</th><th align="left">remove</th><th align="left">Ordered?</th></tr>
+          <tr><td>ArrayList</td><td>O(1)*</td><td>O(1)</td><td>O(n)</td><td>O(n)</td><td>insertion</td></tr>
+          <tr><td>LinkedList</td><td>O(1)</td><td>O(n)</td><td>O(n)</td><td>O(1)†</td><td>insertion</td></tr>
+          <tr><td>HashMap</td><td>O(1)*</td><td>O(1)*</td><td>O(1)*</td><td>O(1)*</td><td>no</td></tr>
+          <tr><td>LinkedHashMap</td><td>O(1)*</td><td>O(1)*</td><td>O(1)*</td><td>O(1)*</td><td>insertion/access</td></tr>
+          <tr><td>TreeMap</td><td>O(log n)</td><td>O(log n)</td><td>O(log n)</td><td>O(log n)</td><td>sorted</td></tr>
+          <tr><td>HashSet</td><td>O(1)*</td><td>—</td><td>O(1)*</td><td>O(1)*</td><td>no</td></tr>
+          <tr><td>TreeSet</td><td>O(log n)</td><td>—</td><td>O(log n)</td><td>O(log n)</td><td>sorted</td></tr>
+        </table>
+        <p>*amortized / average. †agar node reference available ho.</p>`
+      },
+      {
+        q:"Song bug fix: totalSongs should be songsMap.size(); duplicate song ids added to uniqueSongs. Implement findDuplicateSongs grouping by name+artist ignoring case.",
+        a:`<p><b>Fix 1:</b> <code>totalSongs()</code> return <code>songsMap.size()</code> — manual counter maintain na karo, drift ho jaata hai.</p>
+        <p><b>Fix 2:</b> <code>uniqueSongs</code> mein add karne se pehle <code>Set.add()</code> ka return value check karo — duplicate ID skip.</p>`,
+        code:`public int totalSongs() {
+    return songsMap.size();          // not a manual counter
+}
+
+public void addSong(Song s) {
+    if (s == null) return;
+    if (!uniqueSongIds.add(s.getId())) return;   // duplicate id -> skip
+    songsMap.put(s.getId(), s);
+}
+
+public Map<String, List<Song>> findDuplicateSongs() {
+    return songsMap.values().stream()
+        .collect(Collectors.groupingBy(
+            s -> (s.getName() + "|" + s.getArtist() + "|" + s.getTitle())
+                    .toLowerCase(Locale.ROOT)))
+        .entrySet().stream()
+        .filter(e -> e.getValue().size() > 1)
+        .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue,
+                 (a,b) -> a, LinkedHashMap::new));
+}`
+      },
+      {
+        q:"GameManager bug fix — implement addMatchResult and getAverageScoreByOutcome.",
+        a:`<p>Common bug: average mein divide-by-zero, ya outcome key case mismatch.</p>`,
+        code:`class GameManager {
+    private final Map<String, List<Integer>> byOutcome = new HashMap<>();
+
+    public void addMatchResult(String outcome, int score) {
+        if (outcome == null) return;
+        byOutcome.computeIfAbsent(outcome.toUpperCase(Locale.ROOT),
+                                  k -> new ArrayList<>()).add(score);
+    }
+
+    public double getAverageScoreByOutcome(String outcome) {
+        List<Integer> scores =
+            byOutcome.get(outcome == null ? "" :
+                          outcome.toUpperCase(Locale.ROOT));
+        if (scores == null || scores.isEmpty()) return 0.0;
+        return scores.stream().mapToInt(Integer::intValue).average().orElse(0.0);
+    }
+}`
+      },
+      {
+        q:"ReservationManager bug fix — implement addReservation and getReservedCapacityByCustomer.",
+        a:`<p>Bug usually: capacity units mismatch, ya reservation overwrite ho rahi hai instead of accumulate.</p>`,
+        code:`class ReservationManager {
+    private final Map<String, Long> reservedByCustomer = new HashMap<>();
+    private long totalCapacity;
+
+    public ReservationManager(long totalCapacity) {
+        this.totalCapacity = totalCapacity;
+    }
+
+    public boolean addReservation(String customerId, long units) {
+        if (customerId == null || units <= 0) return false;
+        long used = reservedByCustomer.values().stream()
+                                      .mapToLong(Long::longValue).sum();
+        if (used + units > totalCapacity) return false;    // over-book guard
+        reservedByCustomer.merge(customerId, units, Long::sum);
+        return true;
+    }
+
+    public long getReservedCapacityByCustomer(String customerId) {
+        return reservedByCustomer.getOrDefault(customerId, 0L);
+    }
+}`
+      },
+      {
+        q:"Toll booth LogEntry bug — three booth types ENTRY, EXIT, MAINROAD. Fix LogEntry.",
+        a:`<p>Typical bug: enum parsing case-sensitive, ya MAINROAD entry ko ENTRY/EXIT ke saath galat treat kiya gaya (pairing logic tod jaati hai).</p>`,
+        code:`enum BoothType { ENTRY, EXIT, MAINROAD }
+
+class LogEntry {
+    private final BoothType boothType;
+    private final String plate;
+    private final long timestamp;
+
+    LogEntry(String type, String plate, long timestamp) {
+        this.boothType = BoothType.valueOf(
+            type == null ? "" : type.trim().toUpperCase(Locale.ROOT));
+        this.plate = plate;
+        this.timestamp = timestamp;
+    }
+    // getters...
+}
+
+// Pairing logic: only ENTRY/EXIT form a trip.
+// MAINROAD entries should be ignored for trip-building (or used for
+// average-speed checks), NOT treated as entry/exit.`
+      },
+      {
+        q:"Catch unsafe highway drivers: 130+ km/h in any 10 km segment OR 120+ km/h in any two 10 km segments. Implement catchSpeeders(LogFile).",
+        a:`<p>Approach: per plate, MAINROAD/ENTRY/EXIT logs ko timestamp se sort karo. Consecutive readings ke beech distance & time se speed nikalo. Segments ko 10 km buckets mein group karo.</p>`,
+        code:`List<String> catchSpeeders(List<LogEntry> logs) {
+    Map<String, List<LogEntry>> byPlate = logs.stream()
+        .collect(Collectors.groupingBy(LogEntry::getPlate));
+
+    Set<String> offenders = new TreeSet<>();
+    for (var e : byPlate.entrySet()) {
+        List<LogEntry> sorted = e.getValue().stream()
+            .sorted(Comparator.comparingLong(LogEntry::getTimestamp))
+            .toList();
+
+        List<Double> segmentSpeeds = new ArrayList<>();
+        for (int i = 1; i < sorted.size(); i++) {
+            double km = sorted.get(i).getKm() - sorted.get(i-1).getKm();
+            double hrs = (sorted.get(i).getTimestamp()
+                        - sorted.get(i-1).getTimestamp()) / 3_600_000.0;
+            if (hrs > 0) segmentSpeeds.add(km / hrs);
+        }
+
+        boolean over130 = segmentSpeeds.stream().anyMatch(s -> s >= 130);
+        long over120Count = segmentSpeeds.stream().filter(s -> s >= 120).count();
+        if (over130 || over120Count >= 2) offenders.add(e.getKey());
+    }
+    return new ArrayList<>(offenders);
+}`
+      },
+      {
+        q:"Compare two strings word by word by index and return all mismatches as [original, edited] pairs; missing words as empty strings.",
+        a:``,
+        code:`List<String[]> diffWords(String a, String b) {
+    String[] wa = a == null ? new String[0] : a.trim().split("\\\\s+");
+    String[] wb = b == null ? new String[0] : b.trim().split("\\\\s+");
+    int n = Math.max(wa.length, wb.length);
+
+    List<String[]> out = new ArrayList<>();
+    for (int i = 0; i < n; i++) {
+        String x = i < wa.length ? wa[i] : "";
+        String y = i < wb.length ? wb[i] : "";
+        if (!x.equals(y)) out.add(new String[]{x, y});
+    }
+    return out;
+}
+// diffWords("the quick brown fox", "the slow brown")
+// -> [["quick","slow"], ["fox",""]]`
+      },
+      {
+        q:"Fix errors and add unit tests to an IP Address validation program.",
+        a:`<p>Common bugs: leading zeros allowed (010 invalid), &gt;255 not checked, empty octets, IPv6 not handled, regex catastrophic backtracking.</p>`,
+        code:`public boolean isValidIPv4(String ip) {
+    if (ip == null) return false;
+    String[] parts = ip.split("\\\\.", -1);       // -1 keeps trailing empties
+    if (parts.length != 4) return false;
+
+    for (String p : parts) {
+        if (p.isEmpty() || p.length() > 3) return false;
+        if (p.length() > 1 && p.charAt(0) == '0') return false;  // no leading zero
+        for (char c : p.toCharArray())
+            if (!Character.isDigit(c)) return false;
+        int v = Integer.parseInt(p);
+        if (v < 0 || v > 255) return false;
+    }
+    return true;
+}
+
+// JUnit tests
+@Test void validCases() {
+    assertTrue(isValidIPv4("0.0.0.0"));
+    assertTrue(isValidIPv4("255.255.255.255"));
+    assertTrue(isValidIPv4("192.168.1.1"));
+}
+@Test void invalidCases() {
+    assertFalse(isValidIPv4(null));
+    assertFalse(isValidIPv4("256.1.1.1"));
+    assertFalse(isValidIPv4("1.2.3"));
+    assertFalse(isValidIPv4("1.2.3.4.5"));
+    assertFalse(isValidIPv4("01.2.3.4"));      // leading zero
+    assertFalse(isValidIPv4("1.2.3."));
+    assertFalse(isValidIPv4("a.b.c.d"));
+}`
+      },
+      {
+        q:"Recommendations for making a class more testable.",
+        a:`<ul>
+          <li><b>Dependency Injection</b> — constructor se dependencies do, andar <code>new</code> na karo.</li>
+          <li><b>Single Responsibility</b> — chhoti classes, ek kaam.</li>
+          <li><b>Interfaces for externals</b> — clock, HTTP client, DB — mockable banao (<code>Clock</code> inject karo, <code>Instant.now()</code> direct nahi).</li>
+          <li><b>Pure functions</b> jahan possible — side effects alag karo.</li>
+          <li><b>No static state</b> / singletons — test isolation tod dete hain.</li>
+          <li><b>Avoid final on methods you need to mock</b> (ya Mockito inline mock maker use karo).</li>
+          <li><b>Deterministic</b> — randomness inject karo (<code>Random</code> as dependency).</li>
+          <li><b>Small public surface</b> — package-private where possible.</li>
+          <li><b>Fail fast</b> with clear exceptions instead of silent nulls.</li>
+        </ul>`
+      },
+      {
+        q:"Python/JS-agnostic: function(\"string\", n) -> [\"Hello\",\"Hello\",\"Hello\"] — identify test scenarios.",
+        a:`<p>Test scenarios for a "repeat string n times" function:</p>
+        <ul>
+          <li><b>Happy:</b> ("Hello", 3) → ["Hello","Hello","Hello"]</li>
+          <li><b>n = 0</b> → [] (empty array)</li>
+          <li><b>n = 1</b> → ["Hello"]</li>
+          <li><b>n negative</b> → [] ya exception (spec decide karo)</li>
+          <li><b>Empty string</b> ("", 3) → ["","",""]</li>
+          <li><b>Null input</b> → exception / null-safe handling</li>
+          <li><b>Very large n</b> → memory / overflow behaviour</li>
+          <li><b>String with unicode / emoji</b> → correct length, no split</li>
+          <li><b>String with whitespace</b> → preserved</li>
+          <li><b>Immutability</b> — returned array modify karne se original na badle</li>
+          <li><b>Type errors</b> — n as string / float</li>
+          <li><b>Performance</b> — n = 10^6 pe acceptable time</li>
+        </ul>`
+      }
+    ]
+  },
+
+  /* ================= 4. DISTRIBUTED SYSTEMS & CAP ================= */
+  {
+    id:"dist", name:"Distributed Systems & CAP", icon:"🌐",
+    items:[
+      {
+        q:"Explain the CAP Theorem and its implications in distributed systems.",
+        a:`<p><b>CAP:</b> Partition tolerance ke saamne Consistency aur Availability mein se sirf ek choose kar sakte ho.</p>
+        <ul>
+          <li><b>C — Consistency:</b> Har read latest write dekhe (linearizability).</li>
+          <li><b>A — Availability:</b> Har request ka non-error response mile (bounded time mein).</li>
+          <li><b>P — Partition tolerance:</b> Network partition ke bawajood system chalta rahe.</li>
+        </ul>
+        <p><b>Key insight:</b> Distributed system mein P optional nahi hai — network tootega hi. Isliye real choice <b>C vs A during partition</b> hai.</p>
+        <p><b>PACELC extension:</b> Partition ke waqt C vs A, warna (Else) Latency vs Consistency.</p>
+        <p><b>Examples:</b> CP = HBase, Spanner, ZooKeeper, etcd. AP = Cassandra, DynamoDB (default), Riak, CouchDB.</p>`
+      },
+      {
+        q:"Online banking: transfer Rs 10,000 A→B, network down. (a) Which two CAP properties? (b) Prefer C or A? (c) What if one server unreachable?",
+        a:`<p><b>(a)</b> Consistency aur Availability mein trade-off (P toh hai hi).</p>
+        <p><b>(b) Consistency prefer karo.</b> Banking mein galat balance ya double-spend bhaut mehnga hai — paisa gayab nahi ho sakta. Better to fail the request than corrupt the ledger.</p>
+        <p><b>(c) Server unreachable ho to:</b></p>
+        <ul>
+          <li>Transaction <b>abort</b> karo, user ko clear error do ("temporarily unavailable, retry").</li>
+          <li>Koi partial debit/credit na ho — saga/2PC se rollback.</li>
+          <li>Idempotency key store karo taaki retry pe double charge na ho.</li>
+          <li>Async reconciliation queue mein daalo, background mein settle karo.</li>
+          <li>Client retry with exponential backoff + jitter.</li>
+        </ul>`
+      },
+      {
+        q:"E-commerce: price updated on one server, others show old price due to network issues. (a) Is stale price OK? (b) Which CAP property matters? (c) Block users until all servers updated?",
+        a:`<p><b>(a) Usually haan, thoda stale price OK hai</b> — but checkout pe final price re-validate karna zaroori hai. Display pe stale, checkout pe fresh.</p>
+        <p><b>(b) Availability</b> zyada important — site down karna revenue killer hai. Eventual consistency acceptable.</p>
+        <p><b>(c) Nahi, users ko block nahi karna.</b> Better:</p>
+        <ul>
+          <li>Read replicas serve karein purana price dikhayein.</li>
+          <li>Cart/checkout pe authoritative source se price lock karo (short-lived reservation).</li>
+          <li>Price change ke waqt cart mein already-added items ke liye grace period / notify.</li>
+          <li>Display pe "price may change at checkout" disclaimer.</li>
+        </ul>
+        <p><b>Nuance:</b> Flash sales / high-value items mein consistency zyada matter karti hai — wahan price lock karo.</p>`
+      },
+      {
+        q:"Live cricket scoring (Cricbuzz/ESPN), millions watching, score updates every ball. (a) How to show live score? (b) Polling, long polling, or WebSockets? (c) OK if 1-2 sec late?",
+        a:`<p><b>(a) Architecture:</b></p>
+        <ul>
+          <li>Scorer → Kafka/pub-sub → fan-out service → WebSocket connections.</li>
+          <li>CDN edge pe cached snapshot (1 sec TTL) for new joiners.</li>
+          <li>Read-heavy: ek ball event hazaaron connections ko broadcast.</li>
+          <li>Redis pub/sub ya dedicated fan-out (Netty) for millions of connections.</li>
+        </ul>
+        <p><b>(b) WebSockets</b> — best choice. Polling wasteful (millions of requests), long polling thoda better but still connection churn. WebSocket full-duplex, low overhead, instant push.</p>
+        <p><b>(c) Haan, 1-2 sec delay acceptable hai.</b> Users ko pata bhi nahi chalega. Isliye eventual consistency + CDN caching use kar sakte ho — massive scale handle ho jaata hai. But: "score" aur "commentary" ka order consistent hona chahiye.</p>
+        <p><b>Fallback:</b> WebSocket fail ho to SSE ya adaptive polling (2s → 10s).</p>`
+      },
+      {
+        q:"Which consistency model: (1) 20ms API for video stream metadata. (2) Web analytics click recording. (3) Banking deposits/payments.",
+        a:`<ul>
+          <li><b>(1) Video stream metadata — Eventual consistency.</b> 20ms latency target hai, strong consistency ke liye cross-region coordination mehnga. Title/thumbnail thoda stale ho to chalega. CDN + read replicas.</li>
+          <li><b>(2) Web analytics click recording — Eventual consistency (strongly).</b> Approximate counts fine, real-time precision ki zaroorat nahi. High throughput, append-only, batch aggregation.</li>
+          <li><b>(3) Banking — Strong consistency.</b> Linearizable reads/writes, ACID transactions. Paisa galat nahi ho sakta. Latency trade-off acceptable.</li>
+        </ul>
+        <p><b>Rule:</b> Jahan correctness > latency → strong. Jahan UX/throughput > exactness → eventual.</p>`
+      },
+      {
+        q:"Google Docs clone: multiple users on a doc, single server per doc, fixed servers, round-robin permanent assignment. Concerns?",
+        a:`<p><b>Concerns:</b></p>
+        <ul>
+          <li><b>Hot spots:</b> Popular document wala server overload ho jaayega jabki dusre idle. Round-robin load ko balance nahi karta.</li>
+          <li><b>Server failure:</b> Us server ke saare docs unavailable — koi failover nahi. Single point of failure per doc.</li>
+          <li><b>No elasticity:</b> Servers fixed hain, traffic spike pe scale nahi kar sakte.</li>
+          <li><b>Data locality:</b> Doc us server pe hai, but durability ke liye replication chahiye.</li>
+          <li><b>Rebalancing:</b> Server add/remove karne pe docs migrate karne padenge — downtime risk.</li>
+          <li><b>Geo latency:</b> Round-robin geographic awareness nahi — India ka user US server pe route ho sakta hai.</li>
+          <li><b>Real-time collaboration:</b> OT/CRDT conflict resolution single server pe simplify hoti hai (good), but no HA.</li>
+        </ul>
+        <p><b>Improvements:</b></p>
+        <ul>
+          <li>Consistent hashing instead of round-robin → rebalancing cheap.</li>
+          <li>Virtual nodes + hot-doc splitting (shard a popular doc across servers with CRDT).</li>
+          <li>Replication factor 3, Raft per doc-group for failover.</li>
+          <li>Load-aware routing (least-loaded, not round-robin).</li>
+          <li>Sticky sessions via consistent hash ring, with automatic failover to replica.</li>
+        </ul>`
+      },
+      {
+        q:"Facebook clone: friend-count on every post. DB has USER and USER_RELATIONSHIP. Scale it.",
+        a:`<p><b>Naive:</b> Har post render pe <code>COUNT(*)</code> from USER_RELATIONSHIP where user1_id = author OR user2_id = author. Ye per-post, per-view query — millions of posts pe impossible.</p>
+        <p><b>Solution: denormalized counter + async updates.</b></p>
+        <ol>
+          <li><b>USER.friend_count</b> column add karo (materialized count).</li>
+          <li>Friend add/remove pe counter update — either synchronously in same tx (simple, but contention on hot users) ya asynchronously via queue.</li>
+          <li>Post render pe sirf <code>SELECT friend_count FROM USER WHERE user_id = ?</code> — O(1) lookup.</li>
+          <li>Counter updates ke liye <b>sharded counter</b> (Redis INCR, ya DB mein N shards) for celebrity users with millions of friends.</li>
+          <li>Cache hot users ke counts in Redis/Memcached with short TTL.</li>
+          <li>Approximate counts OK? HLL (HyperLogLog) use karo — O(1) memory, ~2% error.</li>
+        </ol>
+        <p><b>Trade-off:</b> Eventual consistency — count thoda stale ho sakta hai, but user ko farq nahi padta. Exactly-once counter updates ke liye idempotent events (friend_added/removed with event id).</p>`
+      },
+      {
+        q:"Distributed e-sign: doc needs hundreds of signatures, owner notified on completion. ~half notifications failed. We have DB (doc status) + flat-file logs from 500 servers (successful notification doc_ids). Find all missed notifications at billions/day scale.",
+        a:`<p><b>Problem:</b> 500 servers ke flat-file logs scattered hain, billions of records. Kaunse completed docs ka notification miss hua, nikaalna hai.</p>
+        <p><b>Approach:</b></p>
+        <ol>
+          <li><b>Aggregate success log:</b> 500 servers ke logs se <code>doc_id</code> extract karo → ek distributed set (Bloom filter + actual set, ya HDFS + Spark job).</li>
+          <li><b>DB se completed docs:</b> <code>SELECT doc_id FROM documents WHERE status='COMPLETED' AND completed_at BETWEEN ? AND ?</code> — time range partition karo.</li>
+          <li><b>Set difference:</b> completed_docs MINUS notified_docs = missed.</li>
+          <li><b>Scale:</b> MapReduce/Spark — har server ka log ek partition, <code>distinct(doc_id)</code> karo, phir DB ke completed set ke saath left-anti-join.</li>
+          <li><b>Output:</b> missed doc_ids → re-notification queue, idempotent consumer.</li>
+        </ol>
+        <p><b>Better long-term fix:</b> Notification ko DB mein record karo (<code>notification_log</code> table with doc_id, status). Flat files band karo. Ya Kafka with exactly-once + consumer offset tracking — missing detection trivial ho jaata hai.</p>
+        <p><b>Data structure:</b> Bloom filter for "definitely not notified" pre-filter, phir exact set lookup for candidates — memory efficient at billions scale.</p>`
+      },
+      {
+        q:"Security breach: cascading distributed pipeline to notify users. Throughput per stage given. What's the throughput?",
+        a:`<p><b>Rule:</b> Pipelined stages mein overall throughput = <b>minimum</b> of all stage throughputs (bottleneck stage). Latency = sum of stage latencies, throughput = min.</p>
+        <p>Agar stages 10k, 8k, 5k, 12k records/sec hain → overall <b>5k/sec</b> (bottleneck).</p>
+        <p><b>Fixes:</b></p>
+        <ul>
+          <li>Bottleneck stage ko horizontal scale karo (more workers/partitions).</li>
+          <li>Batching + async processing.</li>
+          <li>Backpressure aur bounded queues — upstream overflow na kare.</li>
+          <li>Parallelize independent sub-stages.</li>
+          <li>Measure with Little's Law: <code>L = λW</code> (queue length = arrival rate × wait time).</li>
+        </ul>`
+      },
+      {
+        q:"Multiple services rely on a single centralized database. As users grow, DB has performance/scalability issues. How to approach?",
+        a:`<p><b>Diagnosis first:</b> Slow query log, EXPLAIN plans, connection pool stats, CPU/IO on DB host. Pata karo bottleneck kya hai — reads? writes? locks? connections?</p>
+        <p><b>Fix ladder:</b></p>
+        <ol>
+          <li><b>Indexing + query optimization</b> — sabse sasta win.</li>
+          <li><b>Caching</b> — Redis/Memcached for hot reads, CDN for static.</li>
+          <li><b>Read replicas</b> — read traffic offload karo (eventual consistency acceptable?).</li>
+          <li><b>Connection pooling</b> — PgBouncer/HikariCP, connection limit raise.</li>
+          <li><b>Vertical scaling</b> — bigger machine (short-term).</li>
+          <li><b>Service decomposition</b> — database-per-service, bounded contexts.</li>
+          <li><b>Sharding</b> — horizontal partition by tenant/user/region. Consistent hashing.</li>
+          <li><b>CQRS</b> — read model alag (denormalized, search-optimized), write model normalized.</li>
+          <li><b>Event-driven</b> — services ko async banao, DB direct access kam karo.</li>
+        </ol>
+        <p><b>Long-term:</b> Polyglot persistence — OLTP ke liye Postgres, search ke liye Elasticsearch, analytics ke liye warehouse, cache ke liye Redis.</p>`
+      },
+      {
+        q:"Round-robin load balancing with each client permanently assigned a fixed set of backend servers — good design?",
+        a:`<p><b>Short answer:</b> Depends. Simple cases mein theek, but generally flawed.</p>
+        <p><b>Pros:</b></p>
+        <ul>
+          <li>Predictable, simple to implement.</li>
+          <li>Client-side caching friendly (sticky assignments).</li>
+          <li>Reduced load balancer state.</li>
+        </ul>
+        <p><b>Cons:</b></p>
+        <ul>
+          <li><b>Uneven load:</b> Heavy clients ek server pe, light dusre pe → imbalance.</li>
+          <li><b>Failure handling:</b> Server down ho to uske clients ka kya? Failover logic chahiye.</li>
+          <li><b>Scaling:</b> Server add/remove pe assignments reshuffle — client churn.</li>
+          <li><b>No global view:</b> Load balancer current load nahi dekh raha.</li>
+          <li><b>Hot spots:</b> Celebrity/whale clients.</li>
+        </ul>
+        <p><b>Better:</b> Consistent hashing with virtual nodes + health checks + load-aware routing. Ya least-connections / least-response-time algorithms.</p>`
+      },
+      {
+        q:"Music streaming platform: songs assigned to servers using hashing. Issues?",
+        a:`<ul>
+          <li><b>Hot songs:</b> Ek popular song ek hi server pe — viral track us server ko maar dega. (Celebrity problem.)</li>
+          <li><b>Rebalancing:</b> Server add/remove pe simple modulo hash → almost saare keys remap ho jaate hain, massive cache miss + data migration.</li>
+          <li><b>Fixed capacity:</b> Hash ring pe uneven distribution (consistent hashing ke bina).</li>
+          <li><b>Failures:</b> Server down → uske songs unavailable (replication nahi to).</li>
+          <li><b>Geo:</b> Hash geographic locality ignore karta hai — India ka user US server se stream kare.</li>
+        </ul>
+        <p><b>Fixes:</b></p>
+        <ul>
+          <li><b>Consistent hashing + virtual nodes</b> — smooth rebalancing.</li>
+          <li><b>Replication factor 2-3</b> — failover + read scaling.</li>
+          <li><b>CDN for popular tracks</b> — hot songs edge pe cache.</li>
+          <li><b>Geo-aware routing</b> — nearest replica.</li>
+          <li><b>Dynamic rebalancing</b> based on actual load, not just hash.</li>
+        </ul>`
+      },
+      {
+        q:"Social network mobile app for university students, released worldwide. Front-end translated. What backend changes for smooth international service?",
+        a:`<ul>
+          <li><b>Multi-region deployment:</b> Data residency (GDPR — EU data EU mein), latency ke liye regional replicas.</li>
+          <li><b>i18n/l10n backend:</b> User locale store karo, emails/notifications localized, date/number/currency formatting (ICU).</li>
+          <li><b>Timezone handling:</b> Sab kuch UTC mein store, user TZ pe render. DST edge cases.</li>
+          <li><b>Content moderation:</b> Region-specific rules, local language support, legal compliance.</li>
+          <li><b>Payment methods:</b> Local gateways (UPI, Alipay, SEPA, cards), currency support.</li>
+          <li><b>CDN + edge caching:</b> Global static assets, regional media servers.</li>
+          <li><b>Search:</b> Language-aware tokenization (CJK, Arabic, Devanagari).</li>
+          <li><b>Compliance:</b> GDPR, CCPA, PIPL — consent management, right to delete, data export.</li>
+          <li><b>Scalability:</b> Regional sharding by user geography, eventual consistency for feeds.</li>
+          <li><b>Observability:</b> Regional dashboards, on-call rotation.</li>
+          <li><b>Abuse/fraud:</b> Region-specific patterns, phone/email verification per country.</li>
+        </ul>`
+      },
+      {
+        q:"Centralized logging system collecting logs from multiple apps. How to estimate storage required? What factors?",
+        a:`<p><b>Formula:</b></p>
+        <pre><code>Daily storage = (events/sec × avg_event_size_bytes × 86400)
+              × compression_factor
+              × replication_factor
+              × retention_days</code></pre>
+        <p><b>Factors:</b></p>
+        <ul>
+          <li><b>Volume:</b> Number of apps, requests/sec, log lines per request.</li>
+          <li><b>Event size:</b> Average log line 200 B – 2 KB (stack traces bade).</li>
+          <li><b>Compression:</b> gzip ~5-10x for text logs.</li>
+          <li><b>Indexing overhead:</b> Elasticsearch indexes ~2x raw size. Splunk similar.</li>
+          <li><b>Replication:</b> RF=3 → 3x.</li>
+          <li><b>Retention:</b> Hot (7d SSD), warm (30d), cold (1y S3 Glacier), compliance (7y).</li>
+          <li><b>Growth:</b> YoY growth rate, seasonal peaks.</li>
+          <li><b>Log level:</b> DEBUG vs INFO vs ERROR — DEBUG volumes huge.</li>
+        </ul>
+        <p><b>Example:</b> 10k events/sec × 500 B = 5 MB/s = 432 GB/day raw. gzip 8x → 54 GB/day. RF=3 → 162 GB/day. 30 days → ~4.9 TB. 1 year cold → ~60 TB.</p>
+        <p><b>Tools:</b> ELK (Elasticsearch, Logstash, Kibana), Loki + Grafana (cheaper), ClickHouse, Splunk. Tiered storage for cost.</p>`
+      },
+      {
+        q:"Search engine design — how to decide database space required?",
+        a:`<p><b>Components:</b> Crawler → Parser → Indexer → Query engine → Ranker.</p>
+        <p><b>Space estimation:</b></p>
+        <ul>
+          <li><b>Crawl corpus size:</b> Pages × avg page size. E.g. 10B pages × 100 KB = 1 PB raw HTML.</li>
+          <li><b>Inverted index:</b> Roughly 30-50% of corpus size after compression. 1 PB → ~350 TB index.</li>
+          <li><b>Posting lists:</b> term → doc_ids. Compression (delta + varint) ~5-10x.</li>
+          <li><b>Forward index / doc store:</b> Original content + metadata.</li>
+          <li><b>Link graph:</b> URLs + edges for PageRank. Billions of edges.</li>
+          <li><b>Replicas:</b> RF=2-3 for availability.</li>
+          <li><b>Cache:</b> Query results, snippets.</li>
+        </ul>
+        <p><b>Sharding:</b> Index ko shards mein todo (by doc id hash), each shard replicated. Query = scatter-gather across shards.</p>
+        <p><b>Real numbers:</b> Google indexes ~100 PB+; Bing similar. Yeh datacenter-scale problem hai.</p>`
+      },
+      {
+        q:"Photo storage and sharing service, own server farms. Estimate storage + cost for next year.",
+        a:`<p><b>Info needed:</b></p>
+        <ul>
+          <li>Current user count + growth rate (e.g. 10M → 20M in a year)</li>
+          <li>Avg photos per user per year (e.g. 500)</li>
+          <li>Avg photo size (e.g. 2 MB original, 200 KB thumbnail)</li>
+          <li>Upload rate, retention (delete policy?)</li>
+          <li>Replication factor (3x typical)</li>
+          <li>Backup + cold storage tier</li>
+        </ul>
+        <p><b>Calculation:</b></p>
+        <pre><code>New users per year: 10M
+Photos: 10M × 500 = 5B photos/year
+Storage per photo: 2 MB + 0.2 MB thumb = 2.2 MB
+Raw: 5B × 2.2 MB = 11 PB
+With RF=3: 33 PB
+Backup (cold, 1 copy): +11 PB
+Total ~44 PB</code></pre>
+        <p><b>Cost factors:</b> Hardware (HDD $15-20/TB raw, SSD $80-100/TB), servers, power, cooling, network egress, datacenter rent, ops staff, software licenses.</p>
+        <p><b>Rough:</b> 44 PB × ~$30/TB fully-loaded = ~$1.3M/year hardware + ops. Plus CDN egress costs.</p>
+        <p><b>Optimizations:</b> Dedup (perceptual hashing), tiered storage (hot SSD / cold HDD / Glacier), compression, lazy thumbnails, regional sharding.</p>`
+      },
+      {
+        q:"Mobile app for board game Go — computer analyzes completed game. Desktop takes ~1 min. Run on phone vs server farm?",
+        a:`<p><b>(1) On-device:</b></p>
+        <ul>
+          <li>✅ No network latency, works offline, no server cost, privacy (game data phone pe rehti hai)</li>
+          <li>❌ 1 min desktop → phone pe 5-15 min (thermal throttling, battery drain), app size bada (ML model), device fragmentation</li>
+        </ul>
+        <p><b>(2) Server farm:</b></p>
+        <ul>
+          <li>✅ Fast (GPU/TPU cluster), consistent across devices, model updates easy, phone battery safe</li>
+          <li>❌ Network dependency, server cost, privacy concerns, latency for upload/download</li>
+        </ul>
+        <p><b>Hybrid (best):</b> On-device lightweight analysis (quick feedback, move suggestions) + optional server-based deep analysis (KataGo/Leela Zero) for serious users. Progressive results — quick answer first, deep analysis async. Queue-based backend for cost control.</p>`
+      },
+      {
+        q:"Real-time chat service design (WhatsApp/Slack). Key components and trade-offs.",
+        a:`<p><b>Components:</b></p>
+        <ul>
+          <li><b>Gateway/Connection layer:</b> WebSocket servers (Netty, Erlang/Elixir) — millions of persistent connections. Sticky routing by user id.</li>
+          <li><b>Presence service:</b> Who's online? Redis with TTL, pub/sub for status changes.</li>
+          <li><b>Message service:</b> Accept, validate, persist, fan-out. Kafka for async pipeline.</li>
+          <li><b>Storage:</b> Cassandra/ScyllaDB for messages (write-heavy, time-series), or DynamoDB. Per-conversation partition key.</li>
+          <li><b>Delivery:</b> Push (FCM/APNs) for offline users, WebSocket for online.</li>
+          <li><b>Media:</b> S3 + CDN, signed URLs, transcoding.</li>
+          <li><b>Group chat:</b> Fan-out on write (small groups) vs fan-out on read (large groups).</li>
+          <li><b>E2E encryption:</b> Signal protocol — server stores ciphertext only.</li>
+          <li><b>Search:</b> Elasticsearch per user's messages.</li>
+          <li><b>Read receipts / typing indicators:</b> Ephemeral, Redis, not persisted.</li>
+        </ul>
+        <p><b>Trade-offs:</b></p>
+        <ul>
+          <li><b>Consistency vs latency:</b> Message ordering — per-conversation ordering, global nahi.</li>
+          <li><b>Fan-out cost:</b> Large groups mein write amplification. Hybrid approach.</li>
+          <li><b>Storage cost:</b> Messages forever rakhne hain? Retention policy.</li>
+          <li><b>Connection state:</b> Millions of connections → memory per connection matters. Stateless vs stateful gateways.</li>
+          <li><b>Multi-device:</b> Message sync across devices — per-device cursor/offset.</li>
+          <li><b>Delivery guarantee:</b> At-least-once + client-side dedup by message id.</li>
+        </ul>`
+      },
+      {
+        q:"Real-time messaging app full blueprint (WhatsApp/Telegram/Slack-class).",
+        a:`<p><b>End-to-end blueprint:</b></p>
+        <ol>
+          <li><b>Client:</b> Mobile/web app, local DB (SQLite/Room), sync engine, encryption.</li>
+          <li><b>Edge:</b> CDN (static), API gateway (REST + WebSocket), auth (JWT/OAuth), rate limiting.</li>
+          <li><b>Connection layer:</b> WebSocket gateways (stateful), sticky routing, heartbeat, reconnect logic.</li>
+          <li><b>Service layer:</b> User service, message service, group service, presence, notification, media.</li>
+          <li><b>Messaging backbone:</b> Kafka for events, outbox pattern for reliable publish.</li>
+          <li><b>Storage:</b> Cassandra (messages), Postgres (users/groups), Redis (presence/cache), S3 (media), Elasticsearch (search).</li>
+          <li><b>Fan-out:</b> Fan-out-on-write for small groups, on-read for large. Hybrid threshold.</li>
+          <li><b>Delivery:</b> WebSocket for online, FCM/APNs for offline, retry queue with backoff.</li>
+          <li><b>Ordering:</b> Per-conversation sequence numbers, client reorders.</li>
+          <li><b>E2E encryption:</b> Signal protocol, key management, device verification.</li>
+          <li><b>Multi-region:</b> Data residency, regional shards, cross-region replication for global users.</li>
+          <li><b>Observability:</b> Metrics, tracing, logging, alerting. SLIs/SLOs (delivery latency p99, message loss).</li>
+          <li><b>Scale:</b> Horizontal sharding by user/conversation id.</li>
+        </ol>
+        <p><b>Trade-offs summary:</b> Consistency (ordering) vs availability, fan-out cost vs read latency, storage cost vs retention, encryption vs server-side features (search, moderation).</p>`
+      }
+    ]
+  },
+
+  /* ================= 5. SYSTEM DESIGN (BREADTH) ================= */
+  {
+    id:"sysdesign", name:"System Design (Breadth)", icon:"🏗️",
+    items:[
+      {
+        q:"System Design: Gym (Member + Membership, getMembershipAverage, Workout class, avg workout duration).",
+        a:`<p><b>Domain:</b> Member, Membership (Bronze=free, Silver/Gold=paid), Workout.</p>`,
+        code:`enum Tier { BRONZE, SILVER, GOLD }
+
+record Membership(String memberId, Tier tier, BigDecimal price) {
+    boolean isPaid() { return tier != Tier.BRONZE; }
+}
+
+class GymManager {
+    private final Map<String, List<Membership>> byMember = new HashMap<>();
+    private final Map<String, List<Workout>> workouts = new HashMap<>();
+
+    public void addMembership(Membership m) {
+        byMember.computeIfAbsent(m.memberId(), k -> new ArrayList<>()).add(m);
+    }
+
+    /** Overall average of PAID memberships only. */
+    public BigDecimal getMembershipAverage() {
+        List<Membership> paid = byMember.values().stream()
+            .flatMap(List::stream)
+            .filter(Membership::isPaid)
+            .toList();
+        if (paid.isEmpty()) return BigDecimal.ZERO;
+        BigDecimal sum = paid.stream()
+            .map(Membership::price)
+            .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return sum.divide(BigDecimal.valueOf(paid.size()), 2,
+                          RoundingMode.HALF_EVEN);
+    }
+
+    public void addWorkout(String memberId, Workout w) {
+        workouts.computeIfAbsent(memberId, k -> new ArrayList<>()).add(w);
+    }
+
+    /** Avg workout duration (minutes) per member. */
+    public Map<String, Double> avgWorkoutDurationPerMember() {
+        return workouts.entrySet().stream().collect(Collectors.toMap(
+            Map.Entry::getKey,
+            e -> e.getValue().stream()
+                  .mapToLong(Workout::durationMinutes)
+                  .average().orElse(0.0)));
+    }
+}
+
+record Workout(String workoutId, Instant startTime,
+               Instant endTime) {
+    long durationMinutes() {
+        return Duration.between(startTime, endTime).toMinutes();
+    }
+}`
+      },
+      {
+        q:"System Design: Restaurant Management (order, booking, payment services, load balancing).",
+        a:`<p><b>Services:</b></p>
+        <ul>
+          <li><b>Booking service:</b> Table reservations, availability, waitlist. Concurrency: pessimistic lock per table+slot, or optimistic with version.</li>
+          <li><b>Order service:</b> Menu browse, cart, order placement. Event-driven to kitchen. Status: PLACED → PREPARING → READY → SERVED.</li>
+          <li><b>Payment service:</b> Multiple modes (card, UPI, cash, wallet), idempotency, refunds, split bills.</li>
+          <li><b>Kitchen display:</b> Real-time order queue (WebSocket/SSE).</li>
+          <li><b>Inventory:</b> Ingredient stock, auto-deplete on order, low-stock alerts.</li>
+          <li><b>Notification:</b> SMS/push for order ready, booking confirmation.</li>
+        </ul>
+        <p><b>Load balancing:</b> Stateless services behind L7 LB. Session affinity for WebSocket. Restaurant-level sharding for multi-tenant. Read replicas for menu.</p>
+        <p><b>Data:</b> Postgres for transactional (orders, bookings), Redis for availability cache, Kafka for events, S3 for images.</p>
+        <p><b>Scale:</b> Peak hours (lunch/dinner) — autoscaling, queue-based backpressure. Precompute availability.</p>`
+      },
+      {
+        q:"System Design: EV Charging Station — nearby location, payment, reconciliation, DB, scalability.",
+        a:`<p><b>Components:</b></p>
+        <ul>
+          <li><b>Station registry:</b> Geo-indexed (PostGIS / geohash / S2) for nearby search. Static metadata: connectors, power, price.</li>
+          <li><b>Availability service:</b> Real-time status (available/occupied/offline). Heartbeat from chargers every 5-30s. Redis with TTL.</li>
+          <li><b>Booking/reservation:</b> Optional slot booking, lock for X minutes.</li>
+          <li><b>Session service:</b> Start/stop charging session, track kWh, live meter readings (OCPP protocol).</li>
+          <li><b>Payment service:</b> Pre-auth on card, final charge on session end. Idempotency keys, wallet, RFID cards.</li>
+          <li><b>Reconciliation:</b> Daily settlement with payment processor, per-station revenue, refunds for failed sessions.</li>
+          <li><b>User management:</b> Auth (OAuth/JWT), profile, vehicles, payment methods, history.</li>
+          <li><b>Pricing engine:</b> Per-kWh + per-minute + idle fees, dynamic pricing, discounts.</li>
+          <li><b>OCPP gateway:</b> Chargers se communication (WebSocket), command & control.</li>
+        </ul>
+        <p><b>DB:</b> Postgres (users, sessions, payments), PostGIS (geo), Cassandra (meter readings time-series), Redis (availability), Kafka (events).</p>
+        <p><b>Scalability:</b> Shard by region/station. Availability checks cached. Read replicas for search. Edge caching for station list.</p>
+        <p><b>Security/reliability:</b> PCI-DSS for cards (tokenize!), mTLS for chargers, offline mode on charger (local auth + sync), 99.9% uptime SLA, circuit breakers, multi-region.</p>
+        <p><b>Success measures:</b> Session success rate, payment success, charger uptime, app latency p99, nearby-search accuracy.</p>`
+      },
+      {
+        q:"System Design: Kids play zone Card Recharge — deploy to 1,00,000 places.",
+        a:`<p><b>Challenge:</b> 100k locations, each with card readers/kiosks. Card = stored value wallet.</p>
+        <p><b>Architecture:</b></p>
+        <ul>
+          <li><b>Edge/kiosk:</b> Local card reader, offline-capable (local balance cache + signed transactions).</li>
+          <li><b>Regional backends:</b> Geographically distributed, low latency, data residency.</li>
+          <li><b>Central ledger:</b> Authoritative balance, double-entry, immutable audit.</li>
+          <li><b>Sync service:</b> Kiosks batch-upload transactions, idempotent, conflict resolution.</li>
+          <li><b>Payment gateway:</b> Recharge via UPI/card/wallet, idempotency, refunds.</li>
+          <li><b>Fraud detection:</b> Velocity checks, anomaly detection on recharge patterns.</li>
+          <li><b>Card management:</b> Issue, block, replace, expiry, KYC for high-value cards.</li>
+          <li><b>Reconciliation:</b> Daily per-location + per-card settlement.</li>
+        </ul>
+        <p><b>Scalability:</b> Shard by location/region. Event-driven (Kafka). Read-heavy caching. Eventually consistent balance reads, strongly consistent debits.</p>
+        <p><b>Offline mode critical:</b> Network down pe bhi card kaam kare — local limit (e.g. ₹500 offline), sync on reconnect, prevent double-spend with monotonic counters + signed transactions.</p>`
+      },
+      {
+        q:"System Design: File-sharing system scaling to millions of users, petabytes of data.",
+        a:`<ul>
+          <li><b>Storage:</b> Object store (S3-like) for blobs, chunked + dedup (content-addressed by SHA-256). Metadata in Postgres/Cassandra.</li>
+          <li><b>Upload:</b> Multipart, resumable, presigned URLs, client-side encryption optional.</li>
+          <li><b>Download:</b> CDN for popular files, signed URLs, range requests.</li>
+          <li><b>Dedup:</b> Content-addressed chunks — same file upload pe refcount++ (but beware: side-channel attacks on dedup; use per-user keys).</li>
+          <li><b>Sharing:</b> ACL model — owner, collaborators, public links with expiry. Permission service.</li>
+          <li><b>Versioning:</b> Every change new version, storage efficient via chunk-level dedup.</li>
+          <li><b>Sync:</b> Delta sync, conflict resolution (last-write-wins or CRDT for collaborative).</li>
+          <li><b>Search:</b> Elasticsearch for filename/content (OCR/extracted text).</li>
+          <li><b>Scale:</b> Shard metadata by user_id, blobs by hash. Consistent hashing, replication RF=3.</li>
+          <li><b>Security:</b> Encryption at rest (KMS), in transit (TLS), virus scan, DLP, access audit.</li>
+        </ul>`
+      },
+      {
+        q:"Digital Asset Management (DAM) design: access control, file validation, lifecycle, transformation, ingestion. 200 concurrent uploads, 1000 processing, 10000 access, 99.9% availability.",
+        a:`<p><b>Functional:</b></p>
+        <ul>
+          <li><b>Access control:</b> RBAC + ABAC, per-asset permissions, share links with expiry, audit log.</li>
+          <li><b>File validation:</b> Size, MIME type, virus scan (ClamAV), image dimensions, format whitelist.</li>
+          <li><b>Lifecycle:</b> Draft → Review → Published → Archived → Deleted. Retention policies, legal hold.</li>
+          <li><b>Transformation:</b> Thumbnails, transcoding (video), format conversion, watermarking. Async pipeline (FFmpeg/ImageMagick workers).</li>
+          <li><b>Ingestion:</b> Upload API, bulk import, connector integrations (Dropbox, Drive).</li>
+        </ul>
+        <p><b>Non-functional targets:</b></p>
+        <ul>
+          <li>200 concurrent uploads → multipart + presigned URLs, autoscaling ingestion workers.</li>
+          <li>1000 file processing → queue-based async workers (Kafka/SQS), horizontal scale.</li>
+          <li>10000 file access → CDN + caching, read replicas.</li>
+          <li>99.9% availability → multi-AZ, health checks, graceful degradation.</li>
+        </ul>
+        <p><b>Success measures:</b> Upload success rate, processing latency p99, asset retrieval latency, search relevance, user adoption, storage cost per asset, transformation quality.</p>`
+      },
+      {
+        q:"ReservationManager bug fix (cloud infra: compute pools & reservations). Implement addReservation and getReservedCapacityByCustomer.",
+        a:`<p>See payments section — same pattern. Key: over-booking guard, atomic accumulation, correct capacity accounting.</p>
+        <p>Bug usually: <code>reservedByCustomer.put(customer, units)</code> instead of <code>merge</code> → previous reservation overwrite ho jaati hai. Fix: <code>merge(customerId, units, Long::sum)</code>.</p>`
+      },
+      {
+        q:"Design a platform like GitHub. 3000 active users, 5 commits/day/user, commit 2-10 KB (avg 5 KB), 10 reads/day/user, 100% growth next year. (a) Storage for 2 years. (b) Servers as per CPU/query.",
+        a:`<p><b>(a) Storage:</b></p>
+        <pre><code>Year 1: 3000 users × 5 commits/day × 365 = 5.475M commits
+Year 2: 6000 users × 5 × 365 = 10.95M commits
+Total commits = 16.425M
+
+Commit size: 5 KB avg → 16.425M × 5 KB = 82.1 GB
+
+But GitHub stores:
+- Git objects (blobs, trees, commits): ~2-3x raw due to history
+- Packfiles compress well (~70% reduction)
+- Repo metadata, issues, PRs, CI logs, avatars
+
+Realistic multiplier: 5x → ~410 GB
+With replication RF=3 → ~1.2 TB
+Backups + cold → ~2 TB total
+
+Add: CI logs (often bigger than code!), LFS, releases.
+Realistic total: 2-5 TB for 2 years.</code></pre>
+        <p><b>(b) Servers:</b></p>
+        <pre><code>Reads: 3000 × 10/day = 30k/day Y1, 60k/day Y2
+Writes: 15k/day Y1, 30k/day Y2
+
+Peak QPS (assume 8h active window):
+Y1 reads: 30k / (8×3600) ≈ 1 QPS avg, peak ~10 QPS
+Y2 reads: 60k / 28800 ≈ 2 QPS avg, peak ~20 QPS
+Writes Y2 peak: ~10 QPS
+
+This is TINY. A single 4-core server could handle it.
+With HA (2x) + DB (2x) + workers (2x):
+~6-10 small servers (2 vCPU, 8 GB) suffice.
+
+If CI runners included: separate fleet, autoscaling.
+Realistic: 4-6 app servers + 2 DB + 2 Redis + object storage.</code></pre>`
+      },
+      {
+        q:"Photo storage sharded into 26 servers by first letter of username. Must scale to millions of users with high availability. Issues?",
+        a:`<p><b>Problems:</b></p>
+        <ul>
+          <li><b>Uneven distribution:</b> 'S', 'M', 'A' letters pe bahut zyada users, 'X', 'Q', 'Z' pe kam. Load imbalance huge.</li>
+          <li><b>No HA:</b> Ek server down → us letter ke saare users down.</li>
+          <li><b>Scaling:</b> 26 se aage nahi badh sakte without rehashing everything.</li>
+          <li><b>Hot spots:</b> Popular user ka traffic ek server pe.</li>
+        </ul>
+        <p><b>Fix:</b></p>
+        <ul>
+          <li><b>Consistent hashing</b> with virtual nodes (e.g. 256 vnodes on a ring) — smooth distribution + easy scaling.</li>
+          <li><b>Replication RF=3</b> — each shard on 3 servers, failover automatic.</li>
+          <li><b>Rebalancing:</b> Add/remove nodes pe sirf adjacent keys move hote hain.</li>
+          <li><b>Separate hot/cold:</b> CDN for popular images, object store for the rest.</li>
+          <li><b>Metadata separately:</b> Metadata in a distributed DB (Cassandra), blobs in object store.</li>
+        </ul>`
+      },
+      {
+        q:"Single-server application: pros/cons, how to fix, pros/cons of the solution.",
+        a:`<p><b>Pros:</b> Simple, cheap, no distributed complexity, easy debugging, no network partition issues, single source of truth.</p>
+        <p><b>Cons:</b> Single point of failure (server down = app down), vertical scaling limits, no HA, downtime during deploys, geographic latency, backup/restore risk.</p>
+        <p><b>Fix (migrate to multi-tier):</b></p>
+        <ul>
+          <li>Stateless app servers behind a load balancer (2+ instances).</li>
+          <li>Externalize session (Redis) + files (S3).</li>
+          <li>DB with read replicas + automated failover.</li>
+          <li>Health checks, rolling deploys, blue/green.</li>
+          <li>Multi-AZ, then multi-region for geo latency.</li>
+        </ul>
+        <p><b>Pros of fix:</b> HA, horizontal scale, zero-downtime deploys.</p>
+        <p><b>Cons of fix:</b> Distributed complexity — eventual consistency, debugging harder, cost up, need for observability, session/data consistency challenges.</p>`
+      },
+      {
+        q:"App deployed to multiple servers — pros and cons.",
+        a:`<p><b>Pros:</b> High availability (one down, others serve), horizontal scaling, zero-downtime deploys, geographic distribution, load distribution.</p>
+        <p><b>Cons:</b> Session/state management (need sticky sessions or shared store), cache coherence, distributed logging/tracing, deploy coordination, config drift, harder debugging, increased cost, data consistency across nodes, network partitions.</p>
+        <p><b>Mitigations:</b> Stateless design, Redis for sessions, centralized logging (ELK), service mesh, infrastructure-as-code, feature flags.</p>`
+      },
+      {
+        q:"Doctor appointments queue: notify first person, wait 30 min for book/reject, then next. Concerns?",
+        a:`<p><b>Concerns:</b></p>
+        <ul>
+          <li><b>User doesn't respond:</b> 30 min wait blocks everyone else. Need timeout + auto-move-to-next + notify user they lost slot.</li>
+          <li><b>Clock skew:</b> Distributed servers pe "30 min" inconsistent. Use server-side timestamps + scheduled jobs.</li>
+          <li><b>Notification delivery:</b> SMS/push fail ho sakta hai. Retry + fallback channel. Delivery receipts track karo.</li>
+          <li><b>Race conditions:</b> Do users simultaneously "book" kar dein — need atomic slot lock (DB row lock / Redis SETNX).</li>
+          <li><b>Starvation:</b> Baar baar reject karne wale user aage badh jaayein, queue mein peeche wale wait karte rahein. Fairness policy.</li>
+          <li><b>Idempotency:</b> User double-tap kare "book" — duplicate booking na ho.</li>
+          <li><b>Offline users:</b> Notification dekhe bina timeout ho jaaye — frustration. Better: grace period + SMS fallback.</li>
+          <li><b>Doctor cancels:</b> Poori queue ko notify + reschedule.</li>
+          <li><b>Priority cases:</b> Emergency patients ko queue se bahar rakhna.</li>
+          <li><b>Audit:</b> Kaun kab notify hua, kisne respond kiya — compliance.</li>
+        </ul>
+        <p><b>Design:</b> Queue as a DB table with status, scheduled job checks timeouts every minute, atomic state transitions, idempotent handlers, notification service with retries.</p>`
+      },
+      {
+        q:"App has live scoring, statistics, video streaming, entertainment. 100 player scores. Works fine low traffic, slow when traffic increases. Causes + remedies.",
+        a:`<p><b>Causes:</b></p>
+        <ul>
+          <li><b>N+1 queries / no caching:</b> Har request DB hit kar rahi hai.</li>
+          <li><b>Blocking I/O on request threads:</b> Video streaming ke liye threads block, connection pool exhaust.</li>
+          <li><b>No CDN:</b> Video/static assets origin se serve ho rahe hain.</li>
+          <li><b>Single DB bottleneck:</b> Read replicas nahi, connection limit hit.</li>
+          <li><b>Inefficient serialization:</b> Large JSON payloads, no compression.</li>
+          <li><b>Synchronous fan-out:</b> Score update pe sab clients ko synchronous push.</li>
+          <li><b>Memory leaks / GC pressure:</b> Load badhne pe GC spikes.</li>
+          <li><b>No autoscaling:</b> Fixed capacity, traffic spike handle nahi.</li>
+          <li><b>Chatty microservices:</b> Har request multiple network hops.</li>
+        </ul>
+        <p><b>Remedies:</b></p>
+        <ul>
+          <li><b>Caching:</b> Redis for scores/stats, CDN for video/static, HTTP cache headers.</li>
+          <li><b>Read replicas + connection pooling</b> (PgBouncer, HikariCP).</li>
+          <li><b>Async/non-blocking:</b> WebFlux/Netty for I/O-bound, virtual threads (Java 21) for simplicity.</li>
+          <li><b>WebSocket/SSE</b> instead of polling for live scores.</li>
+          <li><b>Queue-based fan-out:</b> Kafka → consumers → push gateways.</li>
+          <li><b>Autoscaling</b> based on CPU/RPS/queue depth.</li>
+          <li><b>DB optimization:</b> Indexes, query plans, denormalization for reads.</li>
+          <li><b>Load test</b> (JMeter/Gatling) to find the actual bottleneck before optimizing.</li>
+          <li><b>Observability:</b> APM (Datadog/New Relic), distributed tracing.</li>
+        </ul>`
+      },
+      {
+        q:"Centralized logging: how to estimate storage? Factors?",
+        a:`<p>Same as distributed systems section — formula: events/sec × avg size × compression × replication × retention. Factors: volume, event size, compression ratio, indexing overhead, replication, retention tiers, growth rate, log level.</p>`
+      },
+      {
+        q:"Smart freezer: currently relies on Ethernet to central server for logging + instructions. Redesign for autonomous embedded microchip operation.",
+        a:`<p><b>Goal:</b> Freezer network down ho to bhi chalta rahe — local decision-making, buffered logging, sync on reconnect.</p>
+        <p><b>Design:</b></p>
+        <ul>
+          <li><b>Embedded controller:</b> MCU (ESP32/STM32) with local firmware. Sensors (temp, door, compressor) direct read.</li>
+          <li><b>Local control loop:</b> Temperature regulation independent of network. Safety limits hardcoded.</li>
+          <li><b>Local storage:</b> Flash/SD card for logs (circular buffer, e.g. 7 days). Time-series format, compressed.</li>
+          <li><b>Sync agent:</b> When network available, batch-upload logs (idempotent, with sequence numbers). Retry with backoff.</li>
+          <li><b>OTA updates:</b> Signed firmware updates, A/B partitions, rollback on failure.</li>
+          <li><b>Local UI:</b> Display + buttons for offline operation (temp setpoint, defrost).</li>
+          <li><b>Alerts:</b> Local buzzer/LED for critical (door open too long, temp out of range).</li>
+          <li><b>Security:</b> mTLS to server, secure boot, encrypted flash, signed configs.</li>
+          <li><b>Watchdog:</b> Hardware watchdog resets MCU on hang.</li>
+          <li><b>Power:</b> Brown-out detection, safe shutdown, RTC for timestamps.</li>
+        </ul>
+        <p><b>Trade-off:</b> More complex firmware, but resilience to network outages — essential for a freezer (food safety).</p>`
+      },
+      {
+        q:"Home-cooking platform: ingredients from centralized DB, restaurant integrated, slow + inconsistent at peak. Diagnose + improve.",
+        a:`<p><b>Diagnosis:</b></p>
+        <ul>
+          <li>APM traces — kaunsa call slow hai? DB? downstream?</li>
+          <li>Slow query log, EXPLAIN plans.</li>
+          <li>Cache hit ratio, Redis latency.</li>
+          <li>Connection pool saturation.</li>
+          <li>Inconsistent data → replication lag ya cache invalidation bug.</li>
+          <li>Lock contention on inventory/price updates.</li>
+        </ul>
+        <p><b>Improvements:</b></p>
+        <ul>
+          <li><b>Caching:</b> Ingredient catalog (Redis, TTL 5 min), CDN for images.</li>
+          <li><b>Read replicas</b> for menu/ingredient reads.</li>
+          <li><b>Write path:</b> Async updates via queue, idempotent, debounced.</li>
+          <li><b>Consistency:</b> Cache-aside with versioning, or event-driven invalidation. Read-your-writes for the updating restaurant.</li>
+          <li><b>DB:</b> Index ingredient_id, restaurant_id. Denormalize for read-heavy paths.</li>
+          <li><b>Autoscaling</b> based on queue depth + latency.</li>
+          <li><b>Circuit breakers</b> for downstream ingredient service.</li>
+          <li><b>Rate limiting</b> per restaurant to prevent abuse.</li>
+          <li><b>Backpressure:</b> Bounded queues, graceful degradation (stale cache serve karo vs error).</li>
+        </ul>
+        <p><b>Success:</b> p99 latency, cache hit rate, inconsistency rate, error rate under peak.</p>`
+      },
+      {
+        q:"Sports news classification service: user provides link, service downloads article, ML detects bias. Plan infra budget for next six months.",
+        a:`<p><b>System:</b> API → fetch article → parse → ML inference → response.</p>
+        <p><b>Estimation info needed:</b></p>
+        <ul>
+          <li>Requests per day (e.g. 10k/day → 0.12 QPS avg, peak 5 QPS)</li>
+          <li>Avg article size (50-200 KB HTML)</li>
+          <li>ML inference cost per request (CPU/GPU)</li>
+          <li>Model size, whether fine-tuning needed</li>
+          <li>Cache hit rate (same article requested multiple times)</li>
+          <li>SLA (latency target)</li>
+        </ul>
+        <p><b>Infra:</b></p>
+        <ul>
+          <li><b>API servers:</b> 2-3 small instances behind LB (auto-scale to 6 for peak).</li>
+          <li><b>Worker pool:</b> Async ML inference, queue-based, autoscale on queue depth.</li>
+          <li><b>ML serving:</b> TorchServe/TF Serving on CPU (GPU only if latency &lt; 100ms required).</li>
+          <li><b>Cache:</b> Redis for article content + results (URL → result).</li>
+          <li><b>Storage:</b> S3 for raw articles + results, Postgres for metadata.</li>
+          <li><b>Monitoring:</b> Prometheus + Grafana, alerting.</li>
+          <li><b>CI/CD:</b> GitHub Actions, container registry.</li>
+        </ul>
+        <p><b>Rough 6-month cost (small scale):</b> $500-1500/month — 3 app servers ($150), 1-2 GPU/CPU inference ($200-800), Redis ($50), S3 ($20), monitoring ($50), LB ($20). Add 30% buffer for spikes.</p>`
+      },
+      {
+        q:"Large XML file with chronological sales data, parsed locally and stored in DB. Concerns and actions so system doesn't get stuck.",
+        a:`<p><b>Concerns:</b></p>
+        <ul>
+          <li><b>Memory:</b> DOM parser poora XML RAM mein load karega → OOM for GB-scale files.</li>
+          <li><b>Single-threaded parsing:</b> Slow for huge files.</li>
+          <li><b>DB write throughput:</b> Per-record INSERT slow → bottleneck.</li>
+          <li><b>Transaction size:</b> Ek hi transaction mein millions of inserts → lock/undo log blowup.</li>
+          <li><b>Malformed XML:</b> Parse fail mid-way → partial state.</li>
+          <li><b>Disk I/O:</b> Reading + writing simultaneously.</li>
+          <li><b>No checkpointing:</b> Crash → start over.</li>
+        </ul>
+        <p><b>Actions:</b></p>
+        <ul>
+          <li><b>Streaming parser:</b> SAX/StAX (Java) — constant memory, event-based.</li>
+          <li><b>Batch inserts:</b> JDBC batch (1000-5000 rows), or <code>COPY</code> (Postgres) / <code>LOAD DATA</code> (MySQL) for bulk load.</li>
+          <li><b>Chunked transactions:</b> Commit every N records, so a failure doesn't roll back everything.</li>
+          <li><b>Checkpointing:</b> Track last processed offset/record, resume on restart.</li>
+          <li><b>Idempotency:</b> Re-processing pe duplicates na ho (unique key + upsert).</li>
+          <li><b>Backpressure:</b> Bounded queue between parser and DB writer.</li>
+          <li><b>Error handling:</b> Skip malformed records with logging, don't fail whole job.</li>
+          <li><b>Parallelism:</b> Split XML into chunks (if structure allows) and process in parallel.</li>
+          <li><b>Monitoring:</b> Progress tracking, rate, ETA.</li>
+        </ul>`
+      },
+      {
+        q:"Build a search engine — how to decide DB space required?",
+        a:`<p>Same as distributed section. Key components: crawler, parser, inverted index, ranker. Space = crawl corpus + index (~30-50% of corpus after compression) + forward index + link graph + replicas + cache.</p>
+        <p><b>Sharding:</b> By document id hash. Each shard replicated. Query scatter-gather. Tiered storage: hot (SSD, recent/popular), warm, cold (archive).</p>`
+      }
+    ]
+  },
+
+  /* ================= 6. SECURITY & COMPLIANCE ================= */
+  {
+    id:"sec", name:"Security & Compliance", icon:"🔐",
+    items:[
+      {
+        q:"Protect card data and PII in transit and at rest, including key management and access controls.",
+        a:`<p><b>In transit:</b></p>
+        <ul>
+          <li>TLS 1.2+ everywhere (internal too — mTLS for service-to-service).</li>
+          <li>HSTS, certificate pinning for mobile.</li>
+          <li>Disable weak ciphers, forward secrecy (ECDHE).</li>
+        </ul>
+        <p><b>At rest:</b></p>
+        <ul>
+          <li>Full-disk encryption (LUKS, EBS encryption).</li>
+          <li>Column-level encryption for PAN/PII (AES-256-GCM).</li>
+          <li><b>Tokenization</b> for card numbers — never store PAN; store token from processor (Stripe/Visa).</li>
+          <li>PII → pseudonymization / masking where possible.</li>
+        </ul>
+        <p><b>Key management:</b></p>
+        <ul>
+          <li>HSM (AWS CloudHSM, Azure Key Vault HSM) or KMS.</li>
+          <li>Envelope encryption: data key encrypted by master key.</li>
+          <li>Rotation policy (90 days for data keys, annual for master).</li>
+          <li>Never hardcode keys — secrets manager (Vault, AWS Secrets Manager).</li>
+          <li>Separation of duties — jo encrypt kare woh decrypt na kar sake (jahan possible).</li>
+        </ul>
+        <p><b>Access controls:</b></p>
+        <ul>
+          <li>RBAC + least privilege, JIT access for prod.</li>
+          <li>MFA for all privileged access.</li>
+          <li>Audit logs — every access to sensitive data logged, immutable.</li>
+          <li>DLP — prevent exfiltration.</li>
+          <li>PCI-DSS scope reduction: segment card data, minimize systems in scope.</li>
+        </ul>`
+      },
+      {
+        q:"Design SSO with step-up authentication for high-risk operations.",
+        a:`<p><b>SSO:</b> OAuth 2.0 / OIDC with a central Identity Provider (IdP). Users log in once, get tokens (ID token + access token) that work across apps.</p>
+        <p><b>Step-up authentication:</b> Sensitive operations ke liye extra verification maango, even if user already logged in.</p>
+        <p><b>Flow:</b></p>
+        <ol>
+          <li>User normal login → low-assurance session (password + maybe device).</li>
+          <li>High-risk action (transfer, change password, add payee) → server checks <code>acr</code>/<code>amr</code> claim.</li>
+          <li>Agar insufficient → return 401 with <code>acr_values</code> required (e.g. MFA).</li>
+          <li>Client redirects to IdP with <code>acr_values=urn:mfa</code> → user does OTP/biometric/hardware key.</li>
+          <li>IdP issues elevated token (short-lived, e.g. 5 min), scoped to that operation.</li>
+          <li>Server validates elevated token, performs operation.</li>
+        </ol>
+        <p><b>Risk signals:</b> New device, unusual geo, large amount, velocity, time-of-day → adaptive step-up.</p>
+        <p><b>Security:</b> Short-lived tokens, refresh token rotation, DPoP/mTLS for token binding, audit all step-ups.</p>`
+      },
+      {
+        q:"Best practices for secrets management in Kubernetes and VMs.",
+        a:`<p><b>Kubernetes:</b></p>
+        <ul>
+          <li><b>External secrets operator</b> — Vault/AWS Secrets Manager → K8s Secrets (synced).</li>
+          <li><b>Sealed Secrets</b> / SOPS for GitOps-friendly encrypted secrets.</li>
+          <li>Native K8s Secrets base64 hain, encrypted nahi — etcd encryption at rest enable karo.</li>
+          <li>RBAC: sirf specific ServiceAccounts ko secret access.</li>
+          <li>Mount as files (tmpfs) rather than env vars where possible (env vars leak in logs/crash dumps).</li>
+          <li>SPIFFE/SPIRE for workload identity instead of long-lived secrets.</li>
+          <li>Rotate regularly, short TTLs, dynamic secrets (Vault DB secrets).</li>
+          <li>Admission controllers (OPA/Gatekeeper) — plain secrets block karo.</li>
+        </ul>
+        <p><b>VMs:</b></p>
+        <ul>
+          <li>Instance roles / IAM roles (EC2, GCE) — no static keys on disk.</li>
+          <li>Vault agent sidecar / systemd unit to fetch + renew secrets.</li>
+          <li>Encrypted disk, restricted file perms (600, root-only).</li>
+          <li>CI/CD: OIDC to cloud, no long-lived keys in pipelines.</li>
+          <li>Secrets in env vars discouraged — process listing leak.</li>
+          <li>Audit access, alert on unusual reads.</li>
+        </ul>
+        <p><b>Common to both:</b> No secrets in Git (pre-commit hooks, gitleaks), rotate on compromise, principle of least privilege, centralized audit.</p>`
+      },
+      {
+        q:"Password rules: English chars only, 8-16 chars, at least one upper/lower/symbol/digit. Concerns?",
+        a:`<p><b>Concerns:</b></p>
+        <ul>
+          <li><b>English-only:</b> Discrimination — non-English users ke liye unfair. Unicode allow karo (UTF-8, NFC normalize).</li>
+          <li><b>Max 16 chars:</b> Arbitrary, hurts security — long passphrases block karta hai. Bcrypt 72-byte limit hota hai but modern algorithms (Argon2) mein aisa nahi. Min 8 bahut kam hai (NIST recommends 8 min but 12+ better).</li>
+          <li><b>Mandatory symbol/digit/upper:</b> NIST SP 800-63B recommends <b>against</b> composition rules — leads to predictable patterns (Password1!) aur password reuse. Length &gt; complexity.</li>
+          <li><b>No breach check:</b> Most important missing control — check against Have I Been Pwned / known-breach lists.</li>
+          <li><b>No rate limiting / lockout mentioned:</b> Brute-force protection critical.</li>
+          <li><b>Forced rotation:</b> Agar periodic expiry hai to harmful (users predictable increments).</li>
+        </ul>
+        <p><b>How to resolve:</b></p>
+        <ul>
+          <li>Min 12 chars, max 64+ (Unicode allowed), no composition rules.</li>
+          <li>Check against breached password lists (k-anonymity with HIBP API).</li>
+          <li>Encourage passphrases — "correct horse battery staple".</li>
+          <li>MFA everywhere, especially for sensitive actions.</li>
+          <li>Rate limiting + progressive lockout + CAPTCHA.</li>
+          <li>Argon2id / bcrypt hashing with proper cost.</li>
+          <li>Password strength meter (zxcvbn) instead of rigid rules.</li>
+          <li>Support password managers — don't block paste.</li>
+        </ul>`
+      },
+      {
+        q:"Application password is 12 chars, alphanumeric, small+upper case. Good or bad? How to improve?",
+        a:`<p><b>Assessment:</b> 12 chars is decent length. Alphanumeric (62 chars) → 62^12 ≈ 3.2×10^21 combinations — brute force infeasible against proper hashing. <b>Not bad, but not great.</b></p>
+        <p><b>Missing:</b> No breach-list check, no MFA, no symbol requirement (though composition rules are overrated).</p>
+        <p><b>Improve:</b></p>
+        <ul>
+          <li>Increase min to 12-16, allow up to 64+ (Unicode).</li>
+          <li>Check against breached passwords (HIBP).</li>
+          <li>Enable MFA (TOTP/passkey) — biggest win.</li>
+          <li>Argon2id hashing with memory-hard params.</li>
+          <li>Rate limiting, lockout, anomaly detection.</li>
+          <li>Support passkeys (WebAuthn) — passwordless future.</li>
+          <li>Encourage password managers, don't block paste.</li>
+          <li>Session management: short-lived tokens, secure cookies, rotation.</li>
+        </ul>`
+      },
+      {
+        q:"Immutability for compliance logging with query support and retention controls.",
+        a:`<p><b>Requirements:</b> Logs immutable (tamper-evident), queryable, retention policy (e.g. 7 years for financial), legal hold.</p>
+        <p><b>Design:</b></p>
+        <ul>
+          <li><b>Append-only storage:</b> WORM (Write Once Read Many) — AWS S3 Object Lock, Azure Immutable Blob.</li>
+          <li><b>Hash chain:</b> Each entry includes previous hash → tamper detectable (see audit log hash chain answer).</li>
+          <li><b>Merkle tree:</b> Batch hashes → single root, signed periodically (daily anchor to external notary/blockchain).</li>
+          <li><b>Write path:</b> App → Kafka → immutable log service → object store + index. No updates/deletes.</li>
+          <li><b>Query:</b> Elasticsearch/ClickHouse index over immutable blobs. Index rebuildable from source if corrupted.</li>
+          <li><b>Retention:</b> Lifecycle policies — hot (90d), warm (1y), cold (Glacier, 7y). Legal hold overrides deletion.</li>
+          <li><b>Access:</b> Read-only, audited, role-based. Nobody (not even admins) can modify — separation of duties.</li>
+          <li><b>Integrity verification:</b> Periodic job re-computes hashes, alerts on mismatch.</li>
+          <li><b>Compliance:</b> GDPR right-to-erasure vs immutability conflict — pseudonymize PII, or crypto-shredding (delete key).</li>
+        </ul>`
+      },
+      {
+        q:"Security breach: cascading and distributed pipeline to notify users — throughput?",
+        a:`<p>Overall throughput = min of stage throughputs (bottleneck). Latency = sum. Fix bottlenecks by scaling horizontally, batching, async, backpressure.</p>
+        <p>Little's Law: L = λW (concurrent jobs = arrival rate × processing time).</p>`
+      }
+    ]
+  },
+
+  /* ================= 7. ENGINEERING, TESTING & OPS ================= */
+  {
+    id:"ops", name:"Engineering, Testing & Ops", icon:"🛠️",
+    items:[
+      {
+        q:"Diagnose GC-induced latency spikes in a low-latency payment service and propose tuning.",
+        a:`<p><b>Diagnosis:</b></p>
+        <ul>
+          <li>Enable GC logs: <code>-Xlog:gc*:file=gc.log:time,uptime:filecount=10,filesize=50M</code></li>
+          <li>Look for: long pause times (p99), full GC frequency, promotion failures, humongous allocations (G1).</li>
+          <li>Heap dumps + allocation profiling (async-profiler, JFR) — kaun allocate kar raha hai?</li>
+          <li>Metrics: pause time distribution, allocation rate (MB/s), live set size.</li>
+        </ul>
+        <p><b>Common causes:</b></p>
+        <ul>
+          <li>High allocation rate (temporary objects, boxing, string concat).</li>
+          <li>Large live set → frequent GC.</li>
+          <li>Humongous objects (G1, &gt;50% region).</li>
+          <li>Insufficient heap → constant full GC.</li>
+          <li>Off-heap leak (Netty direct buffers, native libs).</li>
+        </ul>
+        <p><b>Tuning:</b></p>
+        <ul>
+          <li><b>GC choice:</b> Low-latency ke liye <b>ZGC</b> (Java 15+) ya <b>Shenandoah</b> — sub-millisecond pauses. G1 acceptable if tuned.</li>
+          <li><b>Heap sizing:</b> <code>-Xms == -Xmx</code> (avoid resize), enough to hold live set + headroom.</li>
+          <li><b>G1 tuning:</b> <code>-XX:MaxGCPauseMillis=20</code>, <code>-XX:G1HeapRegionSize</code>, <code>-XX:InitiatingHeapOccupancyPercent</code>.</li>
+          <li><b>Reduce allocation:</b> Object pooling, primitive collections (fastutil/HPPC), avoid autoboxing, StringBuilder.</li>
+          <li><b>Off-heap/stack:</b> Direct buffers for I/O, escape analysis.</li>
+          <li><b>JIT:</b> Warmup, <code>-XX:+AlwaysPreTouch</code>, tiered compilation tuning.</li>
+          <li><b>Monitor continuously:</b> GC pause histograms, alert on p99.</li>
+        </ul>
+        <p><b>Low-latency payments ke liye:</b> ZGC + careful allocation discipline + pre-touched heap + JFR always-on in prod (low overhead).</p>`
+      },
+      {
+        q:"Debug intermittent OOM in batch jobs and propose fixes.",
+        a:`<p><b>Diagnosis:</b></p>
+        <ul>
+          <li><code>-XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/dumps</code> — dump capture karo.</li>
+          <li>Analyze with Eclipse MAT / JProfiler — dominator tree, leak suspects, biggest retained objects.</li>
+          <li>Distinguish: heap OOM vs native/direct buffer OOM vs metaspace vs GC overhead limit.</li>
+          <li>Check if it correlates with input size (data-dependent leak) or time (leak over runs).</li>
+        </ul>
+        <p><b>Common causes:</b></p>
+        <ul>
+          <li><b>Loading entire dataset in memory</b> — <code>findAll()</code> instead of pagination/streaming.</li>
+          <li><b>Unclosed resources</b> — ResultSets, streams, connections (try-with-resources).</li>
+          <li><b>Static collections growing</b> — caches without eviction.</li>
+          <li><b>ThreadLocal leaks</b> in thread pools.</li>
+          <li><b>Listener/observer leaks</b> — registered but never removed.</li>
+          <li><b>Classloader leaks</b> (in plugin systems / app servers).</li>
+          <li><b>Direct ByteBuffer</b> not freed (Netty leak detector).</li>
+        </ul>
+        <p><b>Fixes:</b></p>
+        <ul>
+          <li>Streaming/pagination: <code>Stream</code>, cursor-based iteration, JPA <code>@QueryHints</code>.</li>
+          <li>Bounded caches (Caffeine with maxSize + weak/soft refs).</li>
+          <li>try-with-resources everywhere.</li>
+          <li>ThreadLocal remove in finally.</li>
+          <li>Batch size tuning, chunked processing, commit per chunk.</li>
+          <li>Profiling + memory monitoring in CI (e.g. run job with heap limit, fail if leak).</li>
+          <li>Isolate batch jobs in separate JVMs from latency-critical services.</li>
+        </ul>`
+      },
+      {
+        q:"Diagnose classloader leaks in a plugin system and manage resource unloading.",
+        a:`<p><b>Symptoms:</b> Metaspace grows over time, redeploys/plugin unloads ke baad Old Gen mein classes retain, OutOfMemoryError: Metaspace.</p>
+        <p><b>Root causes (common leaks):</b></p>
+        <ul>
+          <li><b>Static references:</b> Plugin class static field se koi long-lived object reference — classloader kabhi GC nahi hoga.</li>
+          <li><b>ThreadLocal:</b> Thread pool threads ThreadLocal value hold karte hain jo plugin class ka instance hai.</li>
+          <li><b>Threads:</b> Plugin ne thread spawn kiya, band nahi hua → classloader pinned.</li>
+          <li><b>JDBC drivers / MBeans / shutdown hooks</b> registered by plugin, deregister nahi hue.</li>
+          <li><b>Listener registrations:</b> Global event bus pe listener chhod diya.</li>
+          <li><b>Caches / singletons</b> in parent classloader holding plugin objects.</li>
+        </ul>
+        <p><b>Diagnosis:</b></p>
+        <ul>
+          <li>Heap dump + MAT — "Duplicate Classes", "Leak Suspects", classloader dominator tree.</li>
+          <li><code>-verbose:class</code> to see loaded classes.</li>
+          <li>WeakReference-based probes around plugin classloader.</li>
+        </ul>
+        <p><b>Fixes / resource unloading:</b></p>
+        <ul>
+          <li><b>Weak references</b> everywhere parent points to plugin (listeners, caches).</li>
+          <li>Plugin lifecycle interface: <code>start()</code> / <code>stop()</code> — stop must deregister everything.</li>
+          <li>Dedicated thread pool per plugin, shutdown on unload.</li>
+          <li>Use OSGi or a proper plugin framework with lifecycle guarantees.</li>
+          <li>Isolate plugins in separate JVMs (strongest isolation, costs resources).</li>
+          <li>Integration tests: load plugin, unload, force GC, assert classloader collected.</li>
+          <li>Bounded caches, no static mutable state in plugin code.</li>
+          <li>Null out ThreadLocals in finally blocks.</li>
+        </ul>`
+      },
+      {
+        q:"Resilience patterns (circuit breaker, retry with jitter, bulkheads) for a downstream call in Java.",
+        a:`<p>Resilience4j is the go-to library.</p>`,
+        code:`// --- Circuit Breaker ---
+CircuitBreaker cb = CircuitBreaker.ofDefaults("paymentGateway");
+
+// --- Retry with exponential backoff + jitter ---
+Retry retry = Retry.<String>ofDefaults()
+    .retryExceptions(IOException.class, TimeoutException.class)
+    .ignoreExceptions(BusinessException.class);   // don't retry business errors
+
+IntervalFunction backoff = IntervalFunction
+    .ofExponentialRandomBackoff(200, 2.0, 0.5, 5000);  // base, mult, jitter, max
+
+RetryConfig config = RetryConfig.custom()
+    .maxAttempts(4)
+    .intervalFunction(backoff)
+    .build();
+
+// --- Bulkhead (limit concurrent calls) ---
+Bulkhead bulkhead = Bulkhead.of("gateway", BulkheadConfig.custom()
+    .maxConcurrentCalls(25)
+    .maxWaitDuration(Duration.ofMillis(50))
+    .build());
+
+// --- TimeLimiter ---
+TimeLimiter tl = TimeLimiter.of(Duration.ofSeconds(2));
+
+// --- Compose ---
+Supplier<String> decorated = Decorators.ofSupplier(() -> callDownstream())
+    .withCircuitBreaker(cb)
+    .withRetry(retry)
+    .withBulkhead(bulkhead)
+    .withTimeLimiter(tl, executor)
+    .withFallback(List.of(CallNotPermittedException.class,
+                          TimeoutException.class),
+                  e -> "FALLBACK")
+    .decorate();
+
+String result = decorated.get();`
+      },
+      {
+        q:"Blue/green and canary deployment strategy for a core ledger service with safety guarantees.",
+        a:`<p><b>Blue/Green:</b></p>
+        <ul>
+          <li>Two identical environments (Blue = current, Green = new version).</li>
+          <li>Deploy Green, run smoke + integration tests.</li>
+          <li>Switch LB traffic to Green (instant cutover).</li>
+          <li>Rollback = switch back to Blue (fast).</li>
+          <li>Pros: Instant rollback, zero-downtime. Cons: Double infra cost, DB migration complexity.</li>
+        </ul>
+        <p><b>Canary:</b></p>
+        <ul>
+          <li>Route 1-5% traffic to new version.</li>
+          <li>Monitor error rate, latency, business metrics (ledger balance drift!).</li>
+          <li>Gradually increase: 5% → 25% → 50% → 100%.</li>
+          <li>Auto-rollback if metrics breach threshold.</li>
+          <li>Pros: Real-world validation, low blast radius. Cons: Slower, need robust monitoring.</li>
+        </ul>
+        <p><b>Ledger-specific safety:</b></p>
+        <ul>
+          <li><b>Backward-compatible schema:</b> Expand-contract pattern for DB migrations (add column → dual-write → migrate → drop).</li>
+          <li><b>Dual-write/dual-read</b> during transition, compare results (shadow mode).</li>
+          <li><b>Idempotency</b> preserved across versions (same key semantics).</li>
+          <li><b>Feature flags</b> for granular control.</li>
+          <li><b>Reconciliation job</b> continuously compares old vs new ledger — alert on drift.</li>
+          <li><b>Freeze window:</b> Deploy during low-traffic, avoid month-end/quarter-end.</li>
+          <li><b>Automated rollback</b> on any reconciliation mismatch.</li>
+          <li><b>Audit trail</b> of every deploy + config change.</li>
+        </ul>`
+      },
+      {
+        q:"Preventing a major incident in a financial system (signals, actions, outcomes).",
+        a:`<p><b>STAR-style answer framework:</b></p>
+        <p><b>Signals:</b></p>
+        <ul>
+          <li>Latency p99 spike (alert threshold)</li>
+          <li>Error rate increase (5xx, timeouts)</li>
+          <li>Queue depth growing, consumer lag</li>
+          <li>DB connection pool saturation</li>
+          <li>Ledger imbalance / reconciliation drift</li>
+          <li>Unusual traffic pattern (fraud, DDoS)</li>
+        </ul>
+        <p><b>Actions:</b></p>
+        <ul>
+          <li>Incident declared, war room, clear roles (IC, comms lead, ops lead).</li>
+          <li>Immediate mitigation: rollback, feature flag off, scale up, shed load, degrade gracefully.</li>
+          <li>Investigate root cause with dashboards, traces, logs.</li>
+          <li>Communicate to stakeholders every 15 min.</li>
+          <li>Stop the bleeding first, root cause later.</li>
+        </ul>
+        <p><b>Outcomes:</b></p>
+        <ul>
+          <li>Service restored, no data loss, no customer impact beyond brief degradation.</li>
+          <li>Post-mortem (blameless), action items, monitoring improvements.</li>
+          <li>Runbook updated, chaos testing added.</li>
+        </ul>
+        <p><b>Real example:</b> Noticed consumer lag growing on ledger-events topic → alert fired → traced to slow downstream bank API → circuit breaker opened → degraded to async queue + user notification → no ledger corruption, backlog drained after downstream recovered.</p>`
+      },
+      {
+        q:"Balancing compliance requirements with delivery timelines — stakeholder alignment.",
+        a:`<ul>
+          <li><b>Early engagement:</b> Compliance/legal ko day 1 se involve karo, not as a gate at the end.</li>
+          <li><b>Translate compliance into requirements:</b> "PCI-DSS 3.2.1" → concrete engineering tasks. Ambiguity ko actionable banao.</li>
+          <li><b>Risk-based prioritization:</b> Sab compliance items same urgency nahi. Classify must-have-before-launch vs can-follow.</li>
+          <li><b>Phased delivery:</b> MVP with core compliance, then iterate. But never ship PII leaks.</li>
+          <li><b>Trade-off transparency:</b> Ek "decision log" — kya kaam scope se hata, kyun, kisne approve kiya.</li>
+          <li><b>Automate compliance:</b> Policy-as-code (OPA), automated evidence collection, reduce manual audits.</li>
+          <li><b>Regular checkpoints:</b> Weekly compliance sync, early flag risks.</li>
+          <li><b>Buffer:</b> Compliance tasks ke liye 20-30% buffer in estimates.</li>
+          <li><b>Escalation path:</b> Jab timeline vs compliance conflict ho, clearly document risk + escalate to leadership — engineering decide nahi karega akela.</li>
+        </ul>`
+      },
+      {
+        q:"Rolling back a feature during trading hours — decision-making and impact minimization.",
+        a:`<p><b>Decision criteria (rollback karo agar):</b></p>
+        <ul>
+          <li>Wrong orders / trades possible</li>
+          <li>Data corruption or ledger drift</li>
+          <li>Material client impact (can't trade, wrong prices)</li>
+          <li>No safe mitigation short of rollback</li>
+        </ul>
+        <p><b>Impact minimization:</b></p>
+        <ul>
+          <li><b>Feature flags</b> — code deploy ke bina off kar do (instant, no restart).</li>
+          <li><b>Kill switch</b> — one-click disable of the risky path.</li>
+          <li><b>Graceful degradation:</b> Purane (safe) behaviour pe fall back karo, poora system down nahi.</li>
+          <li><b>Blue/green:</b> Instant traffic switch to previous version.</li>
+          <li><b>Communicate:</b> Traders, ops, clients ko immediately notify. Transparency.</li>
+          <li><b>Preserve state:</b> Rollback ke waqt in-flight transactions ko safely handle karo — queue, reconcile, don't drop.</li>
+          <li><b>Audit:</b> Log everything — kisne rollback kiya, kab, kyun.</li>
+          <li><b>Post-rollback:</b> Root cause, fix, re-test, careful re-deploy with canary.</li>
+          <li><b>Pre-planned playbook:</b> Trading hours rollback ke liye documented procedure + regular drills.</li>
+        </ul>`
+      },
+      {
+        q:"Raising engineering quality in a regulated environment.",
+        a:`<ul>
+          <li><b>Testing:</b> Unit + integration + contract tests, coverage gates, mutation testing. Regulated env mein tests = evidence.</li>
+          <li><b>Code review:</b> Mandatory, 2 approvals for critical paths, checklist-driven.</li>
+          <li><b>CI/CD:</b> Automated build, test, security scan (SAST/DAST), dependency check (OWASP).</li>
+          <li><b>Static analysis:</b> SonarQube, SpotBugs, Checkstyle — enforced in build.</li>
+          <li><b>Observability:</b> Structured logging, metrics, tracing. Alerting on SLOs.</li>
+          <li><b>Documentation:</b> Architecture decision records (ADRs), runbooks, API specs (OpenAPI).</li>
+          <li><b>Auditability:</b> Every change traceable — ticket, PR, deploy, approver. Immutable audit log.</li>
+          <li><b>Security:</b> Threat modeling, secure coding training, secrets management, least privilege.</li>
+          <li><b>Incident management:</b> Blameless post-mortems, action item tracking.</li>
+          <li><b>Standards:</b> Coding standards, design patterns, reference architectures.</li>
+          <li><b>Metrics:</b> DORA metrics (lead time, deploy frequency, MTTR, change failure rate).</li>
+          <li><b>Culture:</b> Psychological safety, learning from failures, quality as everyone's job.</li>
+          <li><b>Automation of compliance:</b> Policy-as-code, automated evidence, reduce manual burden.</li>
+        </ul>`
+      },
+      {
+        q:"What is Fuzz Testing? Types? Common root causes of flaky tests?",
+        a:`<p><b>Fuzz testing:</b> Random/invalid/malformed inputs generate karke program ko crash/behave-oddly karne ki koshish. Automated, finds edge cases manual tests miss.</p>
+        <p><b>Types:</b></p>
+        <ul>
+          <li><b>Mutation-based:</b> Valid inputs ko randomly mutate karo.</li>
+          <li><b>Generation-based:</b> Grammar/spec se fresh inputs banao.</li>
+          <li><b>Coverage-guided:</b> Feedback loop (AFL, libFuzzer) — coverage badhane wale inputs prioritize.</li>
+          <li><b>Dumb vs smart fuzzing</b> — protocol awareness.</li>
+        </ul>
+        <p><b>Common flaky test root causes:</b></p>
+        <ul>
+          <li><b>Timing/async:</b> sleep() pe depend, race conditions, slow CI.</li>
+          <li><b>Test order dependency:</b> Shared state between tests.</li>
+          <li><b>Non-determinism:</b> Random, current time, UUIDs, hash order.</li>
+          <li><b>External dependencies:</b> Network, DB, third-party APIs.</li>
+          <li><b>Resource leaks:</b> Ports, files, threads not cleaned.</li>
+          <li><b>Concurrency:</b> Parallel test execution interference.</li>
+          <li><b>Locale/timezone</b> differences.</li>
+          <li><b>Floating point</b> comparisons.</li>
+        </ul>
+        <p><b>Fixes:</b> Deterministic clocks, test isolation, containers, retries (band-aid), proper waits (Awaitility), hermetic tests.</p>`
+      },
+      {
+        q:"Would you apply fuzz testing to a given scenario? Why or why not? When might a developer decline to work on bugs you raised?",
+        a:`<p><b>Apply fuzzing when:</b></p>
+        <ul>
+          <li>Parsing untrusted input (file formats, protocols, network data)</li>
+          <li>Security-critical code (auth, crypto)</li>
+          <li>Complex state machines</li>
+          <li>Anything exposed to public internet</li>
+        </ul>
+        <p><b>Don't apply when:</b></p>
+        <ul>
+          <li>Trivial CRUD, no untrusted input</li>
+          <li>UI/visual code</li>
+          <li>Cost of setup &gt; benefit (short-lived prototype)</li>
+          <li>Heavily side-effectful code (payments) without sandboxing</li>
+        </ul>
+        <p><b>Developer decline reasons:</b></p>
+        <ul>
+          <li>Bug is out of scope / won't fix (WONTFIX) — by design, not a bug</li>
+          <li>Duplicate already reported</li>
+          <li>Not reproducible / missing steps</li>
+          <li>Environment-specific (user's machine), not product</li>
+          <li>Lower priority than roadmap items — triaged but not scheduled</li>
+          <li>Requires product decision (UX vs behaviour)</li>
+          <li>Cost/benefit: fix introduces more risk than bug</li>
+          <li>Third-party dependency — upstream issue</li>
+          <li>Deprecated feature</li>
+        </ul>
+        <p><b>Good practice:</b> Clear repro, impact, expected vs actual, triage label — raises fix probability.</p>`
+      },
+      {
+        q:"Test a Size & Color feature for an eBay-like service.",
+        a:`<p><b>Test scenarios:</b></p>
+        <ul>
+          <li><b>Selection:</b> Select size → color options filter (if size-dependent). Multiple sizes/colors.</li>
+          <li><b>Combinations:</b> Invalid size+color combos (out of stock) → disabled/greyed.</li>
+          <li><b>Availability:</b> Stock per variant. Out-of-stock shows correctly.</li>
+          <li><b>Pricing:</b> Different variants ka different price ho sakta hai — cart mein correct price.</li>
+          <li><b>Images:</b> Color select karne pe image change ho (if applicable).</li>
+          <li><b>Search/filter:</b> Filter by size/color returns correct products.</li>
+          <li><b>Cart:</b> Same product different variants = separate line items.</li>
+          <li><b>Edge:</b> No size/color (single variant), many variants, special chars in names.</li>
+          <li><b>Mobile vs desktop:</b> Responsive behaviour.</li>
+          <li><b>Accessibility:</b> Keyboard navigation, screen reader labels.</li>
+          <li><b>Performance:</b> Variant load time, large catalogs.</li>
+          <li><b>Localization:</b> Size names (S/M/L vs numeric vs EU/US).</li>
+          <li><b>Backend:</b> API returns all variants, correct SKU mapping.</li>
+          <li><b>Regression:</b> Default selection, remembered preference.</li>
+        </ul>`
+      },
+      {
+        q:"Design test scenarios for the Shortest Path Algorithm in Google Maps.",
+        a:`<ul>
+          <li><b>Correctness:</b> Known small graphs — expected shortest path match.</li>
+          <li><b>Weights:</b> Distance, time, tolls — different weight modes.</li>
+          <li><b>One-way roads:</b> Directed edges respected.</li>
+          <li><b>Disconnected graph:</b> No path → "no route found".</li>
+          <li><b>Same source/destination:</b> Empty path or self-loop handling.</li>
+          <li><b>Negative weights:</b> N/A for real maps, but test algorithm robustness.</li>
+          <li><b>Performance:</b> Continental-scale graph (millions of nodes) — latency &lt; 200ms.</li>
+          <li><b>Traffic conditions:</b> Dynamic weights — rush hour routes differ.</li>
+          <li><b>Alternatives:</b> "Avoid highways", "avoid tolls" — constraints honoured.</li>
+          <li><b>Waypoints:</b> Multi-stop optimization (TSP-ish).</li>
+          <li><b>Real-time updates:</b> Accident on route → re-route suggestion.</li>
+          <li><b>Edge cases:</b> Start/end on same road, roundabout, ferry, restricted zones.</li>
+          <li><b>Timezone:</b> Cross-timezone ETAs.</li>
+          <li><b>Offline:</b> Cached map behaviour.</li>
+          <li><b>Accessibility:</b> Wheelchair-accessible routes.</li>
+          <li><b>Localization:</b> Road names, units (km vs miles).</li>
+        </ul>`
+      },
+      {
+        q:"Crawler test scenarios.",
+        a:`<ul>
+          <li><b>Discovery:</b> New URLs found, sitemap parsing, robots.txt respected.</li>
+          <li><b>Politeness:</b> Rate limiting per domain, crawl-delay honoured, no DoS.</li>
+          <li><b>Depth:</b> Max depth limit, no infinite loops (visited set).</li>
+          <li><b>Content types:</b> HTML, PDF, images, JS-rendered pages.</li>
+          <li><b>Malformed HTML:</b> Graceful parsing, no crash.</li>
+          <li><b>Redirects:</b> 301/302 followed, chains limited, loops detected.</li>
+          <li><b>Errors:</b> 404, 500, timeouts handled without stalling.</li>
+          <li><b>Dynamic content:</b> Pagination, infinite scroll, AJAX.</li>
+          <li><b>Auth:</b> Login-required pages, session handling.</li>
+          <li><b>Duplicates:</b> Canonical tags, URL normalization (trailing slash, params).</li>
+          <li><b>Scale:</b> Millions of URLs — memory (Bloom filter), throughput.</li>
+          <li><b>Resilience:</b> Resume after crash, checkpointing.</li>
+          <li><b>Robots/legal:</b> noindex, nofollow, TOS compliance.</li>
+          <li><b>Encoding:</b> UTF-8, gzip, charset detection.</li>
+          <li><b>Concurrency:</b> Parallel fetches, thread safety.</li>
+        </ul>`
+      },
+      {
+        q:"How to find the best frame for a YouTube thumbnail using YouTube's A/B testing feature?",
+        a:`<p><b>How it works:</b> YouTube's "Test & Compare" feature lets you upload up to 3 thumbnails. YouTube randomly shows each to a portion of viewers for a period (typically up to 2 weeks or until statistical significance), then reports which thumbnail had the highest click-through rate (CTR).</p>
+        <p><b>Process:</b></p>
+        <ol>
+          <li>Pick 2-3 distinct candidate frames (different moments, expressions, text overlays).</li>
+          <li>Upload as thumbnail variants in YouTube Studio.</li>
+          <li>Let it run — don't change mid-test.</li>
+          <li>YouTube splits traffic, measures CTR per variant.</li>
+          <li>Winner is auto-applied (or you apply manually) based on CTR + watch time signals.</li>
+        </ol>
+        <p><b>Finding "best frame":</b> Candidates typically: peak emotion/expression, clear subject, high contrast, readable at small size, no clutter, text overlay legible.</p>
+        <p><b>Beyond YouTube:</b> Tools like TubeBuddy/Thumbnail Test do similar. Important caveat: CTR alone isn't enough — watch time / retention matters. A clickbait thumbnail can raise CTR but hurt retention, and YouTube's algorithm weighs both.</p>`
+      },
+      {
+        q:"News app determines location via IP and sets default language. Potential issues and solutions?",
+        a:`<p><b>Issues:</b></p>
+        <ul>
+          <li><b>VPN/proxy:</b> IP says US but user is in India → wrong language.</li>
+          <li><b>Corporate networks:</b> IP geolocates to HQ city, not user's city.</li>
+          <li><b>Mobile carriers:</b> IP pool shared across regions — coarse accuracy.</li>
+          <li><b>Border regions:</b> Ambiguous — user speaks both languages.</li>
+          <li><b>Travel:</b> User travelling — suddenly language changes, jarring.</li>
+          <li><b>Privacy:</b> IP-based location is PII in some jurisdictions (GDPR). Consent needed.</li>
+          <li><b>Accuracy:</b> IP geolocation can be off by hundreds of km.</li>
+          <li><b>Multilingual users:</b> One language default doesn't fit.</li>
+          <li><b>IPv6:</b> Geolocation databases less accurate.</li>
+        </ul>
+        <p><b>Solutions:</b></p>
+        <ul>
+          <li><b>Device locale first:</b> <code>Accept-Language</code> header / OS locale is a stronger signal than IP.</li>
+          <li><b>User preference:</b> Explicit language setting, remembered in profile/cookie. This always wins.</li>
+          <li><b>Don't auto-switch mid-session</b> — only on first visit, or prompt.</li>
+          <li><b>Show a dismissible banner:</b> "Looks like you're in India — switch to Hindi?"</li>
+          <li><b>Multiple language options</b> easily accessible.</li>
+          <li><b>Consent:</b> Ask before using IP for personalization where required.</li>
+          <li><b>Fallback chain:</b> User pref → device locale → IP geo → English default.</li>
+          <li><b>Allow mixed content:</b> Some sections in local language, some in English.</li>
+        </ul>`
+      },
+      {
+        q:"Messaging app — real-time chat design (WhatsApp/Telegram/Slack-class) full blueprint.",
+        a:`<p>See Distributed Systems section for the full blueprint. Key components: WebSocket gateways, Kafka backbone, Cassandra for messages, Redis for presence, S3+CDN for media, fan-out service (hybrid write/read), E2E encryption, multi-device sync, multi-region deployment.</p>`
+      }
+    ]
+  }
+  ]
+};
+
+/* ============================================================
+   RENDER
+   ============================================================ */
+const contentEl = document.getElementById('content');
+const navEl     = document.getElementById('nav');
+const searchEl  = document.getElementById('search');
+
+let activeCat = 'all';
+
+function totalItems(){ return DATA.categories.reduce((s,c)=>s+c.items.length,0); }
+
+function buildNav(){
+  const all = document.createElement('div');
+  all.className = 'navitem active';
+  all.dataset.cat = 'all';
+  all.innerHTML = `<span>📚 All Questions</span><span class="cnt">${totalItems()}</span>`;
+  navEl.appendChild(all);
+
+  DATA.categories.forEach(c=>{
+    const el = document.createElement('div');
+    el.className = 'navitem';
+    el.dataset.cat = c.id;
+    el.innerHTML = `<span>${c.icon} ${c.name}</span><span class="cnt">${c.items.length}</span>`;
+    navEl.appendChild(el);
+  });
+
+  navEl.addEventListener('click', e=>{
+    const item = e.target.closest('.navitem');
+    if(!item) return;
+    navEl.querySelectorAll('.navitem').forEach(n=>n.classList.remove('active'));
+    item.classList.add('active');
+    activeCat = item.dataset.cat;
+    render();
+  });
+}
+
+function render(){
+  const q = searchEl.value.trim().toLowerCase();
+  contentEl.innerHTML = '';
+  let shown = 0;
+
+  DATA.categories.forEach(cat=>{
+    if(activeCat !== 'all' && activeCat !== cat.id) return;
+
+    const filtered = cat.items.filter(it=>{
+      if(!q) return true;
+      return it.q.toLowerCase().includes(q) || it.a.toLowerCase().includes(q);
+    });
+    if(!filtered.length) return;
+
+    const h = document.createElement('div');
+    h.className = 'cat-title';
+    h.innerHTML = `${cat.icon} ${cat.name} <span style="font-size:12px;color:var(--muted)">(${filtered.length})</span>`;
+    contentEl.appendChild(h);
+
+    filtered.forEach(it=>{
+      shown++;
+      const card = document.createElement('div');
+      card.className = 'card';
+      const id = `${cat.id}-${shown}`;
+      card.innerHTML = `
+        <div class="q" data-target="${id}">
+          <span class="num">${shown}</span>
+          <span>${it.q}</span>
+          <span class="arrow">▶</span>
+        </div>
+        <div class="a">
+          ${it.a}
+          ${it.code ? `<pre><code>${escapeHtml(it.code)}</code></pre>` : ''}
+        </div>`;
+      contentEl.appendChild(card);
+    });
+  });
+
+  if(shown === 0){
+    contentEl.innerHTML = '<div class="empty">😕 Koi question match nahi hua. Try a different search term.</div>';
+  }
+}
+
+function escapeHtml(s){
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+/* Event delegation for expand/collapse */
+contentEl.addEventListener('click', e=>{
+  const q = e.target.closest('.q');
+  if(!q) return;
+  q.closest('.card').classList.toggle('open');
+});
+
+/* Search with debounce */
+let t;
+searchEl.addEventListener('input', ()=>{
+  clearTimeout(t);
+  t = setTimeout(render, 150);
+});
+
+buildNav();
+render();
+</script>
+<!-- study-hub-kit --><script src="../../../_hub/kit.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAG &amp; vector databases — chat explainers · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a> / <a href="index.html">Chat notes</a></p>
+<p class="kicker">Chat notes · RAG · source bots: Old · read And Study ai</p>
+<h1>RAG &amp; vector databases — chat explainers</h1>
+<p class="meta">Compiled 1 Dec 2026 from bot chat replies that were not on any Hub page. Text is the bots' own answers; only greetings, offers ("want me to…") and personal job/company lines were removed.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>Notes on this page</strong><ol><li><a href="#n1">vector db and rag as I know if there is any pdf word doc excel and have an many data sav…</a></li><li><a href="#n2">so that is the only use of vector and rag or I miss anything</a></li></ol></nav>
+<section class="note" id="n1"><p class="note-meta">Note 1 · source bot: <b>Old · read And Study ai</b> · chat message #6</p><p class="note-q"><b>Question asked:</b> vector db and rag 
+as I know if there is any pdf word doc excel 
+and have an many data save in a vector db 
+when user ask the question get the related data from the db and append that data and send to ai 
+is it my correct understanding</p><div class="md-body"><p>Yes, that&#39;s basically right. That&#39;s RAG (retrieval-augmented generation): find the relevant bits of your own data, put them into the prompt, and the AI answers from them. A few details fill in the picture.</p>
+<p><strong>Ingestion (done once, ahead of time)</strong></p>
+<ol>
+<li>Pull the text out of each PDF, Word or Excel file.</li>
+<li>Split it into small chunks, say 300–800 tokens each, with a little overlap. You never store or send whole documents.</li>
+<li>Run every chunk through an <strong>embedding model</strong>, which turns text into a vector (a long list of numbers) that captures its meaning.</li>
+<li>Save each vector in the vector DB along with the original chunk text and metadata such as file name, page and date.</li>
+</ol>
+<p><strong>Query time (every question)</strong></p>
+<ol>
+<li>Embed the user&#39;s question with the <em>same</em> embedding model.</li>
+<li>The vector DB runs a similarity search (usually cosine similarity) and returns the top few closest chunks. This matches on meaning, not just keywords.</li>
+<li>Build a prompt along the lines of &quot;Answer using only this context: [chunks]. Question: [question]&quot; and send it to the LLM.</li>
+<li>The LLM writes the answer, and you can cite the source chunks.</li>
+</ol>
+<p>One thing worth knowing is that the LLM itself never touches the DB. It only sees the text you paste into the prompt. That&#39;s why chunk size and retrieval quality matter more than anything else. If the right chunk doesn&#39;t come back, the answer will be wrong however good the model is.</p>
+<p>Since you work with Spring AI, it covers this whole flow: <code>DocumentReader</code>s (Tika for PDF, Word and Excel), <code>TokenTextSplitter</code>, <code>EmbeddingModel</code>, <code>VectorStore</code> (PGVector, Redis, Chroma and others), and <code>QuestionAnswerAdvisor</code>, which does the retrieve-and-append step for you.</p>
+<p>Want the next layer next, like how embeddings actually capture meaning, or a small Spring AI RAG example you could run?</p>
+</div></section>
+<section class="note" id="n2"><p class="note-meta">Note 2 · source bot: <b>Old · read And Study ai</b> · chat message #9</p><p class="note-q"><b>Question asked:</b> so that is the only use of vector and rag or I miss anything</p><div class="md-body"><p>You&#39;ve got the main use. Vector DBs and RAG reach a bit further than document Q&amp;A, though, and there are a few things worth adding to what you have.</p>
+<p><strong>Other uses of a vector DB (with or without an LLM)</strong></p>
+<ul>
+<li><strong>Semantic search.</strong> Search by meaning instead of keywords, so a search for &quot;card declined abroad&quot; finds &quot;international transaction failure&quot;.</li>
+<li><strong>Recommendations.</strong> Find similar products, articles or users by how close their vectors are.</li>
+<li><strong>Deduplication and clustering.</strong> Spot near-duplicate tickets or complaints, or group them by topic.</li>
+<li><strong>Anomaly or fraud detection.</strong> Flag a transaction whose vector sits far from the normal patterns. That&#39;s relevant in a payments setting like Mastercard.</li>
+<li><strong>Chat memory.</strong> Store past conversations and pull back only the relevant parts, so a long-running chatbot &quot;remembers&quot; you.</li>
+<li><strong>Image and audio search.</strong> Embeddings aren&#39;t only for text, so you can find similar images or sounds the same way.</li>
+</ul>
+<p><strong>RAG goes beyond the basic version</strong></p>
+<ul>
+<li><strong>Hybrid search.</strong> Combine vector search with classic keyword search (BM25), because vectors can miss exact terms like IDs, error codes or names.</li>
+<li><strong>Re-ranking.</strong> Fetch around 20 chunks, then use a second model to pick the best 4 or 5. This often gives a big jump in quality.</li>
+<li><strong>Metadata filtering.</strong> For example &quot;only search HR docs from 2025&quot; or &quot;only docs this user is allowed to see&quot;. Access control is a big deal in enterprise RAG.</li>
+<li><strong>Query rewriting.</strong> Have the LLM rephrase a vague question, or split it into sub-questions, before searching.</li>
+<li><strong>Agentic RAG.</strong> The LLM decides <em>when</em> to search and <em>which</em> source to use (vector DB, SQL, an API), possibly over several rounds. In Spring AI that&#39;s tools and function calling.</li>
+<li><strong>GraphRAG.</strong> Retrieve along relationships in a knowledge graph, not just by similarity.</li>
+<li><strong>Evaluation.</strong> Measure whether the right chunks came back and whether the answer stayed faithful to them, so you catch hallucinations.</li>
+</ul>
+<p><strong>When RAG isn&#39;t the right tool:</strong> if you want the model to change its <em>style or behaviour</em>, that&#39;s fine-tuning. If the data is structured and small, a plain SQL query or a tool call often beats vectors.</p>
+<p>These points, especially hybrid search, re-ranking, access control and evaluation, are exactly what interviewers probe for senior or lead roles. Want me to go deeper on any one of them?</p>
+</div></section>
+</div></div>
+<footer><div class="wrap"><p><a href="index.html">← All chat notes</a> · <a href="../index.html">Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

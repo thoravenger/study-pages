@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interview Essentials — Interview Essentials · Study Hub</title>
+<meta name="description" content="">
+<link rel="stylesheet" href="assets/ie.css">
+</head>
+<body>
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../index.html">⌂ Study Hub</a> / <a href="index.html">Interview Essentials</a></p>
+<p class="kicker">Study Hub · New section (Dec 2026)</p>
+<h1>Interview Essentials</h1>
+<p class="lede">10 naye study pages jo hub ke gaps bharte hain — Senior/Lead Java, System Design, AI Engineer, FDE aur behavioural rounds ke liye. Simple Hinglish, diagrams, Java code, model answers aur official sources.</p>
+<p class="meta">Written 1 Dec 2026 for the Study Hub · Version numbers are linked to official docs at the bottom.</p>
+</div></header>
+<div class="wrap layout">
+<main>
+
+<h2 id="pages">Pages</h2>
+<div class="grid-cards"><article class="gcard"><span class="badge">Senior/Lead Java · System Design · AI Engineer · FDE</span><h3><a href="30-day-revision-plan.html">30-Day Revision Plan — linked to Study Hub pages</a></h3><p>Day-by-day plan: Java+Spring → Data/Kafka/distributed → System design → AI/FDE/behavioural, every day linked to existing hub pages, with practice tasks and 3 mock days.</p></article><article class="gcard"><span class="badge">Senior/Lead Java · System Design · AI Engineer · FDE</span><h3><a href="last-night-revision.html">Last Night Before the Interview — Rapid Revision One-Pager</a></h3><p>One page: Java/JMM/GC, Spring traps, Kafka+DB essentials, 45-min SD structure, coding pattern table + Java templates, AI & behavioural bullets, interview-day checklist.</p></article><article class="gcard"><span class="badge">Senior/Lead Java · System Design · AI Engineer · FDE</span><h3><a href="behavioral-leadership-star.html">Behavioural & Leadership — STAR templates for a Lead</a></h3><p>STAR+L format, lead signals, fill-in story matrix for WU / Coforge-HSBC / freelance work, 10 templates, questions to ask.</p></article><article class="gcard"><span class="badge">Senior/Lead Java</span><h3><a href="java-concurrency-jmm-completablefuture.html">Java Concurrency — JMM, Locks, CompletableFuture, Virtual Threads</a></h3><p>Happens-before rules, volatile vs atomic, lock choice, deadlock, ThreadPoolExecutor flow, CompletableFuture fan-out with timeouts, virtual-thread pitfalls.</p></article><article class="gcard"><span class="badge">Senior/Lead Java · System Design</span><h3><a href="database-internals-isolation-indexes.html">Database Internals — Isolation, MVCC, Locks, Indexes (PostgreSQL)</a></h3><p>Anomalies → PostgreSQL isolation table, MVCC, FOR UPDATE / SKIP LOCKED, optimistic @Version, composite & partial indexes, EXPLAIN, keyset pagination, JPA traps.</p></article><article class="gcard"><span class="badge">System Design · Senior/Lead Java</span><h3><a href="distributed-systems-fundamentals.html">Distributed-Systems Fundamentals — CAP/PACELC, Consensus, Idempotency, Outbox, Kafka Semantics</a></h3><p>Timeouts = unknown, CAP vs PACELC, quorums, Raft & fencing tokens, Kafka delivery/ordering/rebalance (incl. KIP-848), idempotency-key API, outbox/inbox, retries & @Retryable.</p></article><article class="gcard"><span class="badge">Senior/Lead Java</span><h3><a href="spring-boot-testing-strategy.html">Spring Boot Testing Strategy — JUnit, Mockito, Slices, Testcontainers, Contracts</a></h3><p>Test pyramid as a lead decision, JUnit/AssertJ/Mockito patterns, @WebMvcTest/@DataJpaTest, @MockitoBean, Testcontainers + @ServiceConnection, contract tests, race-condition test.</p></article><article class="gcard"><span class="badge">Senior/Lead Java · FDE</span><h3><a href="production-observability-debugging.html">Production Observability & Incident Debugging — Micrometer, OpenTelemetry, JVM Triage</a></h3><p>Golden signals/RED/USE, SLO & error-budget math, Actuator + Micrometer Observation + tracing, cardinality trap, JVM triage table with jcmd, incident roles & postmortem template.</p></article><article class="gcard"><span class="badge">AI Engineer · FDE</span><h3><a href="spring-ai-rag-agents-production.html">Spring AI in Production — RAG, Tools, MCP, Evals & Guardrails</a></h3><p>Production LLM architecture, RAG step-by-step failures, Spring AI ChatClient + QuestionAnswerAdvisor + @Tool + entity(), MCP in 1 minute, agents vs workflows, eval table, security checklist.</p></article><article class="gcard"><span class="badge">FDE</span><h3><a href="fde-field-playbook.html">FDE Field Playbook — Discovery → Pilot → Production → Handover</a></h3><p>Engagement phases, discovery question bank, one-page pilot charter, production-readiness checklist (incl. India data rules), debugging with limited access, status-update template, FDE Q&A.</p></article></div>
+<h2 id="use">Kaise use karein</h2>
+<ul><li>Shuru <a href="30-day-revision-plan.html">30-day plan</a> se karo — har din existing hub pages + ye naye pages link hain.</li>
+<li>Har page ke end mein <b>Interview Q&amp;A</b> hai (click karke jawab). Pehle khud bolo, phir jawab dekho.</li>
+<li>Neeche-left toolbar se <b>☐ Mark done</b> dabao — hub pe progress aur "continue" dikhega.</li>
+<li>Interview se pehli raat: <a href="last-night-revision.html">Last-night one-pager</a>.</li></ul>
+<h2 id="why">Ye pages kyun likhe gaye (gap analysis)</h2>
+<p>Hub ke 363 pages ka inventory karke dekha ki senior/lead interviews mein kya poocha jaata hai aur hub mein kya missing ya thin tha:</p>
+<ul><li><b>Missing</b>: behavioural/leadership for a Lead, testing strategy, observability &amp; incident debugging, distributed-systems first principles, DB internals, Spring AI production view, revision plan, FDE process playbook.</li>
+<li><b>Thin</b>: Java Memory Model &amp; CompletableFuture; Kafka exactly-once/ordering/rebalance (ab distributed-systems page mein); coding templates (last-night page mein).</li>
+<li><b>Already strong</b> (isliye naya page nahi): ByteByteGo chapters, library HLD/LLD, Kafka/Redis/Cassandra, Spring internals/@Transactional/auth, AI architecture pages, FDE scenarios, DSA by pattern.</li></ul>
+<p>Version numbers aur defaults har page ke end mein official docs (Spring, Kafka, OpenJDK, PostgreSQL) se linked hain. Personal stories invent nahi ki gayi — behavioural page mein fill-in templates hain.</p>
+<h2 id="related">Related pages in this hub</h2><ul class="related"><li><a href="../index.html">Study Hub home</a> — tracks, search, progress</li></ul>
+</main>
+<nav class="toc" aria-label="On this page"><b>Is page par</b><ol><li><a href="#pages">Pages</a></li><li><a href="#use">Kaise use karein</a></li><li><a href="#why">Ye pages kyun likhe gaye (gap analysis)</a></li><li><a href="#related">Related pages</a></li></ol></nav>
+</div>
+<footer><div class="wrap"><p><a href="index.html">← All Interview Essentials</a> · <a href="../index.html">⌂ Study Hub</a></p></div></footer>
+<!-- study-hub-kit --><script src="../_hub/kit.js" defer></script>
+</body>
+</html>

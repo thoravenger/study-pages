@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Distributed-Systems Fundamentals — CAP/PACELC, Consensus, Idempotency, Outbox, Kafka Semantics — Interview Essentials · Study Hub</title>
+<meta name="description" content="First-principles distributed systems for senior backend and system design interviews.">
+<link rel="stylesheet" href="assets/ie.css">
+</head>
+<body>
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../index.html">⌂ Study Hub</a> / <a href="index.html">Interview Essentials</a></p>
+<p class="kicker">Interview Essentials · System Design</p>
+<h1>Distributed-Systems Fundamentals — CAP/PACELC, Consensus, Idempotency, Outbox, Kafka Semantics</h1>
+<p class="lede">Hub ke system design pages case studies pe focus karte hain. Ye page woh first principles ek jagah rakhta hai jinpe har HLD answer tikta hai — aur jo follow-up sawaalon mein sabse zyada pooche jaate hain.</p>
+<p class="meta">Written 1 Dec 2026 for the Study Hub · Version numbers are linked to official docs at the bottom.</p>
+</div></header>
+<div class="wrap layout">
+<main>
+
+<h2 id="mindset">Mindset: network pe kuch bhi guaranteed nahi</h2>
+<p>Har remote call ke teen result ho sakte hain: success, failure, aur <b>pata nahi</b> (timeout). Teesra case hi distributed systems ka core hai — request pahunchi ya nahi, process hui ya nahi, response kho gaya? Isliye: <b>timeouts + retries + idempotency</b> hamesha saath.</p>
+<div class="box say"><b>Interview line</b><p>"Timeout ka matlab failure nahi, <i>unknown</i> hai. Isliye har mutating call idempotent banata hoon, aur retries exponential backoff + jitter ke saath, ek retry budget ke andar."</p></div>
+
+<h2 id="cap">CAP aur PACELC — sahi tarike se bolo</h2>
+<ul><li><b>CAP</b>: network <b>Partition</b> ke time pe system ya to <b>Consistency</b> (linearizable reads) chunega ya <b>Availability</b> (har node jawab de). Partition ke bina CAP kuch nahi kehta.</li><li><b>PACELC</b>: Partition (P) pe A vs C; <b>Else</b> (normal time) <b>Latency vs Consistency</b>. Real design decisions zyada tar "else" part mein hote hain: synchronous replication (consistent, slower) vs async (fast, stale reads).</li><li>Mostly systems tunable hain — "Cassandra AP hai" bolne se better: "Cassandra mein consistency level per query choose karte hain; QUORUM read + QUORUM write overlap dete hain."</li></ul>
+<div class="tw"><table><thead><tr><th>System / setting</th><th>Partition pe</th><th>Normal time</th></tr></thead><tbody><tr><td>PostgreSQL primary + sync replica</td><td>Writes ruk sakte hain (C)</td><td>Higher write latency (C)</td></tr><tr><td>PostgreSQL primary + async replicas</td><td>Failover pe recent writes lose ho sakte hain</td><td>Low latency, replica reads stale (L)</td></tr><tr><td>Cassandra, RF=3, QUORUM/QUORUM</td><td>Majority side serve karta hai</td><td>R+W&gt;N ⇒ latest write read hota hai</td></tr><tr><td>Kafka, acks=all, min.insync.replicas=2, RF=3</td><td>ISR 2 se kam to producer writes reject (C)</td><td>Ack ke liye ISR replicas ka wait</td></tr></tbody></table></div>
+
+<h2 id="models">Consistency models — ladder</h2>
+<pre class="ascii">strongest ─────────────────────────────────────────────────────── weakest
+Linearizable → Sequential → Causal → Read-your-writes / Monotonic reads → Eventual
+(single up-to-date copy)        (cause before effect)   (per-session guarantees)   (converges later)</pre>
+<p>Payments ledger ke liye linearizable/serializable chahiye; notification feed ke liye eventual chal jaata hai. Interview mein <b>per-feature</b> consistency choose karke justify karo.</p>
+<p><b>Quorum</b>: N replicas, W write acks, R read replicas. <code>R + W &gt; N</code> ⇒ read aur write sets overlap karte hain (latest version milta hai, versioning ke saath). e.g. N=3, W=2, R=2.</p>
+
+<h2 id="consensus">Consensus aur Raft (leader election ka asli matlab)</h2>
+<div class="mermaid">
+sequenceDiagram
+  participant C as Client
+  participant L as Leader (term 5)
+  participant F1 as Follower 1
+  participant F2 as Follower 2
+  C-&gt;&gt;L: write x=1
+  L-&gt;&gt;F1: AppendEntries(term 5, entry)
+  L-&gt;&gt;F2: AppendEntries(term 5, entry)
+  F1--&gt;&gt;L: ok
+  Note over L: majority (2 of 3) has entry -&gt; commit
+  L--&gt;&gt;C: committed
+  F2--&gt;&gt;L: ok (late)
+</div>
+<ul><li>Raft: ek <b>leader</b> per <b>term</b>; followers timeout pe election start karte hain; majority vote se leader banta hai. Log entry tab commit jab majority ne store kar li.</li><li>2f+1 nodes f failures tolerate karte hain (3 nodes → 1, 5 nodes → 2). Isliye clusters odd size.</li><li>Used by: etcd (Kubernetes), Consul, Kafka KRaft controller quorum (Kafka 4.0 se ZooKeeper mode remove ho gaya, sirf KRaft).</li><li><b>Split brain</b> + stale leader: purana leader soch raha hai woh abhi bhi leader hai. Fix: <b>fencing token</b> (monotonic term/epoch) — storage purane token wali writes reject kare.</li><li>Distributed lock (Redis/ZooKeeper) ke saath bhi fencing token chahiye; sirf TTL lock GC pause ya network delay mein safe nahi.</li></ul>
+
+<h2 id="time">Time aur ordering</h2>
+<ul><li>Wall clocks skew karte hain aur NTP se peeche bhi ja sakte hain — <b>ordering ke liye wall clock mat use karo</b>. Durations ke liye monotonic clock (<code>System.nanoTime()</code>).</li><li>Lamport clock: causality-consistent ordering (counter). Vector clocks: concurrent updates detect karte hain.</li><li>Practical: single-writer per key (Kafka partition per account) → natural order; DB sequence/version column → order.</li></ul>
+
+<h2 id="delivery">Delivery semantics aur Kafka</h2>
+<div class="tw"><table><thead><tr><th>Semantics</th><th>Kaise milta hai</th><th>Risk</th></tr></thead><tbody><tr><td>At-most-once</td><td>Offset pehle commit, phir process</td><td>Crash pe message lost</td></tr><tr><td>At-least-once</td><td>Process, phir commit</td><td>Crash pe duplicate processing</td></tr><tr><td>Exactly-once (Kafka)</td><td>Idempotent producer + transactions + consumer <code>isolation.level=read_committed</code>, read-process-write <i>Kafka ke andar</i></td><td>External side-effects (DB, email, payment API) cover nahi hote</td></tr><tr><td>"Effectively once" end-to-end</td><td>At-least-once + <b>idempotent consumer</b> (dedupe table / unique key / upsert)</td><td>Dedupe store design</td></tr></tbody></table></div>
+<ul><li>Kafka 3.0 se producer defaults <code>enable.idempotence=true</code> aur <code>acks=all</code> hain (KIP-679) — broker duplicate retries drop karta hai per partition.</li><li><b>Ordering</b>: sirf partition ke andar. Same key → same partition (default partitioner). Account-level ordering chahiye to key = account id.</li><li>Idempotence on rakho to <code>max.in.flight.requests.per.connection ≤ 5</code> ke saath bhi order preserved rehta hai.</li><li>Partition count badhane se key→partition mapping badalti hai — ordering-sensitive topics ke liye plan pehle.</li><li><b>Rebalancing</b>: classic protocol mein eager rebalance "stop-the-world" tha; cooperative-sticky assignor incremental hai. Kafka 4.0 mein KIP-848 (new consumer protocol) GA hai — consumer pe <code>group.protocol=consumer</code> set karke opt-in, assignment broker side hota hai. Static membership (<code>group.instance.id</code>) rolling restarts mein unnecessary rebalances kam karta hai.</li><li>Poison message: retry topic + DLT (dead letter topic) with attempt count; consumer ko block mat hone do.</li></ul>
+
+<h2 id="idem">Idempotency keys — API design</h2>
+<div class="mermaid">
+flowchart TD
+  A[POST /payments + Idempotency-Key] --&gt; B{{key exists?}}
+  B -- no --&gt; C[insert key row: IN_PROGRESS + request hash] --&gt; D[process payment] --&gt; E[store response, status DONE] --&gt; F[return response]
+  B -- yes, DONE, same hash --&gt; G[return stored response]
+  B -- yes, different hash --&gt; H[422: key reused with different body]
+  B -- yes, IN_PROGRESS --&gt; I[409 / retry later]
+</div>
+<pre><code class="language-java">@PostMapping("/payments")
+ResponseEntity&lt;PaymentResponse&gt; pay(@RequestHeader("Idempotency-Key") String key,
+                                    @RequestBody PaymentRequest req) {
+    String hash = sha256(canonicalJson(req));
+    try {
+        idemRepo.insert(new IdemRecord(merchantId(), key, hash, Status.IN_PROGRESS)); // UNIQUE(merchant_id, key)
+    } catch (DuplicateKeyException e) {
+        IdemRecord r = idemRepo.find(merchantId(), key);
+        if (!r.hash().equals(hash)) return ResponseEntity.unprocessableEntity().build();
+        if (r.status() == Status.DONE) return ResponseEntity.ok(r.response());
+        return ResponseEntity.status(HttpStatus.CONFLICT).build();                   // still running
+    }
+    PaymentResponse resp = paymentService.process(req);   // must itself be safe to retry downstream
+    idemRepo.complete(merchantId(), key, resp);
+    return ResponseEntity.ok(resp);
+}</code></pre>
+<ul><li>Key scope: per merchant/client; TTL (e.g. 24h — business decide kare).</li><li>Downstream PSP ko bhi apni idempotency key bhejo (most PSP APIs support karte hain).</li><li>GET/PUT/DELETE naturally idempotent hone chahiye; POST ko key se banao.</li></ul>
+
+<h2 id="outbox">Transactional outbox + inbox</h2>
+<p>Problem: DB commit aur Kafka publish do alag systems hain — "dual write". DB commit hua, publish fail → event lost; publish hua, DB rollback → ghost event.</p>
+<div class="mermaid">
+flowchart LR
+  S[Service txn] --&gt;|same DB transaction| T[(orders table)]
+  S --&gt;|same DB transaction| O[(outbox table)]
+  O --&gt;|CDC e.g. Debezium, or poller| K[[Kafka topic]]
+  K --&gt; C[Consumer]
+  C --&gt;|dedupe by event_id| I[(inbox / processed_events)]
+</div>
+<pre><code class="language-sql">BEGIN;
+  INSERT INTO orders(id, status, amount) VALUES (:id, 'CREATED', :amt);
+  INSERT INTO outbox(event_id, aggregate_id, type, payload, created_at)
+       VALUES (gen_random_uuid(), :id, 'OrderCreated', :json, now());
+COMMIT;
+-- relay publishes outbox rows in order, marks/deletes them; consumer:
+INSERT INTO processed_events(event_id) VALUES (:eventId) ON CONFLICT DO NOTHING;  -- 0 rows =&gt; duplicate, skip</code></pre>
+<p>Multi-step business flows ke liye saga: <a href="../system-design-hinglish-site/library/spring-boot/saga-pattern-complete-guide.html">Saga Pattern — Complete Guide</a>.</p>
+
+<h2 id="retries">Timeouts, retries, circuit breakers, backpressure</h2>
+<ul><li><b>Har</b> remote call pe timeout (connect + read). Default infinite timeouts production outages ka common cause hain.</li><li>Retry sirf transient errors pe (timeout, 503, connection reset) — 4xx validation errors pe nahi. Exponential backoff + <b>jitter</b> taaki sab clients ek saath retry na karein.</li><li>Retry storms: har layer retry kare to multiplication (3 layers × 3 retries = 27 calls). Retry ek layer pe, budget ke saath.</li><li>Circuit breaker: failure rate threshold cross → open (fast fail) → half-open probe → closed. Resilience4j common choice: <a href="../system-design-hinglish-site/library/spring-boot/spring-circuit-breaker-resilience4j.html">Circuit Breaker deep dive</a>.</li><li>Spring Framework 7 (Spring Boot 4) core mein <code>@Retryable</code> aur <code>@ConcurrencyLimit</code> aa gaye (enable via <code>@EnableResilientMethods</code>); default: 3 retries, 1s delay — production mein explicitly set karo.</li><li>Backpressure: bounded queues, rate limiting, load shedding (429/503 + Retry-After) — overload pe gracefully degrade karo.</li></ul>
+<pre><code class="language-java">@Retryable(includes = TransientPspException.class, maxRetries = 3, delay = 200, multiplier = 2, jitter = 50, maxDelay = 2000)
+public PspResult capture(String paymentId, String idemKey) {
+    return pspClient.capture(paymentId, idemKey);   // idempotency key makes retries safe
+}</code></pre>
+
+<h2 id="qa">Interview Q&amp;A</h2>
+<p class="qa-note">Sawaal pe click karo, jawab khulega. Pehle khud bolke try karo.</p><details><summary>Exactly-once delivery possible hai?</summary><div>Network level pe general case mein nahi. Kafka read-process-write Kafka ke andar transactions se exactly-once processing deta hai. End-to-end external side effects ke liye at-least-once + idempotent consumer (dedupe/upsert) = effectively once.</div></details><details><summary>Kafka mein ordering kaise ensure karoge?</summary><div>Ordering per partition. Jis entity ka order chahiye (account/order id) use key banao; idempotent producer on; consumer ek partition ko sequentially process kare (parallelism partitions se). Retries ke liye retry topic jo order tod sakta hai — ordering-critical flows mein blocking retry + DLT.</div></details><details><summary>Consumer rebalance se duplicate processing kyun hoti hai, kaise kam karoge?</summary><div>Partition revoke hone se pehle commit nahi hua to naya owner wahi messages dobara padhega. Fix: commit on revoke (ConsumerRebalanceListener), processing idempotent, cooperative-sticky assignor ya KIP-848 consumer protocol, static membership, max.poll.interval.ms processing time ke hisaab se.</div></details><details><summary>Outbox kyun, direct Kafka publish kyun nahi?</summary><div>DB commit aur publish atomic nahi — dual-write inconsistency. Outbox event ko business data ke saath same DB txn mein likhta hai; relay/CDC baad mein publish karta hai (at-least-once), consumer dedupe karta hai.</div></details><details><summary>CAP mein payments system kya choose karega?</summary><div>Ledger/balance ke liye partition pe consistency (writes reject/queue karna better than double spend). Read-only features (history view) stale data ke saath available reh sakte hain. Per-feature choice.</div></details><details><summary>Distributed lock Redis se lena safe hai?</summary><div>Efficiency ke liye theek; correctness ke liye akela TTL lock unsafe (GC pause, clock, failover). Correctness chahiye to fencing token ke saath, ya DB constraints/row locks, ya consensus-backed store (etcd/ZooKeeper).</div></details><details><summary>Retry storm kya hai?</summary><div>Downstream slow hua, sab clients retry karne lage → load multiply → full outage. Fix: backoff + jitter, retry budget, single-layer retry, circuit breaker, load shedding.</div></details><details><summary>Idempotency key ka storage design batao.</summary><div>Table UNIQUE(client_id, key), columns: request hash, status, response, created_at, TTL cleanup. Insert-first to claim; same key + same hash → stored response; different hash → 422; in-progress → 409.</div></details>
+<h2 id="related">Related pages in this hub</h2><ul class="related"><li><a href="../system-design-hinglish-site/library/data-messaging/kafka-design-manual.html">Kafka — Commit Log ka Design Manual</a></li><li><a href="../system-design-hinglish-site/library/data-messaging/kafka-end-to-end-coupons-booking-orders.html">Kafka End to End</a></li><li><a href="../system-design-hinglish-site/library/spring-boot/saga-pattern-complete-guide.html">Saga Pattern — Complete Guide</a></li><li><a href="../system-design-hinglish-site/library/spring-boot/microservice-design-patterns.html">Microservice Design Patterns</a></li><li><a href="../system-design-hinglish-site/library/system-design/system-design-decision-sheet.html">System Design Decision Sheet</a></li><li><a href="database-internals-isolation-indexes.html">Database internals</a></li></ul><h2 id="sources">Official sources</h2><ol class="sources"><li><a href="https://kafka.apache.org/documentation/#semantics" target="_blank" rel="noopener">Apache Kafka docs — Message delivery semantics</a></li><li><a href="https://cwiki.apache.org/confluence/display/KAFKA/KIP-679%3A+Producer+will+enable+the+strongest+delivery+guarantee+by+default" target="_blank" rel="noopener">KIP-679: Producer enables the strongest delivery guarantee by default (Kafka 3.0)</a></li><li><a href="https://kafka.apache.org/40/operations/consumer-rebalance-protocol/" target="_blank" rel="noopener">Apache Kafka 4.0 — Consumer Rebalance Protocol (KIP-848)</a></li><li><a href="https://kafka.apache.org/40/getting-started/upgrade/" target="_blank" rel="noopener">Apache Kafka 4.0 — Upgrade notes (KRaft only)</a></li><li><a href="https://raft.github.io/raft.pdf" target="_blank" rel="noopener">Ongaro & Ousterhout — In Search of an Understandable Consensus Algorithm (Raft)</a></li><li><a href="https://docs.spring.io/spring-framework/reference/core/resilience.html" target="_blank" rel="noopener">Spring Framework 7 — Resilience features (@Retryable, @ConcurrencyLimit)</a></li><li><a href="https://debezium.io/documentation/reference/stable/transformations/outbox-event-router.html" target="_blank" rel="noopener">Debezium — Outbox Event Router</a></li></ol>
+</main>
+<nav class="toc" aria-label="On this page"><b>Is page par</b><ol><li><a href="#mindset">Mindset: network pe kuch bhi guaranteed nahi</a></li><li><a href="#cap">CAP aur PACELC — sahi tarike se bolo</a></li><li><a href="#models">Consistency models — ladder</a></li><li><a href="#consensus">Consensus aur Raft (leader election ka asli matlab)</a></li><li><a href="#time">Time aur ordering</a></li><li><a href="#delivery">Delivery semantics aur Kafka</a></li><li><a href="#idem">Idempotency keys — API design</a></li><li><a href="#outbox">Transactional outbox + inbox</a></li><li><a href="#retries">Timeouts, retries, circuit breakers, backpressure</a></li><li><a href="#qa">Interview Q&amp;A</a></li><li><a href="#related">Related pages</a></li><li><a href="#sources">Official sources</a></li></ol></nav>
+</div>
+<footer><div class="wrap"><p><a href="index.html">← All Interview Essentials</a> · <a href="../index.html">⌂ Study Hub</a></p></div></footer>
+<script src="../_runtime/mermaid-11.16.1.min.js"></script>
+<script>mermaid.initialize({startOnLoad:true,theme:"neutral",securityLevel:"strict",flowchart:{useMaxWidth:true},sequence:{useMaxWidth:true}});</script>
+<!-- study-hub-kit --><script src="../_hub/kit.js" defer></script>
+</body>
+</html>

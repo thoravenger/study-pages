@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qwen Coding Agent CLI: HLD + LLD · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../index.html">⌂ Study Hub</a> / <a href="index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">LLM Cost HLDs · made by bot: LLM Cost HLD</p>
+<h1>Qwen Coding Agent CLI: HLD + LLD</h1>
+<p class="meta">Rebuilt as a static page from the original Grok Bot Page (id bb9cb39b), Dec 2026. Personal job/company details were removed; technical content kept as written.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide"><header class="cv-head"><h1>Qwen Coding Agent CLI: HLD + LLD</h1><p class="cv-summary">Design for a Claude Code-style terminal coding agent that runs on self-hosted Qwen, uses CodeGraph over MCP for small context, gates risky actions, and escalates to Claude/GPT only when needed. Recommended stack: Java 21 + Spring AI + picocli/JLine, with Python only for model serving.</p></header><div class="cv-body"><nav class="cv-toc"><strong>On this page</strong><ol><li class="dep0"><a href="#recommendation">Recommendation</a></li><li class="dep0"><a href="#hld-goals-and-non-goals">HLD: goals and non-goals</a></li><li class="dep0"><a href="#hld-component-architecture">HLD: component architecture</a></li><li class="dep0"><a href="#hld-agent-loop">HLD: agent loop</a></li><li class="dep0"><a href="#hld-tools">HLD: tools</a></li><li class="dep0"><a href="#hld-codegraph-over-mcp">HLD: CodeGraph over MCP</a></li><li class="dep0"><a href="#hld-project-context-file-agent-md">HLD: project context file (AGENT.md)</a></li><li class="dep0"><a href="#hld-slash-commands-and-sub-agents">HLD: slash commands and sub-agents</a></li><li class="dep0"><a href="#hld-permissions-and-approval-gates">HLD: permissions and approval gates</a></li><li class="dep0"><a href="#hld-escalation-to-claude-gpt">HLD: escalation to Claude/GPT</a></li><li class="dep0"><a href="#hld-context-compression-and-caching">HLD: context compression and caching</a></li><li class="dep0"><a href="#hld-serving-qwen">HLD: serving Qwen</a></li><li class="dep0"><a href="#hld-observability">HLD: observability</a></li><li class="dep0"><a href="#stack-choice-java-vs-python">Stack choice: Java vs Python</a></li><li class="dep0"><a href="#lld-modules-and-packages">LLD: modules and packages</a></li><li class="dep0"><a href="#lld-key-interfaces">LLD: key interfaces</a></li><li class="dep0"><a href="#lld-sequence-diagrams">LLD: sequence diagrams</a></li><li class="dep0"><a href="#lld-data-models">LLD: data models</a></li><li class="dep0"><a href="#lld-configuration">LLD: configuration</a></li><li class="dep0"><a href="#lld-error-handling">LLD: error handling</a></li><li class="dep0"><a href="#mermaid-source">Mermaid source</a></li><li class="dep0"><a href="#interview-talking-points">Interview talking points</a></li><li class="dep0"><a href="#open-questions-for-vivek">Open questions for Vivek</a></li></ol></nav><section class="cv-sec d0" id="recommendation"><h2>Recommendation</h2><div class="cv-stack"><div class="cv-callout "><strong class="cv-lead">Build the agent in Java 21; serve Qwen from Python.<!-- --> </strong>A single-process Java CLI (picocli + JLine 3, Spring AI ChatClient, MCP Java SDK, virtual threads) talks to Qwen over an OpenAI-compatible endpoint served by vLLM. Every tool call passes a permission gate. CodeGraph supplies symbol-level context instead of whole files. A rule-based escalation policy hands hard steps to Claude/GPT under a token budget, optionally through the cost-optimisation gateway.</div><p class="cv-text">This page has no measured numbers. Any figure marked EXAMPLE is a starting value to tune, not a result.</p></div></section><section class="cv-sec d0" id="hld-goals-and-non-goals"><h2>HLD: goals and non-goals</h2><div class="cv-stack"><div class="cv-grid c2"><div class="cv-cell"><section class="cv-sec d1" id="goals"><h3>Goals</h3><div class="cv-stack"><ul class="cv-ul"><li>Plan, edit, test and commit code from the terminal in a real repo.</li><li>Default to self-hosted Qwen so routine work costs only GPU time and code stays on-prem.</li><li>Keep prompts small: CodeGraph symbols, truncated tool output, rolling summaries.</li><li>Never write files or run commands without a matching rule or explicit approval.</li><li>Escalate to a frontier model only on clear signals and within a budget.</li><li>Every session is traceable and resumable.</li></ul></div></section></div><div class="cv-cell"><section class="cv-sec d1" id="non-goals-v1"><h3>Non-goals (v1)</h3><div class="cv-stack"><ul class="cv-ul"><li>No IDE plugin; terminal first, IDE later via the same core.</li><li>No fine-tuning or training of Qwen.</li><li>No autonomous push, merge or deploy.</li><li>No multi-user server; one developer, one process, local session files.</li><li>Not a replacement for code review or CI.</li></ul></div></section></div></div></div></section><section class="cv-sec d0" id="hld-component-architecture"><h2>HLD: component architecture</h2><div class="cv-stack"><div class="cv-diagram"><div class="mmd"></div><div class="fallback"><ul class="cv-ul"><li>Developer<!-- --> → <!-- -->CLI shell</li><li>CLI shell<!-- --> → <!-- -->Agent loop</li><li>Agent loop<!-- --> → <!-- -->Context manager</li><li>Agent loop<!-- --> → <!-- -->Permission gate</li><li>Permission gate<!-- --> → <!-- -->Tool registry</li><li>Tool registry<!-- --> → <!-- -->MCP client</li><li>MCP client<!-- --> → <!-- -->CodeGraph</li><li>Agent loop<!-- --> → <!-- -->Model router</li><li>Model router<!-- --> → <!-- -->Qwen<!-- --> (default)</li><li>Model router<!-- --> → <!-- -->Claude / GPT<!-- --> (escalate)</li><li>Agent loop<!-- --> → <!-- -->Session store</li><li>Agent loop<!-- --> → <!-- -->OpenTelemetry</li></ul></div></div><p class="cv-text">One JVM process per session. Qwen, CodeGraph and the OTel collector are separate services on Vivek&#x27;s servers; frontier models are reached only through the router.</p></div></section><section class="cv-sec d0" id="hld-agent-loop"><h2>HLD: agent loop</h2><div class="cv-stack"><div class="cv-diagram"><div class="mmd"></div><div class="fallback"><ul class="cv-ul"><li>User prompt or /command<!-- --> → <!-- -->Build context</li><li>Build context<!-- --> → <!-- -->Model call (router)</li><li>Model call (router)<!-- --> → <!-- -->Tool calls?</li><li>Tool calls?<!-- --> → <!-- -->Final answer<!-- --> (no)</li><li>Tool calls?<!-- --> → <!-- -->Validate / repair args<!-- --> (yes)</li><li>Validate / repair args<!-- --> → <!-- -->Permission gate</li><li>Permission gate<!-- --> → <!-- -->Execute tool<!-- --> (allow / approved)</li><li>Permission gate<!-- --> → <!-- -->Truncate + record<!-- --> (denied)</li><li>Execute tool<!-- --> → <!-- -->Truncate + record</li><li>Truncate + record<!-- --> → <!-- -->Stop / escalate / compact?</li><li>Stop / escalate / compact?<!-- --> → <!-- -->Final answer<!-- --> (stop)</li><li>Stop / escalate / compact?<!-- --> → <!-- -->Model call (router)<!-- --> (continue / escalated / compacted)</li></ul></div></div><ol class="cv-steps"><li><span class="n">1</span><div><strong>Plan</strong><div class="d">For multi-step asks the model first writes a short numbered plan (shown to the user, stored in the session). Trivial asks skip it.</div></div></li><li><span class="n">2</span><div><strong>Act</strong><div class="d">The model returns zero or more tool calls. Read-only calls in one reply run in parallel on virtual threads; writes run one at a time.</div></div></li><li><span class="n">3</span><div><strong>Observe</strong><div class="d">Each result is truncated to a token cap and appended as a TOOL message. Denials are results too, so the model can change course.</div></div></li><li><span class="n">4</span><div><strong>Iterate</strong><div class="d">Loop until the model answers without tool calls or a stop condition fires.</div></div></li></ol><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Stop condition</th><th>Behaviour</th></tr></thead><tbody><tr class=""><td>Model replies with no tool calls</td><td>Normal end of turn; print answer and diff summary.</td></tr><tr class=""><td>max-steps reached (per agent, EXAMPLE 40)</td><td>Stop, summarise progress, ask whether to continue.</td></tr><tr class=""><td>Same tool call repeated 3 times with same args</td><td>Loop detector stops and asks the user.</td></tr><tr class=""><td>Budget exceeded</td><td>Per config: ask, stay local, or stop.</td></tr><tr class=""><td>User presses Ctrl-C</td><td>Cancel in-flight call, persist session as INTERRUPTED, allow /resume.</td></tr><tr class=""><td>Unrecoverable error</td><td>Persist, show error and the last good state.</td></tr></tbody></table></div></div></section><section class="cv-sec d0" id="hld-tools"><h2>HLD: tools</h2><div class="cv-stack"><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Tool</th><th>What it does</th><th>Risk</th><th>Default gate</th><th>Output cap</th></tr></thead><tbody><tr class=""><td>read_file</td><td>Read a file or a line range; served from file-read cache</td><td>READ</td><td>Allow (deny secrets)</td><td>400 lines</td></tr><tr class=""><td>glob / grep</td><td>Find files; ripgrep for text</td><td>READ</td><td>Allow</td><td>Top 50 matches</td></tr><tr class=""><td>codegraph.*</td><td>Symbols, callers, impact via MCP</td><td>READ</td><td>Allow</td><td>Token cap</td></tr><tr class=""><td>apply_patch</td><td>Apply a unified diff; reject if hunks do not match</td><td>WRITE</td><td>Ask (show diff)</td><td>Diff stat</td></tr><tr class=""><td>write_file</td><td>Create a new file</td><td>WRITE</td><td>Ask</td><td>Path + size</td></tr><tr class=""><td>run_tests</td><td>Run configured test command for a module or class</td><td>EXEC</td><td>Allow if allowlisted</td><td>Failures + tail</td></tr><tr class=""><td>shell</td><td>Any other command, sandboxed, with timeout</td><td>EXEC</td><td>Ask; denylist wins</td><td>Head + tail</td></tr><tr class=""><td>git</td><td>status, diff, log, add, commit; never push</td><td>WRITE for commit</td><td>Read allow, commit ask</td><td>Summary</td></tr></tbody></table></div><p class="cv-text">Edits use diffs, not whole-file rewrites: smaller output for the model, an easy preview for approval, and a clean undo via a per-turn git stash or checkpoint.</p></div></section><section class="cv-sec d0" id="hld-codegraph-over-mcp"><h2>HLD: CodeGraph over MCP</h2><div class="cv-stack"><ul class="cv-ul"><li>CodeGraph runs as an MCP server (stdio or HTTP). The agent lists its tools at startup and exposes them to the model as codegraph.* tools.</li><li>Typical tools: find_symbol, get_definition, callers_of, callees_of, impact_of(files), module_dependencies.</li><li>The model asks for a symbol and its neighbours instead of reading whole files, so context holds signatures and short bodies, not 2,000-line classes.</li><li>Same graph Vivek used at a bank client for monolith-to-microservices boundaries; here it also answers &quot;what breaks if I change this&quot; before a patch.</li><li>If CodeGraph is down or times out, CodeContextProvider falls back to grep + glob and marks the result as lower quality in the trace.</li><li>Index freshness: CodeGraph is re-indexed for changed files after each applied patch, or results are tagged with the git hash they were built from.</li></ul></div></section><section class="cv-sec d0" id="hld-project-context-file-agent-md"><h2>HLD: project context file (AGENT.md)</h2><div class="cv-stack"><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Layer</th><th>Location</th><th>Typical content</th></tr></thead><tbody><tr class=""><td>Global</td><td>~/.agent/AGENT.md</td><td>Personal style, preferred tools, things never to do.</td></tr><tr class=""><td>Repo</td><td>&lt;repo&gt;/AGENT.md (or CLAUDE.md)</td><td>Build/test commands, conventions, architecture rules.</td></tr><tr class=""><td>Directory</td><td>&lt;repo&gt;/&lt;dir&gt;/AGENT.md</td><td>Module-specific rules, loaded only when the agent works in that subtree.</td></tr><tr class=""><td>Local override</td><td>&lt;repo&gt;/AGENT.local.md (git-ignored)</td><td>Machine-specific paths and secrets locations (never secrets).</td></tr></tbody></table></div><ul class="cv-ul"><li>Merge order: global, then repo, then each directory from repo root down to the file being touched. Later layers win where they conflict; all are concatenated with headers so the model sees the source.</li><li>Loaded once per session into the system prompt prefix, so vLLM prefix caching reuses it across steps.</li><li>Directory files are added lazily when a tool first touches that subtree, and kept out of the prefix to avoid cache busting.</li><li>A hard token cap applies; if exceeded, the loader keeps headings and asks the user to trim.</li><li>/init generates a first AGENT.md from the build file, CodeGraph module list and README.</li></ul><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:260px"><code># AGENT.md  (repo root)
+## Build and test
+- Build: ./mvnw -q -DskipTests package
+- Unit tests: ./mvnw -q test -pl &lt;module&gt;
+- Never run integration tests without asking (they need Kafka + Oracle).
+
+## Conventions
+- Java 21, records for DTOs, no Lombok in new code.
+- Package by feature: com.acme.&lt;service&gt;.&lt;feature&gt;.
+- Kafka topics are declared only in TopicConfig.
+
+## Migration rules
+- New services must not call the monolith DB directly; go through the anti-corruption layer.
+- Use CodeGraph &quot;impact_of&quot; before touching shared modules.</code></pre></div></div></section><section class="cv-sec d0" id="hld-slash-commands-and-sub-agents"><h2>HLD: slash commands and sub-agents</h2><div class="cv-stack"><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Built-in command</th><th>Purpose</th></tr></thead><tbody><tr class=""><td>/plan</td><td>Read-only mode: produce a plan, no writes.</td></tr><tr class=""><td>/test [target]</td><td>Run tests and fix failures with the test-fixer sub-agent.</td></tr><tr class=""><td>/review [base]</td><td>Review current diff against AGENT.md.</td></tr><tr class=""><td>/compact</td><td>Force context compaction now.</td></tr><tr class=""><td>/escalate [model]</td><td>Send the next step or the whole task to Claude/GPT.</td></tr><tr class=""><td>/cost</td><td>Tokens per model this session, budget left.</td></tr><tr class=""><td>/undo</td><td>Revert the last applied patch from the checkpoint.</td></tr><tr class=""><td>/resume</td><td>Pick an earlier session and continue.</td></tr><tr class=""><td>/init</td><td>Generate AGENT.md.</td></tr></tbody></table></div><p class="cv-text">Custom commands and sub-agents are Markdown files with YAML front matter, discovered from ~/.agent/ and .agent/ in the repo. A command is a prompt template; a sub-agent is a separate loop with its own system prompt, tool allowlist, model preference and step cap.</p><div class="cv-grid c2"><div class="cv-cell"><section class="cv-sec d1" id="sub-agent-agent-agents-test-fixer-md"><h3>Sub-agent: .agent/agents/test-fixer.md</h3><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>---
+name: test-fixer
+description: Runs the failing test, reads the stack trace, proposes a minimal patch.
+tools: [read_file, grep, codegraph, run_tests, apply_patch]
+model: local-first        # local-only | local-first | frontier
+max-steps: 15
+max-context-tokens: 16000
+---
+You fix one failing test at a time. Read only what the stack trace points to.
+Return: root cause in two lines, the patch, and the test command you ran.</code></pre></div></div></section></div><div class="cv-cell"><section class="cv-sec d1" id="command-agent-commands-review-md"><h3>Command: .agent/commands/review.md</h3><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>---
+name: review
+description: Review the current git diff
+args: &quot;[base-branch]&quot;
+allowed-tools: [git, read_file, codegraph]
+---
+Review `git diff $1...HEAD`. Flag bugs, missing tests, and violations of AGENT.md.
+Group findings by file. Do not edit files.</code></pre></div></div></section></div></div><ul class="cv-ul"><li>Isolated context: a sub-agent starts with only its system prompt, AGENT.md and the task string; it never sees the parent&#x27;s history.</li><li>It returns a short summary plus artifacts (diff, test output path) to the parent, which keeps the parent context small.</li><li>Its tool set can only narrow the parent&#x27;s permissions, never widen them.</li><li>Read-only sub-agents (search, review) can run in parallel; writing sub-agents run one at a time per workspace.</li></ul></div></section><section class="cv-sec d0" id="hld-permissions-and-approval-gates"><h2>HLD: permissions and approval gates</h2><div class="cv-stack"><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Tier</th><th>Examples</th><th>Default</th><th>Notes</th></tr></thead><tbody><tr class=""><td>Read</td><td>read_file, grep, glob, codegraph, git status/diff</td><td>Auto-allow</td><td>Secret path patterns denied.</td></tr><tr class=""><td>Write</td><td>apply_patch, write_file, git commit</td><td>Ask with diff preview</td><td>Session-wide approval option per tool or path glob.</td></tr><tr class=""><td>Execute</td><td>shell, run_tests</td><td>Ask unless allowlisted</td><td>Runs in sandbox with timeout and no network.</td></tr><tr class=""><td>Network</td><td>curl, package installs</td><td>Ask, off in sandbox</td><td>Explicit per-command approval.</td></tr><tr class=""><td>Forbidden</td><td>rm -rf, sudo, git push, reset --hard, pipe-to-shell</td><td>Deny always</td><td>Denylist checked first; no override in session.</td></tr></tbody></table></div><ul class="cv-ul"><li>Evaluation order: deny list, then allow list, then ask list, then default ASK. First match wins and the rule id is logged.</li><li>Shell commands are parsed (split on pipes, &amp;&amp;, ;, subshells) and each part is checked, so an allowed prefix cannot smuggle a denied command.</li><li>Modes: plan (read-only), default, auto-edit (writes allowed inside repo, shell still asks). No mode allows denylisted commands.</li><li>Sandbox: Docker or firejail with the repo mounted, network off, CPU/time limits. --dry-run prints the diff or command and executes nothing.</li><li>Every applied change is preceded by a checkpoint (git stash or shadow commit) so /undo is always available.</li></ul></div></section><section class="cv-sec d0" id="hld-escalation-to-claude-gpt"><h2>HLD: escalation to Claude/GPT</h2><div class="cv-stack"><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Signal</th><th>How it is detected</th><th>Default (EXAMPLE)</th></tr></thead><tbody><tr class=""><td>Repeated test failures</td><td>Same test still failing after N fix attempts</td><td>3 attempts</td></tr><tr class=""><td>Repeated tool errors</td><td>Consecutive ERROR results, patch hunks not applying</td><td>3 in a row</td></tr><tr class=""><td>Bad tool-call JSON</td><td>Repair and retry both failed</td><td>2 failures</td></tr><tr class=""><td>Low confidence</td><td>Model&#x27;s own confidence field in its plan, or it says it is unsure</td><td>low</td></tr><tr class=""><td>Large refactor</td><td>Plan or CodeGraph impact touches many files or modules</td><td>8 files</td></tr><tr class=""><td>Context too large</td><td>Task needs more context than Qwen&#x27;s window after compaction</td><td>Over max-context</td></tr><tr class=""><td>User request</td><td>/escalate or --model claude</td><td>Always</td></tr></tbody></table></div><ul class="cv-ul"><li>Escalation scope is configurable: one step, the rest of the task, or the session. Default is the task, then back to Qwen.</li><li>Before escalating, the context is compacted and checked for secrets; with ask-before-escalating the user sees what will leave the network.</li><li>Budget caps per session and per day; on exceeding, ask, stay local, or stop.</li><li>A pattern that works well: frontier model writes the plan, Qwen executes the edits and tests, frontier model reviews only if tests still fail.</li><li>Frontier traffic can go through the cost-optimisation gateway so its semantic cache and metering apply.</li></ul></div></section><section class="cv-sec d0" id="hld-context-compression-and-caching"><h2>HLD: context compression and caching</h2><div class="cv-stack"><div class="cv-grid c2"><div class="cv-cell"><section class="cv-sec d1" id="compression"><h3>Compression</h3><div class="cv-stack"><ul class="cv-ul"><li>Rolling summary: at 75% of the window, older turns are summarised by qwen-small into goals, decisions, files changed and open issues; the last few turns stay verbatim.</li><li>Tool output truncation: head + tail with a marker, test output reduced to failing tests and stack frames in repo packages.</li><li>CodeGraph instead of file dumps: symbols, signatures, callers.</li><li>Stale reads dropped: an older read of a file that has since been patched is replaced by a stub.</li><li>Sub-agents return summaries, not transcripts.</li></ul></div></section></div><div class="cv-cell"><section class="cv-sec d1" id="caching"><h3>Caching</h3><div class="cv-stack"><ul class="cv-ul"><li>Prefix caching in vLLM: keep system prompt, tool specs and AGENT.md byte-stable at the start of every request.</li><li>Frontier prompt caching: mark the same stable prefix as cacheable where the provider supports it.</li><li>File-read cache keyed by path, validated by mtime + size, plus git blob hash for tracked files; invalidated on any patch.</li><li>Response cache only for deterministic helper calls (summaries of unchanged content, CodeGraph lookups at the same git hash). Never for edit decisions.</li></ul></div></section></div></div></div></section><section class="cv-sec d0" id="hld-serving-qwen"><h2>HLD: serving Qwen</h2><div class="cv-stack"><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Aspect</th><th>vLLM</th><th>Ollama</th></tr></thead><tbody><tr class=""><td>Best for</td><td>Shared GPU server, several developers</td><td>Single machine, laptop, quick start</td></tr><tr class=""><td>Throughput</td><td>Continuous batching, paged attention</td><td>Fine for one user</td></tr><tr class=""><td>Prefix caching</td><td>Built in (automatic prefix caching)</td><td>Keeps loaded model and KV for repeat prompts; less control</td></tr><tr class=""><td>Tool calling</td><td>OpenAI-style tools with a Qwen tool-call parser flag</td><td>Tools supported for Qwen coder models via /v1</td></tr><tr class=""><td>Quantisation</td><td>AWQ / GPTQ / FP8</td><td>GGUF quants</td></tr><tr class=""><td>Ops</td><td>Python, CUDA, more tuning</td><td>One binary, simple</td></tr></tbody></table></div><ul class="cv-ul"><li>Recommendation: vLLM on the GPU server as the main endpoint; Ollama for offline laptop use and the small summariser.</li><li>Both expose an OpenAI-compatible /v1/chat/completions, so the Java side uses one Spring AI OpenAI client with a different base URL.</li><li>Check the tool-call parser name and Qwen model build against the vLLM version you deploy; if native tool calls are unreliable, switch that model to json-prompt mode with schema-guided decoding.</li><li>Model size is a hardware decision: pick the largest Qwen coder that fits the GPU with the context length you need, then test it on your own task set.</li></ul></div></section><section class="cv-sec d0" id="hld-observability"><h2>HLD: observability</h2><div class="cv-stack"><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Signal</th><th>Type</th><th>Why it matters</th></tr></thead><tbody><tr class=""><td>session &gt; turn &gt; step &gt; model_call / tool_call</td><td>Trace spans</td><td>Replay what the agent did and why.</td></tr><tr class=""><td>Tokens per model (prompt, cached, completion)</td><td>Counter</td><td>Cost and cache effectiveness.</td></tr><tr class=""><td>Escalation rate and reason</td><td>Counter</td><td>Tells you if Qwen is good enough and which tasks are not.</td></tr><tr class=""><td>Tool error rate per tool</td><td>Counter</td><td>Bad tools or bad tool use.</td></tr><tr class=""><td>Tool-call repair rate</td><td>Counter</td><td>JSON quality of the local model.</td></tr><tr class=""><td>Approval requests, denials</td><td>Counter</td><td>Whether permission rules are too strict or too loose.</td></tr><tr class=""><td>Model and tool latency</td><td>Histogram</td><td>Where the developer waits.</td></tr><tr class=""><td>Turn outcome (done, gave up, interrupted)</td><td>Counter</td><td>Task success, the real quality metric.</td></tr></tbody></table></div><p class="cv-text">Use the OpenTelemetry Java SDK with GenAI semantic-convention attribute names where they exist. Prompts and code are not exported by default; only metadata. Session JSONL stays local for replay.</p><p class="cv-text">How to measure value without invented numbers: log, per task, which model did the work, tokens per model and whether tests passed, then compare against a baseline of the same tasks run frontier-only.</p></div></section><section class="cv-sec d0" id="stack-choice-java-vs-python"><h2>Stack choice: Java vs Python</h2><div class="cv-stack"><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Criterion</th><th>Java 21 + Spring AI</th><th>Python</th></tr></thead><tbody><tr class=""><td>Vivek&#x27;s depth</td><td>Strong; matches a bank client and a payments company work</td><td>Workable</td></tr><tr class=""><td>LLM libraries</td><td>Spring AI ChatClient, tool calling, MCP client starter</td><td>Widest ecosystem, most agent examples</td></tr><tr class=""><td>Concurrency</td><td>Virtual threads for parallel reads and streaming</td><td>asyncio</td></tr><tr class=""><td>CLI startup</td><td>JVM is slow to start; GraalVM native image or AppCDS fixes it</td><td>Fast enough</td></tr><tr class=""><td>Distribution</td><td>One native binary or a jar</td><td>venv / pipx</td></tr><tr class=""><td>Type safety for tool schemas</td><td>Records + JSON schema generation</td><td>Pydantic</td></tr><tr class=""><td>Model serving</td><td>Not suitable</td><td>vLLM / Ollama native</td></tr></tbody></table></div><div class="cv-grid c2"><div class="cv-card"><h4>Why Java for the agent</h4><ul class="cv-ul m-pro"><li>Plays to Vivek&#x27;s strength and interview story.</li><li>Reuses the Spring AI multi-model routing pattern from a payments company.</li><li>Strong typing for tool schemas and permission rules.</li><li>Same language as the target codebase, so the agent can be dogfooded on itself.</li></ul></div><div class="cv-card"><h4>Costs to manage</h4><ul class="cv-ul m-con"><li>GraalVM native image needs reflection hints for Jackson, Spring AI and MCP SDK; keep a JVM build as fallback.</li><li>Full Spring Boot context slows startup; use a non-web app with lazy init, or wire core classes without Spring in the hot path.</li><li>Fewer ready-made agent examples to copy than in Python.</li></ul></div></div><div class="cv-callout "><strong class="cv-lead">Decision<!-- --> </strong>Java 21, picocli for commands and flags, JLine 3 for the interactive prompt and approvals, Spring AI for model clients and MCP, virtual threads, GraalVM native image as a release target. Python only for vLLM/Ollama serving. Spring Shell is a valid alternative to picocli + JLine if a Spring-native REPL matters more than startup.</div></div></section><section class="cv-sec d0" id="lld-modules-and-packages"><h2>LLD: modules and packages</h2><div class="cv-stack"><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Module</th><th>Package</th><th>Contents</th></tr></thead><tbody><tr class=""><td>agent-cli</td><td>dev.vivek.agent.cli</td><td>picocli main, JLine REPL, renderer, ApprovalPrompter</td></tr><tr class=""><td>agent-core</td><td>dev.vivek.agent.core</td><td>AgentLoop, Planner, StepOutcome, LoopDetector, CancellationToken</td></tr><tr class=""><td>agent-tools</td><td>dev.vivek.agent.tools</td><td>Tool, ToolRegistry, file/patch, grep/glob, shell, tests, git</td></tr><tr class=""><td>agent-permissions</td><td>dev.vivek.agent.permissions</td><td>PermissionGate, RuleMatcher, ShellCommandParser, Sandbox</td></tr><tr class=""><td>agent-models</td><td>dev.vivek.agent.models</td><td>ModelClient adapters, ModelRouter, EscalationPolicy, BudgetTracker, ToolCallRepairer</td></tr><tr class=""><td>agent-context</td><td>dev.vivek.agent.context</td><td>ContextManager, Compressor, ProjectContextLoader, FileReadCache</td></tr><tr class=""><td>agent-mcp</td><td>dev.vivek.agent.mcp</td><td>McpClient, CodeContextProvider, GrepFallbackProvider</td></tr><tr class=""><td>agent-session</td><td>dev.vivek.agent.session</td><td>SessionStore (JSONL), checkpoints, resume</td></tr><tr class=""><td>agent-extensions</td><td>dev.vivek.agent.ext</td><td>SlashCommandRegistry, AgentDefinitionLoader, SubAgentRunner</td></tr><tr class=""><td>agent-telemetry</td><td>dev.vivek.agent.telemetry</td><td>OTel tracer/meter setup, span helpers</td></tr><tr class=""><td>agent-config</td><td>dev.vivek.agent.config</td><td>Config records, YAML loader, layered merge, validation</td></tr></tbody></table></div><p class="cv-text">Dependencies point inward: cli depends on core; core depends only on interfaces from tools, models, context and session. This keeps the core testable with fake models and tools.</p></div></section><section class="cv-sec d0" id="lld-key-interfaces"><h2>LLD: key interfaces</h2><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:560px"><code>// ---- core loop ----------------------------------------------------------
+public interface AgentLoop {
+    TurnResult runTurn(Session session, UserInput input, CancellationToken cancel);
+}
+
+public interface Planner {
+    Plan plan(Session session, UserInput input);            // optional explicit plan step
+    Plan revise(Plan current, List&lt;ToolResult&gt; observations);
+}
+
+// ---- tools ----------------------------------------------------------------
+public interface Tool {
+    String name();                                          // &quot;read_file&quot;, &quot;apply_patch&quot;, ...
+    JsonSchema inputSchema();                               // advertised to the model
+    RiskLevel risk();                                       // READ, WRITE, EXEC, NETWORK
+    ToolResult execute(ToolCall call, ToolContext ctx) throws ToolException;
+    default boolean supportsDryRun() { return false; }
+}
+
+public interface ToolRegistry {
+    void register(Tool tool);
+    Optional&lt;Tool&gt; find(String name);
+    List&lt;ToolSpec&gt; specsFor(AgentDefinition agent);         // filtered per (sub-)agent
+}
+
+// ---- permissions ----------------------------------------------------------
+public interface PermissionGate {
+    PermissionDecision check(ToolCall call, Tool tool, Session session);
+}
+
+public interface ApprovalPrompter {                         // terminal UI (JLine)
+    ApprovalAnswer ask(ToolCall call, String preview);      // preview = diff or command
+}
+
+// ---- models ---------------------------------------------------------------
+public interface ModelClient {
+    ModelId id();
+    ModelResponse chat(ModelRequest request, Duration timeout);
+    Flux&lt;ModelChunk&gt; stream(ModelRequest request);          // Spring AI ChatClient underneath
+}
+
+public interface ModelRouter {
+    ModelClient select(Session session, RoutingContext ctx);
+}
+
+public interface EscalationPolicy {
+    EscalationDecision evaluate(Session session, StepOutcome lastStep);
+}
+
+public interface BudgetTracker {
+    void record(ModelId model, TokenUsage usage);
+    BudgetStatus status(Session session);                   // OK, WARN, EXCEEDED
+}
+
+// ---- context --------------------------------------------------------------
+public interface ContextManager {
+    ModelRequest build(Session session, AgentDefinition agent, List&lt;ToolSpec&gt; tools);
+    int estimateTokens(Session session);
+}
+
+public interface Compressor {
+    CompactionResult compact(Session session, CompactionReason reason);
+    String truncateToolOutput(ToolResult result, int maxTokens);
+}
+
+public interface ProjectContextLoader {                     // AGENT.md hierarchy
+    ProjectContext load(Path cwd);
+}
+
+public interface FileReadCache {
+    Optional&lt;CachedFile&gt; get(Path path);                    // validated by mtime + size + git blob hash
+    void put(Path path, CachedFile content);
+    void invalidate(Path path);
+}
+
+// ---- CodeGraph over MCP ---------------------------------------------------
+public interface McpClient extends AutoCloseable {
+    List&lt;McpToolSpec&gt; listTools();
+    McpToolResult call(String tool, Map&lt;String, Object&gt; args, Duration timeout);
+    boolean healthy();
+}
+
+public interface CodeContextProvider {                      // CodeGraph first, grep fallback
+    CodeContext findSymbols(String query, int maxTokens);
+    CodeContext callersOf(String symbol, int depth);
+    CodeContext impactOf(List&lt;Path&gt; changedFiles);
+}
+
+// ---- sessions, commands, sub-agents --------------------------------------
+public interface SessionStore {
+    Session create(Path workspace, Config config);
+    void append(SessionId id, Message message);             // append-only JSONL
+    Optional&lt;Session&gt; load(SessionId id);
+    List&lt;SessionSummary&gt; recent(Path workspace, int limit);
+}
+
+public interface SlashCommand {
+    String name();                                          // &quot;/review&quot;, &quot;/test&quot;, &quot;/escalate&quot;
+    CommandResult run(Session session, String args);
+}
+
+public interface SlashCommandRegistry {
+    void loadFrom(List&lt;Path&gt; dirs);                         // ~/.agent/commands, .agent/commands
+    Optional&lt;SlashCommand&gt; find(String name);
+}
+
+public interface SubAgentRunner {
+    SubAgentResult run(AgentDefinition def, String task, Session parent);  // fresh context, returns summary only
+}</code></pre></div></div></section><section class="cv-sec d0" id="lld-sequence-diagrams"><h2>LLD: sequence diagrams</h2><div class="cv-stack"><section class="cv-sec d1" id="normal-edit-and-test-turn"><h3>Normal edit-and-test turn</h3><div class="cv-stack"><div class="cv-diagram"><div class="mmd"></div><div class="fallback"><ol class="cv-ol"><li>User → AgentLoop: fix NPE in OrderMapper</li><li>AgentLoop → Qwen: context + tool specs</li><li>Qwen → AgentLoop: codegraph.find_symbol</li><li>AgentLoop → PermissionGate: check (READ)</li><li>PermissionGate → AgentLoop: ALLOW</li><li>AgentLoop → Tools / MCP: MCP call</li><li>Tools / MCP → AgentLoop: symbol + callers</li><li>AgentLoop → Qwen: observation</li><li>Qwen → AgentLoop: apply_patch(diff)</li><li>AgentLoop → PermissionGate: check (WRITE)</li><li>PermissionGate → AgentLoop: ASK</li><li>AgentLoop → User: show diff</li><li>User → AgentLoop: approve</li><li>AgentLoop → Tools / MCP: checkpoint + apply</li><li>Qwen → AgentLoop: run_tests(OrderMapperTest)</li><li>AgentLoop → Tools / MCP: mvn test (allowlisted)</li><li>Tools / MCP → AgentLoop: PASS</li><li>AgentLoop → Qwen: observation</li><li>Qwen → AgentLoop: final answer</li><li>AgentLoop → User: summary + diff stat</li></ol></div></div></div></section><section class="cv-sec d1" id="approval-gated-shell-command"><h3>Approval-gated shell command</h3><div class="cv-stack"><div class="cv-diagram"><div class="mmd"></div><div class="fallback"><ol class="cv-ol"><li>Model → AgentLoop: shell: mvn dependency:tree | grep kafka</li><li>AgentLoop → PermissionGate: check</li><li>PermissionGate → PermissionGate: parse pipeline, check each part</li><li>Note: deny list: no match. allow list: no match. ask list: shell:*</li><li>PermissionGate → AgentLoop: ASK (rule ask.shell)</li><li>AgentLoop → User: run this? [y]es / [n]o / [a]lways this session</li><li>User → AgentLoop: yes</li><li>AgentLoop → Sandbox: exec, timeout, no network</li><li>Sandbox → AgentLoop: exit 0, output</li><li>AgentLoop → AgentLoop: truncate to cap, record</li><li>AgentLoop → Model: ToolResult OK</li><li>Note: If the user says no: ToolResult DENIED with reason goes back to the model; it must choose another approach or ask.</li></ol></div></div></div></section><section class="cv-sec d1" id="escalation-to-claude-gpt"><h3>Escalation to Claude/GPT</h3><div class="cv-stack"><div class="cv-diagram"><div class="mmd"></div><div class="fallback"><ol class="cv-ol"><li>AgentLoop → EscalationPolicy: evaluate(3rd test failure)</li><li>EscalationPolicy → BudgetTracker: status(session)</li><li>BudgetTracker → EscalationPolicy: OK, budget left</li><li>EscalationPolicy → AgentLoop: ESCALATE claude, reason=REPEATED_TEST_FAILURE</li><li>AgentLoop → Compressor: compact for handoff</li><li>Compressor → AgentLoop: summary + failing test + relevant symbols</li><li>AgentLoop → User: escalate to Claude? shows size and files</li><li>User → AgentLoop: yes</li><li>AgentLoop → Claude / GPT: plan + patch request</li><li>Claude / GPT → AgentLoop: patch + reasoning</li><li>AgentLoop → BudgetTracker: record tokens</li><li>Note: Patch goes through the normal permission gate and test run</li><li>AgentLoop → Qwen: task done: route back to Qwen</li></ol></div></div></div></section><section class="cv-sec d1" id="context-compaction"><h3>Context compaction</h3><div class="cv-stack"><div class="cv-diagram"><div class="mmd"></div><div class="fallback"><ol class="cv-ol"><li>AgentLoop → ContextManager: build(session)</li><li>ContextManager → ContextManager: estimate tokens: over 75%</li><li>ContextManager → Compressor: compact(THRESHOLD)</li><li>Compressor → Compressor: split: old turns vs last 6</li><li>Compressor → qwen-small: summarise old turns into goals, decisions, files, open issues</li><li>qwen-small → Compressor: summary</li><li>Compressor → Compressor: drop stale file reads, keep diffs</li><li>Compressor → SessionStore: append COMPACTION event (originals kept on disk)</li><li>Compressor → ContextManager: CompactionResult</li><li>ContextManager → AgentLoop: request: stable prefix + summary + recent turns</li></ol></div></div></div></section></div></section><section class="cv-sec d0" id="lld-data-models"><h2>LLD: data models</h2><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:520px"><code>public record Session(
+    SessionId id, Path workspace, String gitHeadAtStart, Instant startedAt,
+    List&lt;Message&gt; messages, String rollingSummary, SessionState state,
+    BudgetLedger budget, ModelId activeModel, int stepCount) {}
+
+public enum SessionState { IDLE, RUNNING, AWAITING_APPROVAL, INTERRUPTED, DONE, FAILED }
+
+public record Message(
+    MessageId id, Role role,                     // SYSTEM, USER, ASSISTANT, TOOL
+    String content, List&lt;ToolCall&gt; toolCalls,    // assistant-issued calls
+    ToolCallId toolCallId,                       // set when role == TOOL
+    ModelId producedBy, TokenUsage usage, Instant at, boolean compacted) {}
+
+public record ToolCall(
+    ToolCallId id, String toolName, JsonNode arguments,
+    int repairAttempts, Instant requestedAt) {}
+
+public record ToolResult(
+    ToolCallId callId, ToolStatus status,        // OK, ERROR, DENIED, TIMEOUT
+    String output, boolean truncated, int originalBytes,
+    Optional&lt;String&gt; diff, Duration elapsed) {}
+
+public record PermissionDecision(
+    Verdict verdict,                             // ALLOW, ASK, DENY
+    String ruleId, String reason, boolean rememberForSession) {}
+
+public record AgentDefinition(
+    String name, String description, String systemPrompt,
+    List&lt;String&gt; allowedTools, ModelPreference model,  // LOCAL_ONLY, LOCAL_FIRST, FRONTIER
+    int maxSteps, int maxContextTokens, Path sourceFile) {}
+
+public record EscalationDecision(
+    boolean escalate, ModelId target, EscalationReason reason, String explanation) {}
+
+public record TokenUsage(int promptTokens, int cachedPromptTokens, int completionTokens) {}
+
+public record Config(
+    Map&lt;String, ModelConfig&gt; models, RoutingConfig routing,
+    EscalationConfig escalation, PermissionConfig permissions,
+    Map&lt;String, McpServerConfig&gt; mcpServers, ContextConfig context,
+    TelemetryConfig telemetry) {}</code></pre></div><p class="cv-text">Sessions are stored as append-only JSONL, one event per line (message, tool call, tool result, approval, compaction, escalation). Resume replays the file; compaction never deletes originals.</p></div></section><section class="cv-sec d0" id="lld-configuration"><h2>LLD: configuration</h2><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:560px"><code># ~/.agent/config.yaml (global), overridden by &lt;repo&gt;/.agent/config.yaml
+models:
+  qwen-coder:
+    provider: openai-compatible
+    base-url: http://gpu-box-01:8000/v1        # vLLM
+    model: Qwen/Qwen2.5-Coder-32B-Instruct      # or a Qwen3-Coder build you have tested
+    max-context: 32768
+    timeout: 60s
+    tool-calling: native                        # native | json-prompt (fallback)
+  qwen-small:
+    provider: openai-compatible
+    base-url: http://gpu-box-01:11434/v1       # Ollama, for summarise/classify
+    model: qwen2.5-coder:7b
+    timeout: 30s
+  claude:
+    provider: anthropic
+    model: claude-sonnet-latest                 # pin an exact model id in practice
+    api-key: ${ANTHROPIC_API_KEY}
+  gpt:
+    provider: openai
+    model: gpt-latest                           # pin an exact model id in practice
+    api-key: ${OPENAI_API_KEY}
+  # optional: point frontier models at the cost-optimisation gateway instead
+  # base-url: http://llm-gateway.internal/v1
+
+routing:
+  default: qwen-coder
+  summariser: qwen-small
+  frontier-order: [claude, gpt]
+
+escalation:
+  enabled: true
+  consecutive-test-failures: 3
+  consecutive-tool-errors: 3
+  repair-failures: 2                            # bad JSON tool calls in a row
+  multi-file-threshold: 8                       # files touched by the plan
+  self-confidence-below: low                    # model self-report: low | medium | high
+  ask-before-escalating: true
+  return-to-local-after: task                   # step | task | never
+  budget:
+    frontier-tokens-per-session: 200000         # EXAMPLE value, tune it
+    frontier-tokens-per-day: 1000000            # EXAMPLE value, tune it
+    on-exceeded: ask                            # ask | stay-local | stop
+
+permissions:
+  mode: default                                 # default | plan (read-only) | auto-edit
+  allow:
+    - &quot;read_file:*&quot;
+    - &quot;grep:*&quot;
+    - &quot;glob:*&quot;
+    - &quot;codegraph:*&quot;
+    - &quot;shell:mvn -q test*&quot;
+    - &quot;shell:./gradlew test*&quot;
+    - &quot;shell:git status&quot;
+    - &quot;shell:git diff*&quot;
+  ask:
+    - &quot;apply_patch:*&quot;
+    - &quot;write_file:*&quot;
+    - &quot;shell:*&quot;
+    - &quot;git:commit*&quot;
+  deny:
+    - &quot;shell:rm -rf*&quot;
+    - &quot;shell:*sudo*&quot;
+    - &quot;shell:git push*&quot;
+    - &quot;shell:git reset --hard*&quot;
+    - &quot;shell:curl*|*sh&quot;
+    - &quot;read_file:**/.env&quot;
+    - &quot;read_file:**/*secret*&quot;
+  sandbox:
+    shell: docker                               # none | docker | firejail
+    network: off
+    workdir-only: true
+
+mcp-servers:
+  codegraph:
+    transport: stdio                            # or sse / streamable-http
+    command: [&quot;java&quot;, &quot;-jar&quot;, &quot;/opt/codegraph/codegraph-mcp.jar&quot;, &quot;--repo&quot;, &quot;.&quot;]
+    timeout: 10s
+    fallback: grep
+
+context:
+  compact-at-percent: 75
+  keep-last-turns: 6
+  tool-output-max-tokens: 2000
+  file-read-max-lines: 400
+  project-files: [AGENT.md, CLAUDE.md]
+
+telemetry:
+  otlp-endpoint: http://otel-collector:4317
+  log-prompts: false                            # metadata only by default
+  session-dir: ~/.agent/sessions</code></pre></div><p class="cv-text">Merge order: built-in defaults, ~/.agent/config.yaml, repo .agent/config.yaml, environment variables, CLI flags. Deny rules merge as a union and can never be removed by a lower layer.</p></div></section><section class="cv-sec d0" id="lld-error-handling"><h2>LLD: error handling</h2><div class="cv-stack"><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Failure</th><th>Detection</th><th>Handling</th></tr></thead><tbody><tr class=""><td>Model timeout</td><td>Per-call timeout in ModelClient</td><td>Retry once with backoff; then try the secondary local endpoint; then offer escalation or stop.</td></tr><tr class=""><td>Bad JSON tool call</td><td>Schema validation fails</td><td>Local repair (strip prose, fix quotes, coerce types); else re-prompt with the validation error; after 2 failures count as an escalation signal.</td></tr><tr class=""><td>Unknown tool name</td><td>Registry lookup fails</td><td>Return ERROR listing valid tools; counts as a tool error.</td></tr><tr class=""><td>Patch does not apply</td><td>Hunk mismatch</td><td>Return the current file region so the model can regenerate the diff; never force-apply.</td></tr><tr class=""><td>Tool failure / non-zero exit</td><td>Exception or exit code</td><td>Return ERROR with truncated stderr; loop continues; repeated errors trigger escalation.</td></tr><tr class=""><td>MCP / CodeGraph down</td><td>Health check or call timeout</td><td>Circuit breaker opens; CodeContextProvider falls back to grep + glob; retry health in background.</td></tr><tr class=""><td>Approval denied</td><td>User answers no</td><td>Return DENIED with reason; model must choose another path; 3 denials in a turn pause and ask the user.</td></tr><tr class=""><td>Budget exceeded</td><td>BudgetTracker EXCEEDED</td><td>Apply on-exceeded: ask, stay local, or stop; never silently continue on frontier.</td></tr><tr class=""><td>Context overflow from provider</td><td>400 / context length error</td><td>Force compaction and retry once.</td></tr><tr class=""><td>Ctrl-C</td><td>Signal handler sets CancellationToken</td><td>Cancel stream, kill sandboxed process, persist INTERRUPTED; second Ctrl-C exits; /resume continues.</td></tr><tr class=""><td>Crash mid-patch</td><td>Checkpoint exists without completion event</td><td>On next start offer to restore checkpoint or keep changes.</td></tr></tbody></table></div></div></section><section class="cv-sec d0" id="mermaid-source"><details><summary><h2>Mermaid source</h2></summary><div class="cv-stack"><p class="cv-text">For pasting into docs or slides. The diagrams above are the same designs.</p><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:320px"><code>flowchart LR
+  U[Developer terminal] --&gt; CLI[CLI shell: picocli + JLine]
+  CLI --&gt; LOOP[Agent loop]
+  LOOP --&gt; CTX[Context manager + compressor]
+  LOOP --&gt; PG[Permission gate]
+  PG --&gt; TR[Tool registry]
+  TR --&gt; FS[File / patch tools]
+  TR --&gt; SH[Shell + test runner, sandboxed]
+  TR --&gt; GIT[Git tools]
+  TR --&gt; MCP[MCP client]
+  MCP --&gt; CG[(CodeGraph MCP server)]
+  LOOP --&gt; MR[Model router + escalation policy]
+  MR --&gt; Q[Qwen on vLLM / Ollama]
+  MR -. escalate .-&gt; GW[Optional cost gateway]
+  GW -.-&gt; FR[Claude / GPT]
+  LOOP --&gt; SS[(Session store JSONL)]
+  LOOP --&gt; OT[OpenTelemetry exporter]</code></pre></div><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:360px"><code>flowchart TD
+  A[User prompt or slash command] --&gt; B[Build context: AGENT.md + summary + recent turns]
+  B --&gt; C[Model call via router]
+  C --&gt; D{Tool calls in reply?}
+  D -- No --&gt; Z[Final answer, end turn]
+  D -- Yes --&gt; E[Validate / repair JSON args]
+  E --&gt; F{Permission gate}
+  F -- Deny --&gt; G[Return DENIED result to model]
+  F -- Ask --&gt; H{User approves?}
+  H -- No --&gt; G
+  H -- Yes --&gt; I[Execute tool]
+  F -- Allow --&gt; I
+  I --&gt; J[Truncate + record observation]
+  G --&gt; K{Stop condition?}
+  J --&gt; K
+  K -- max steps / budget / Ctrl-C --&gt; Z
+  K -- escalation signal --&gt; L[Escalation policy picks frontier model]
+  L --&gt; C
+  K -- context over threshold --&gt; M[Compact context]
+  M --&gt; C
+  K -- continue --&gt; C</code></pre></div><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:360px"><code>sequenceDiagram
+  participant U as User
+  participant L as AgentLoop
+  participant Q as Qwen (vLLM)
+  participant G as PermissionGate
+  participant T as Tools
+  U-&gt;&gt;L: &quot;fix NPE in OrderMapper&quot;
+  L-&gt;&gt;Q: context + tool specs
+  Q--&gt;&gt;L: codegraph.find_symbol(OrderMapper)
+  L-&gt;&gt;T: MCP call (auto-allowed)
+  T--&gt;&gt;L: symbol + callers (compact)
+  L-&gt;&gt;Q: observation
+  Q--&gt;&gt;L: apply_patch(diff)
+  L-&gt;&gt;G: check(apply_patch)
+  G--&gt;&gt;L: ASK
+  L-&gt;&gt;U: show diff, approve?
+  U--&gt;&gt;L: yes
+  L-&gt;&gt;T: apply patch
+  Q--&gt;&gt;L: run_tests(OrderMapperTest)
+  L-&gt;&gt;T: mvn -q test (allowlisted)
+  T--&gt;&gt;L: PASS
+  L-&gt;&gt;Q: observation
+  Q--&gt;&gt;L: final summary
+  L--&gt;&gt;U: done + diff summary</code></pre></div></div></details></section><section class="cv-sec d0" id="interview-talking-points"><h2>Interview talking points</h2><div class="cv-stack"><ol class="cv-ol"><li>Local-first, frontier-on-signal: Qwen does the routine loop on our own GPUs; Claude/GPT is a budgeted escalation with explicit reasons, not the default.</li><li>Context is the real cost: CodeGraph over MCP gives symbols and call graphs instead of file dumps, and compaction keeps long sessions inside a 32k window.</li><li>Safety by design: deny-first rule engine, parsed shell pipelines, sandbox with no network, diff previews, checkpoints and /undo.</li><li>Prefix-cache-aware prompt layout: stable system prompt, tool specs and AGENT.md first, so vLLM reuses KV cache across every step.</li><li>Sub-agents with isolated context return summaries, keeping the main thread small and letting read-only work run in parallel on virtual threads.</li><li>Java 21 by choice: Spring AI for multi-model clients and MCP, records for schemas, GraalVM native for CLI startup; Python only where it wins, model serving.</li><li>Observable and measurable: OTel traces per step, tokens per model, escalation rate and task success, compared against a frontier-only baseline.</li><li>Same building blocks as a bank&#x27;s migration work (CodeGraph) and the payments-company routing layer (Spring AI), applied to developer productivity.</li></ol><div class="cv-rows"><div class="cv-row"><div class="main"><strong>Why not just use Claude Code?</strong><div class="d">Code stays on-prem by default, cost is mostly fixed GPU time, and the policy, tools and CodeGraph integration are ours to change.</div></div></div><div class="cv-row"><div class="main"><strong>How do you stop a small model from looping?</strong><div class="d">Max steps, a repeated-call detector, and repeated failures as an escalation signal.</div></div></div><div class="cv-row"><div class="main"><strong>How do you trust local tool calls?</strong><div class="d">Schema validation, a repair step, guided JSON decoding as fallback, and every write still goes through the gate.</div></div></div><div class="cv-row"><div class="main"><strong>What if CodeGraph is stale?</strong><div class="d">Results carry the git hash; changed files are re-indexed after patches; grep is the fallback.</div></div></div><div class="cv-row"><div class="main"><strong>How would you prove it saves money?</strong><div class="d">Run the same task set frontier-only and local-first, compare tokens per model, GPU cost and test pass rate. No claim before that.</div></div></div><div class="cv-row"><div class="main"><strong>What leaves the network on escalation?</strong><div class="d">Only the compacted handoff, after a secret scan, with the user shown the payload size and files when ask-before-escalating is on.</div></div></div><div class="cv-row"><div class="main"><strong>Why diffs instead of full-file writes?</strong><div class="d">Smaller outputs, reviewable approvals, safe failure when hunks do not match, and easy undo.</div></div></div></div></div></section><section class="cv-sec d0" id="open-questions-for-vivek"><h2>Open questions for Vivek</h2><div class="cv-stack"><ul class="cv-ul"><li>GPU hardware available: this decides the Qwen size and context length.</li><li>Is any code allowed to go to Claude/GPT at a bank client, or is escalation off for client repos?</li><li>Does CodeGraph already expose MCP tools like callers_of and impact_of, and how fast does it re-index?</li><li>Single developer tool first, or a shared vLLM server for the team from day one?</li><li>Should frontier calls route through the cost-optimisation gateway, or call providers directly in v1?</li><li>Build tool in target repos: Maven, Gradle or both, and how long do unit test runs take?</li><li>Is GraalVM native image a must for v1, or is a JVM jar with AppCDS acceptable?</li></ul></div></section></div></div></div>
+<footer><div class="wrap"><p><a href="index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../index.html">⌂ Study Hub</a></p></div></footer>
+<script src="assets/mermaid.min.js"></script>
+<script>if(window.mermaid)mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"neutral",flowchart:{htmlLabels:true}});</script>
+<script src="assets/js/qwen-coding-agent-cli-hld.js" defer></script>
+<!-- study-hub-kit --><script src="../_hub/kit.js" defer></script>
+</body>
+</html>

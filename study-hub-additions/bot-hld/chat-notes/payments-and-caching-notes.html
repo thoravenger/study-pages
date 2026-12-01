@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Payments domain &amp; caching interview notes — chat explainers · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a> / <a href="index.html">Chat notes</a></p>
+<p class="kicker">Chat notes · System design / payments · source bots: Old · Learning</p>
+<h1>Payments domain &amp; caching interview notes — chat explainers</h1>
+<p class="meta">Compiled 1 Dec 2026 from bot chat replies that were not on any Hub page. Text is the bots' own answers; only greetings, offers ("want me to…") and personal job/company lines were removed.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>Notes on this page</strong><ol><li><a href="#n1">Yeah samjao kya hai isme</a></li><li><a href="#n2">https://lnkd.in/p/gbj5hbaN check this link</a></li><li><a href="#n3">https://lnkd.in/p/gMk4qYtU read it</a></li><li><a href="#n4">https://lnkd.in/p/gMk4qYtU read it</a></li></ol></nav>
+<section class="note" id="n1"><p class="note-meta">Note 1 · source bot: <b>Old · Learning</b> · chat message #73</p><p class="note-q"><b>Question asked:</b> Yeah samjao kya hai isme</p><div class="md-body"><p>Chalo basics se samjhata hoon, ek example ke saath.</p>
+<p><strong>Pehle 5 players samjho.</strong> Aap (cardholder) ek online store (merchant) se Mastercard card se kuch khareedte ho. Aapka card jis bank ne diya woh <strong>issuer</strong> hai, jaise HDFC. Merchant ka paisa jis bank ke through aata hai woh <strong>acquirer</strong> hai, jaise Razorpay ke peeche wala bank. Beech mein <strong>Mastercard</strong> network hai jo rules banata hai.</p>
+<p><strong>Chargeback kya hai:</strong> maan lo aapke card se ₹5,000 kat gaye aur aapne woh kharida hi nahi, ya saaman aaya hi nahi. Aap bank ko complain karte ho, bank merchant se paisa wapas kheench leta hai. Isi zabardasti wale refund ko chargeback kehte hain. Merchant ke liye yeh nuksaan hai: paisa bhi gaya, saaman bhi, upar se fee.</p>
+<p><strong>Fraud report kya hai:</strong> jab issuer bank ko lagta hai ki koi transaction fraud tha (card chori, card details leak), toh woh Mastercard ko report karta hai. Kai baar iske baad chargeback nahi hota, jaise customer ne chargeback file hi nahi kiya, ya bank ne nuksaan khud utha liya.</p>
+<p><strong>Ab badla kya hai:</strong> pehle Mastercard alag-alag dekhta tha ki merchant ke kitne chargebacks hain aur kitna fraud. April 2027 se GMAP ke andar dono ko mila ke ek score banega. Matlab woh fraud reports bhi merchant ke khilaaf ginenge jinka chargeback kabhi hua hi nahi.</p>
+<p><strong>Example (sirf samjhane ke liye, asli thresholds nahi):</strong> ek merchant ke mahine mein 10,000 transactions hain. 40 chargebacks hue aur 60 fraud reports aaye jinka chargeback nahi hua. Pehle sirf 40 dikhte, yaani 0.4%. Ab 100 ginenge, yaani 1%. Merchant ko laga woh safe hai, par combined score mein woh &quot;Excessive Dispute&quot; group mein pahunch sakta hai.</p>
+<p><strong>Usme fasne ka nateeja (post ke mutabiq):</strong> monthly fees jo badhti jaati hai ($5,000, phir $25,000, phir $100,000 har mahine), aur do mahine baad pichhle teen mahine ke fraud chargebacks ki liability bhi. Acquirer chahe toh Mastercard se bhi kadi limit laga sakta hai.</p>
+<p><strong>Asli problem engineering ki hai:</strong> merchant ke paas chargebacks ek system mein hote hain aur fraud reports doosre mein, aksar alag-alag payment processors pe. Combined score nikalne ke liye un sabko ek jagah jodna, duplicate hatana (ek hi transaction pe fraud report aur chargeback dono ho toh ek baar ginna), aur roz score track karna padega. Yahi woh jagah hai jahan aapka Kafka, reconciliation aur Spring Batch wala experience seedha kaam aata hai.</p>
+</div></section>
+<section class="note" id="n2"><p class="note-meta">Note 2 · source bot: <b>Old · Learning</b> · chat message #70</p><p class="note-q"><b>Question asked:</b> https://lnkd.in/p/gbj5hbaN check this link</p><div class="md-body"><p>Yeh Oleg O. ka LinkedIn post hai Mastercard ke chargeback monitoring badlaav pe, aur aapke liye kaafi kaam ka hai.</p>
+<p><strong>Post ke mutabiq:</strong> 1 April 2027 se Mastercard merchants ko fraud reports aur disputes dono ko mila ke ek combined score dega, GMAP naam ke program mein. Score zyada hua toh merchant &quot;High Dispute&quot; ya &quot;Excessive Dispute&quot; group mein chala jayega, jisme monthly fees lag sakti hai. Post kehta hai ki ab woh fraud bhi ginti mein aayega jiska chargeback kabhi hua hi nahi. Excessive group ki fees ke reported figures $5,000 pehle mahine, $25,000 doosre mahine aur teesre mahine se $100,000 har mahine hain. Do mahine us group mein rehne ke baad pichhle teen mahine ke fraud chargebacks ki liability bhi aa sakti hai, aur acquirer Mastercard se bhi sakht limits laga sakta hai.</p>
+<p><strong>Comments mein do correction hain jo yaad rakhna:</strong> GMAP (Global Merchant Audit Program) naya nahi hai, 2005 se chal raha hai. Mastercard purane programs (Excessive Chargeback Merchants aur Excessive Fraud Merchants) ko band nahi kar raha, unhe GMAP ke andar jod ke naye metrics add kar raha hai. Toh sahi tareeka hai ise &quot;GMAP ka expanded framework&quot; bolna, &quot;naya program&quot; nahi. Fees ke numbers maine Mastercard ki official site pe confirm nahi kiye hain.</p>
+<p><strong>Aapke liye kyun important hai:</strong> asli dikkat data ki hai. Fraud reports aur chargebacks alag systems mein, alag processors pe padhe hote hain, aur combined score nikalne ke liye unhe jodna padta hai. Yahi FDE wala kaam hai: Kafka se dono streams uthao, reconcile karo, combined score live dikhao, aur ek agent banao jo batata rahe ki kaunsa merchant threshold ke paas pahunch raha hai. Chahein toh ise apni <code>fde-prep</code> repo mein 8th scenario bana ke daal doon, chargeback wale scenario ke saath?</p>
+</div></section>
+<section class="note" id="n3"><p class="note-meta">Note 3 · source bot: <b>Old · Learning</b> · chat message #156</p><p class="note-q"><b>Question asked:</b> https://lnkd.in/p/gMk4qYtU read it</p><div class="md-body"><p>Yeh Mayur Suhasiya ki System Design Notes #08 hai, topic hai <strong>Cache Stampede</strong> (isse thundering herd bhi kehte hain).</p>
+<p><strong>Problem kya hai:</strong> flash sale mein ek product pe 10,000 req/sec aa rahi hain aur Redis cache PostgreSQL ko bacha raha hai. Jaise hi woh ek hot key expire hoti hai, hazaaron requests ek saath MISS karti hain aur sab DB se same data maangti hain. Natija: DB connection pool khatam, latency spike aur timeouts.</p>
+<p><strong>Post ke 4 solutions:</strong></p>
+<ol>
+<li><strong>Lock ke saath sirf ek rebuild (singleflight):</strong> <code>SET lock:product:123 &lt;token&gt; NX PX 5000</code>. Jo request lock jeet ti hai woh cache dobara check karti hai, phir bhi na mile toh DB se laati hai, Redis mein bharti hai, aur unlock tabhi karti hai jab token match kare (Lua script se). Baaki requests thoda ruk ke cache retry karti hain. Multiple Spring Boot pods hon toh Java ka <code>synchronized</code> kaam nahi karega, kyunki lock shared hona chahiye.</li>
+<li><strong>Stale-while-revalidate:</strong> purani value turant serve karo, aur background mein ek hi request cache refresh kare. Yeh product description ya feed ke liye theek hai, inventory ya payment ke liye bilkul nahi.</li>
+<li><strong>TTL jitter:</strong> <code>300s + random(0–60s)</code>, taaki alag-alag keys ek saath expire na hon. Ek hot key ka stampede isse fix nahi hota.</li>
+<li><strong>Lock holder crash ho jaye:</strong> lock TTL se recovery ho jaati hai, unlock owner check karke hota hai, wait time bounded rehta hai, aur purana worker fresh data overwrite na kare, iska dhyan rakhna hai.</li>
+</ol>
+</div></section>
+<section class="note" id="n4"><p class="note-meta">Note 4 · source bot: <b>Old · Learning</b> · chat message #161</p><p class="note-q"><b>Question asked:</b> https://lnkd.in/p/gMk4qYtU read it</p><div class="md-body"><p><strong>Post ka interview question:</strong> Redis lock expire ho gaya aur original worker abhi bhi cache rebuild kar raha hai, tab kya hoga?</p>
+<p>Do workers ek saath rebuild karenge, aur slow wala purana data likh ke naya overwrite kar sakta hai. Senior answer mein yeh 4 cheezein bolo:</p>
+<ul>
+<li><strong>Fencing token / version check:</strong> har DB row ka <code>version</code> ya <code>updated_at</code> cache ke saath store karo. Lua script tabhi likhe jab naya version purane se bada ho, matlab compare-and-set. Isse stale write ruk jaata hai, chahe lock kitni baar bhi expire ho.</li>
+<li><strong>Lease extension:</strong> lambe rebuild mein lock ko watchdog se extend karte raho. Redisson yeh default mein karta hai (<code>lockWatchdogTimeout</code>, 30s).</li>
+<li><strong>Lock ko correctness mat samjho:</strong> yeh sirf efficiency ke liye hai. Post bhi yahi kehta hai ki lock &quot;exactly one DB query&quot; guarantee nahi karta. Correctness version check ya DB constraint se aati hai.</li>
+<li><strong>Bounded fallback:</strong> waiters ko max X ms ruko, phir stale value do ya 503 / degraded response. Unlimited retry kabhi mat karo.</li>
+</ul>
+<p><strong>Post mein jo nahi hai par senior level pe bolna chahiye:</strong></p>
+<ul>
+<li><strong>Do level ka singleflight:</strong> pehle har pod ke andar ek per-key <code>CompletableFuture</code> map ya Caffeine <code>AsyncLoadingCache</code> se coalesce karo, phir pods ke beech Redis lock lagao. Isse Redis pe lock traffic bhi 10,000 se ghat ke &quot;pods ki ginti&quot; jitna reh jaata hai.</li>
+<li><strong>Probabilistic early refresh (XFetch):</strong> expiry se thoda pehle randomly ek request refresh kar de, taaki key kabhi poori tarah expire hi na ho.</li>
+<li><strong>Negative caching:</strong> jo product exist nahi karta uska &quot;null&quot; bhi chhote TTL ke saath cache karo, warna cache penetration hota hai.</li>
+</ul>
+<p>Rate har kuch second mein badalta hai aur hazaaron quote requests ek hi currency pair pe aati hain. Display rate ke liye SWR chal jaayega, par booking rate kabhi stale nahi chalega. Wahan quote ID aur expiry ke saath rate lock karna padta hai, aur booking ke waqt dobara validate karna padta hai. Interview mein yeh farak bologe toh lagega ki tumne real system mein kaam kiya hai.</p>
+<p>Pichli Flipkart race-condition note ki tarah isse bhi <code>fde-prep</code> repo ke <code>system-design/</code> folder mein daal doon, Java code ke saath?</p>
+</div></section>
+</div></div>
+<footer><div class="wrap"><p><a href="index.html">← All chat notes</a> · <a href="../index.html">Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

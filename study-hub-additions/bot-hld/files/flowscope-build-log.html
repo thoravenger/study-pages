@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlowScope — Build log · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">Ready file · FlowScope · source: Old · My Thinking</p>
+<h1>FlowScope — Build log</h1>
+<p class="meta">Converted from Markdown (box: flowscope/docs/BUILD_LOG.md), Dec 2026. Text unchanged.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>On this page</strong><ol><li><a href="#phase-2-async-ingest-hour-wise-rollups-what-s-wrong-now-overhead-2026-10-28">Phase 2 — async ingest, hour-wise rollups, &quot;what&#39;s wrong now&quot;, overhead (2026-10-28)</a></li><li><a href="#provenance">Provenance</a></li><li><a href="#phase-3-per-client-yaml-config-mcp-server-2026-10-31">Phase 3: per-client YAML config + MCP server (2026-10-31)</a></li></ol></nav><article class="md-body"><h1 id="flowscope-build-log">flowscope — build log</h1>
+<p>Every shell command run for this project, in order, with a one-line purpose. Commands were logged
+as they were run (not reconstructed). Long heredoc bodies (file contents) are abbreviated as <code>&lt;&lt;EOF ... EOF</code>;
+the resulting files are in the repo. &quot;clone&quot; = /workspace/flowscope-target/shree-anandam-storefront.</p>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>#</th>
+<th>Command</th>
+<th>Purpose</th>
+</tr>
+</thead><tbody><tr>
+<td>1</td>
+<td><code>mkdir -p /workspace/flowscope/docs /workspace/flowscope-target &amp;&amp; cd /workspace/flowscope &amp;&amp; git init -q; java -version; mvn -v; gradle -v; docker version; which google-chrome chromium chromium-browser; python3 --version; uv --version; gh auth status; nproc; free -g; df -h /workspace</code></td>
+<td>Create dirs + local git; inventory box capabilities</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>docker info; gh repo clone thoravenger/shree-anandam-storefront; git log --oneline; find . -type f; cat pom.xml</code></td>
+<td>Clone target (read-only use, never pushed); list files and build file</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>find ... | sed -n &#39;100,400p&#39;; ls; grep artifactId/version pom.xml; docker ps</code></td>
+<td>Remaining files, dependencies, Docker daemon reachable</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>cat backend/src/main/resources/application.yml docker-compose.yml .env.example; sed -n 1,80p README.md</code></td>
+<td>Config, DB, run instructions</td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>sed -n 80,200p README.md; grep -rn &quot;Mapping(&quot; web/; grep -rli kafka .</code></td>
+<td>Endpoints; confirm no Kafka in the repo</td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>wc -l service/*.java ...; sed -n 1,200p OrderService.java</code></td>
+<td>Read checkout flow</td>
+</tr>
+<tr>
+<td>7</td>
+<td><code>sed -n 200,489p OrderService.java; cat OrderController.java SupportController.java</code></td>
+<td>Read cancel/track/consult flow</td>
+</tr>
+<tr>
+<td>8</td>
+<td><code>grep http/baseUrl RazorpayService.java; grep Async NotificationService.java; cat AsyncConfig.java; ls ~/.m2/repository</code></td>
+<td>Find downstream calls (Razorpay URL is hard-coded; mail is @Async SMTP)</td>
+</tr>
+<tr>
+<td>9</td>
+<td><code>docker pull -q postgres:17-alpine; docker pull -q apache/kafka:4.1.0 &amp;</code> / <code>./mvnw -q -DskipTests package &amp;</code> / <code>curl -sSL -o opentelemetry-javaagent.jar https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/latest/download/opentelemetry-javaagent.jar; unzip -p ... MANIFEST.MF</code></td>
+<td>Network: Docker Hub images, Maven Central deps, OTel agent 2.33.1 from GitHub releases</td>
+</tr>
+<tr>
+<td>10</td>
+<td><code>uv venv -q .venv &amp;&amp; uv pip install -q fastapi uvicorn opentelemetry-proto protobuf kafka-python pytest httpx; uv pip list; cat /tmp/docker_pull.log</code></td>
+<td>Python env (network: PyPI)</td>
+</tr>
+<tr>
+<td>11</td>
+<td><code>ss -ltnp; docker run -d --name flowscope-pg ... postgres:17-alpine; docker run -d --name flowscope-kafka -p 9092:9092 apache/kafka:4.1.0; docker ps; tail /tmp/mvn_package.log</code></td>
+<td>Start Postgres 17 + Kafka 4.1 (KRaft) containers; storefront jar built</td>
+</tr>
+<tr>
+<td>12</td>
+<td><code>python3 -c &quot;socket.create_connection(5432/9092)&quot;; ls target/*.jar</code></td>
+<td>Ports reachable from the box</td>
+</tr>
+<tr>
+<td>13</td>
+<td><code>codegraph --help; grep -n &quot;def ...&quot; codegraph/query.py agent_api.py</code></td>
+<td>codegraph API surface</td>
+</tr>
+<tr>
+<td>14</td>
+<td><code>mkdir -p out; codegraph --db out/storefront.cg.db build &lt;clone&gt;/backend; python -c &quot;agent_api.who_calls / search_symbols&quot;</code></td>
+<td>Build code graph of the target</td>
+</tr>
+<tr>
+<td>15</td>
+<td><code>grep -n &quot;^def &quot; agent_api.py; python -c &quot;agent_api.list_endpoints(...)&quot;</code></td>
+<td>Endpoint lookup shape</td>
+</tr>
+<tr>
+<td>16</td>
+<td><code>cat &gt; flowscope/__init__.py, otlp.py, store.py &lt;&lt;EOF ... EOF</code></td>
+<td>OTLP decoder + SQLite store</td>
+</tr>
+<tr>
+<td>17</td>
+<td><code>cat &gt; flowscope/server.py, cli.py, pyproject.toml, .gitignore ...; uv pip install -e &#39;.[dev]&#39;; flowscope serve &amp;; curl /api/config</code></td>
+<td>First receiver (placeholders for analysis modules)</td>
+</tr>
+<tr>
+<td>18</td>
+<td><code>cat &gt; scenarios/fake_smtp.py &lt;&lt;EOF ... EOF; grep public service/*.java</code></td>
+<td>Stdlib SMTP sink (no Mailpit image needed); list service methods</td>
+</tr>
+<tr>
+<td>19</td>
+<td><code>cat &gt; agent/otel.properties, scenarios/run_app.sh ...; fake_smtp.py &amp;; run_app.sh &amp;; curl /actuator/health</code></td>
+<td>Start storefront with the agent: started, health 200</td>
+</tr>
+<tr>
+<td>20</td>
+<td><code>sed -n 78,90p Dto.java; curl /api/products?size=3; curl -XPOST /api/auth/register (staff1@example.test)</code></td>
+<td>Request shapes; create a staff account</td>
+</tr>
+<tr>
+<td>21</td>
+<td><code>docker exec flowscope-pg psql -c &quot;insert into user_role ... &#39;ADMIN&#39;&quot;; python (inspect out/probe.db)</code></td>
+<td>Grant ADMIN (DB row in the local container); first look at real spans</td>
+</tr>
+<tr>
+<td>22</td>
+<td><code>cat &gt; clone/.../flowscope/OrderEventsPublisher.java, FulfilmentListener.java, application-flowscope-kafka.yml; python edit pom.xml; git status; ./mvnw -q -DskipTests package</code></td>
+<td>Kafka demo producer/consumer in the LOCAL clone only, behind profile flowscope-kafka</td>
+</tr>
+<tr>
+<td>23</td>
+<td><code>ls ~/.m2/.../boot; curl -o /dev/null -w %{http_code} repo.maven.apache.org/.../spring-boot-starter-kafka/4.1.0 and -aspectj/4.1.0; grep OrderRepository</code></td>
+<td>Check the Boot 4.1 starters exist (both 200) — run before 22</td>
+</tr>
+<tr>
+<td>24</td>
+<td><code>grep &quot;record OrderCreated|OrderView&quot; Dto.java</code></td>
+<td>Return types for the aspect</td>
+</tr>
+<tr>
+<td>25</td>
+<td><code>cat &gt; scenarios/loadgen.py; pkill -f storefront-1.0.0.jar; run_app.sh --spring.profiles.active=dev,flowscope-kafka &amp;; loadgen.py --duration 15 --concurrency 2</code></td>
+<td>Load generator; first load run</td>
+</tr>
+<tr>
+<td>26</td>
+<td><code>python (per-route span counts in out/probe.db)</code></td>
+<td>Found real N+1s (admin orders, product list) and Kafka spans/metrics</td>
+</tr>
+<tr>
+<td>27</td>
+<td><code>cat &gt; flowscope/analysis.py; python (endpoint_stats/trace_tree on probe.db)</code></td>
+<td>Percentiles, self time, breakdown, N+1</td>
+</tr>
+<tr>
+<td>28</td>
+<td><code>python edit analysis.py (LCA); cat &gt; flowscope/kafka_lag.py; python kafka_view</code></td>
+<td>Kafka view; found 102,043 spans dropped by the agent queue</td>
+</tr>
+<tr>
+<td>29</td>
+<td><code>python -c &quot;inspect KafkaAdminClient (kafka-python 3.0.12)&quot;; python (processedSpans metric)</code></td>
+<td>kafka-python 3 API differs from 2.x</td>
+</tr>
+<tr>
+<td>30</td>
+<td><code>python edit kafka_lag.py (list_groups/list_group_offsets); sed -i otel.properties (bsp queue 200000, batch 4096)</code></td>
+<td>Admin lag works; raise agent queue</td>
+</tr>
+<tr>
+<td>31</td>
+<td><code>codegraph build (incremental); python symbol_context / list_topics</code></td>
+<td>codegraph sees the demo listener/producer</td>
+</tr>
+<tr>
+<td>32</td>
+<td><code>cat &gt; flowscope/codelink.py, diagnose.py</code></td>
+<td>codegraph linking + rules</td>
+</tr>
+<tr>
+<td>33</td>
+<td><code>cat &gt; flowscope/fix.py; python (findings on probe.db)</code></td>
+<td>Fix suggestions; code links empty (relative DB path)</td>
+</tr>
+<tr>
+<td>34</td>
+<td><code>python codelink.lookup(...)</code></td>
+<td>Diagnosed: codegraph ran with another cwd</td>
+</tr>
+<tr>
+<td>35</td>
+<td><code>python edit codelink.py (abspath); python (findings)</code></td>
+<td>Findings now link to file:line</td>
+</tr>
+<tr>
+<td>36</td>
+<td><code>python edit server.py (cache, /api/flow); cat &gt; flowscope/ui/{index.html,style.css,app.js}</code></td>
+<td>Dashboard (vanilla JS + hand-written SVG, no CDN)</td>
+</tr>
+<tr>
+<td>37</td>
+<td><code>pkill -f &quot;flowscope --db out/probe.db serve&quot;; flowscope ... serve &amp;; curl -w %{http_code} /api/config /api/endpoints /api/flow /api/kafka /api/findings /; curl /api/findings/&lt;id&gt;/fix</code></td>
+<td>All API routes 200</td>
+</tr>
+<tr>
+<td>38</td>
+<td><code>google-chrome --headless=new --screenshot=out/shots/&lt;view&gt;.png --window-size=1500,1300 --virtual-time-budget=15000 http://127.0.0.1:4318/#/&lt;view&gt;</code> (4 views)</td>
+<td>First UI check</td>
+</tr>
+<tr>
+<td>39</td>
+<td><code>cat &gt; clone/.../flowscope/FaultInjection.java; ./mvnw -q -DskipTests package; git status --short; grep OneToMany/ElementCollection domain/*.java</code></td>
+<td>Property-gated delay aspect (profile flowscope-faults) in the LOCAL clone; confirm lazy collections</td>
+</tr>
+<tr>
+<td>40</td>
+<td><code>cat &gt; scenarios/latency_proxy.py; python edit analysis.py (empty buckets) + app.js (line breaks)</code></td>
+<td>DB-latency proxy; chart gaps</td>
+</tr>
+<tr>
+<td>41</td>
+<td><code>cat &gt; scenarios/run_scenario.py; pkill -f storefront-1.0.0.jar; pkill -f fake_smtp.py; run_scenario.py baseline</code></td>
+<td>Scenario driver; first baseline (consumer group join took 28 s: see SCENARIOS.md)</td>
+</tr>
+<tr>
+<td>42</td>
+<td><code>python (produce-&gt;consume delay vs time in out/sc-baseline.db); grep &quot;partitions assigned&quot; out/sc-baseline.app.log</code></td>
+<td>Diagnosed the 19 s p95 delay as a slow group join after restart</td>
+</tr>
+<tr>
+<td>43</td>
+<td><code>grep -n &quot;partitions assigned|Successfully joined|...&quot; out/sc-baseline.app.log</code></td>
+<td>Join at +28 s confirmed from the app log</td>
+</tr>
+<tr>
+<td>44</td>
+<td><code>python edit run_scenario.py (wait for &quot;partitions assigned&quot;, graceful stop); run_scenario.py baseline</code></td>
+<td>Baseline re-run with the consumer ready before load</td>
+</tr>
+<tr>
+<td>45</td>
+<td><code>nohup run_scenario.py n1-fix-batch-fetch db-latency slow-sql pricing-delay slow-consumer slow-consumer-fix slow-smtp slow-smtp-fix &gt; out/scenarios_run.log &amp;</code></td>
+<td>All scenarios in sequence (~100 s each)</td>
+</tr>
+<tr>
+<td>46</td>
+<td><code>cat &gt; tests/helpers.py, conftest.py, test_otlp.py, test_analysis.py, test_kafka.py; fixtures/shop/*.java; test_diagnose.py, test_server.py; pytest -q</code></td>
+<td>Tests: 16 passed, 3 failed (helper bug, fixture line numbers)</td>
+</tr>
+<tr>
+<td>47</td>
+<td><code>sed -i tests/helpers.py; sed -i tests/test_diagnose.py; pytest -q</code></td>
+<td>17 passed, 2 failed (float ns rounding in helper; annotation line counts in the method range)</td>
+</tr>
+<tr>
+<td>48</td>
+<td><code>sed -i tests/helpers.py (integer ns); sed -i test_diagnose.py (16-19); pytest -q; tail out/scenarios_run.log</code></td>
+<td>19 passed</td>
+</tr>
+<tr>
+<td>49</td>
+<td><code>cat &gt; scenarios/summarize.py; sed -i (import SCENARIOS); python scenarios/summarize.py</code></td>
+<td>Numbers table per scenario -&gt; docs/validation/SUMMARY.md</td>
+</tr>
+<tr>
+<td>50</td>
+<td><code>cat &gt; docs/DESIGN.md; tail out/scenarios_run.log</code></td>
+<td>Design doc</td>
+</tr>
+<tr>
+<td>51</td>
+<td><code>cat &gt; README.md; tail out/scenarios_run.log</code></td>
+<td>README</td>
+</tr>
+<tr>
+<td>52</td>
+<td><code>python edit app.js (trace mode in URL); cat &gt; scenarios/screens.sh; python (pick trace ids); scenarios/screens.sh baseline 4401 01-baseline ...</code></td>
+<td>Screenshots of baseline (7 views)</td>
+</tr>
+<tr>
+<td>53</td>
+<td><code>grep &quot;^==|orders in&quot; out/scenarios_run.log; pgrep -f run_scenario.py</code></td>
+<td>Progress</td>
+</tr>
+<tr>
+<td>54</td>
+<td><code>python scenarios/summarize.py | sed -n &#39;/## db-latency/,$p&#39;; cat docs/validation/slow-sql/loadgen.txt</code></td>
+<td>db-latency and slow-sql numbers</td>
+</tr>
+<tr>
+<td>55</td>
+<td><code>python (durations of product/order_event statements in out/sc-slow-sql.db)</code></td>
+<td>update product: p50 0.4 ms, p95 202.3 ms -&gt; lock waits behind the slow trigger</td>
+</tr>
+<tr>
+<td>56</td>
+<td><code>python edit diagnose.py (slow-sql: top callers, fast-median flag) + fix.py; pytest -q; flowscope findings (slow-sql)</code></td>
+<td>Better slow-sql evidence; 19 passed</td>
+</tr>
+<tr>
+<td>57</td>
+<td><code>sleep 150; grep progress</code> / <code>python scenarios/summarize.py (pricing-delay, slow-consumer)</code></td>
+<td>Results</td>
+</tr>
+<tr>
+<td>58</td>
+<td><code>python edit kafka_lag.py (backlog_series) + app.js (countChart); cat &gt;&gt; tests/test_kafka.py; pytest -q</code></td>
+<td>Backlog-over-time from spans; 20 passed</td>
+</tr>
+<tr>
+<td>59</td>
+<td><code>sleep 100; grep progress; python scenarios/summarize.py (slow-consumer-fix)</code></td>
+<td>Results</td>
+</tr>
+<tr>
+<td>60</td>
+<td><code>python edit run_scenario.py (probe + slow-consumer-probe scenario)</code></td>
+<td>Sample span lag vs committed lag every 5 s</td>
+</tr>
+<tr>
+<td>61</td>
+<td><code>nohup run_scenario.py slow-consumer-probe &gt; out/scenario_probe.log &amp;</code></td>
+<td>Probe run: span lag / committed lag / records_lag_max every 5 s</td>
+</tr>
+<tr>
+<td>62</td>
+<td><code>grep -c &quot;Could not send|Sent mail&quot; out/sc-slow-smtp*.app.log out/sc-baseline.app.log</code></td>
+<td>Mail sent/failed counts (1302/0, 0/1205, baseline 1226 sent)</td>
+</tr>
+<tr>
+<td>63</td>
+<td><code>cat &gt; scenarios/refresh_findings.py; python scenarios/refresh_findings.py</code></td>
+<td>Re-run current rules on the 5 earlier scenario DBs (span lag only; noted in each file)</td>
+</tr>
+<tr>
+<td>64</td>
+<td><code>python edit app.js (#/findings/&lt;rule&gt;/fix route); scenarios/screens.sh &lt;scenario&gt; &lt;port&gt; &lt;prefix&gt; name=route ...</code> (baseline, n1-fix, db-latency, slow-sql, pricing-delay, slow-consumer, slow-smtp; <code>H=1600</code> for findings)</td>
+<td>Headless Chrome screenshots -&gt; docs/screens/*.png (22 files)</td>
+</tr>
+<tr>
+<td>65</td>
+<td><code>python scenarios/summarize.py; python (compact per-scenario endpoint table from docs/validation/*/endpoints.json)</code></td>
+<td>SUMMARY.md regenerated incl. slow-consumer-probe; numbers for SCENARIOS.md</td>
+</tr>
+<tr>
+<td>66</td>
+<td><code>cd clone &amp;&amp; git status --short &amp;&amp; git diff --stat &amp;&amp; git log --oneline -1</code></td>
+<td>Clone check: still at 1c33c1e, only uncommitted local changes</td>
+</tr>
+<tr>
+<td>67</td>
+<td><code>cat &gt; docs/SCENARIOS.md; python (login p95 and N+1 max per scenario from findings/endpoints JSON); python edit SCENARIOS.md</code></td>
+<td>Scenario Q&A; corrected two numbers against the JSON</td>
+</tr>
+<tr>
+<td>68</td>
+<td><code>python edit docs/DESIGN.md (limitations); pytest -v &gt; docs/validation/pytest.txt</code></td>
+<td>Limitations from the scenario runs; 20 passed</td>
+</tr>
+<tr>
+<td>69</td>
+<td><code>python -c importlib.metadata.version(...)</code></td>
+<td>Package versions for provenance</td>
+</tr>
+<tr>
+<td>70</td>
+<td><code>git add -A &amp;&amp; git commit -m &quot;flowscope MVP&quot;; python zipfile -&gt; /workspace/flowscope.zip; pkill flowscope/app/fake_smtp/proxy</code></td>
+<td>Local commit (no remote, no push); deliverable zip; stop background processes</td>
+</tr>
+</tbody></table></div>
+<h2 id="phase-2-async-ingest-hour-wise-rollups-what-s-wrong-now-overhead-2026-10-28">Phase 2 — async ingest, hour-wise rollups, &quot;what&#39;s wrong now&quot;, overhead (2026-10-28)</h2>
+<p>Same rules: only <code>/workspace/flowscope</code> and the local clone; nothing committed/pushed in the clone; flowscope
+committed to local git only. Constraint from the user: no Collector/Prometheus/Grafana/Jaeger/Elastic/Redis or any
+extra server — flowscope stays one agent jar + one Python process + SQLite.</p>
+<p>Box note: the box instance was replaced at ~12:12 IST (between overhead series A and B). Re-setup commands are in
+the rows below (JDK, Docker static binaries, containers with <code>--network host</code>, venvs via uv, jar rebuild).</p>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>#</th>
+<th>Command</th>
+<th>Why / result</th>
+</tr>
+</thead><tbody><tr>
+<td>71</td>
+<td><code>wc -l flowscope/*.py ...; cat agent/otel.properties scenarios/run_app.sh flowscope/store.py flowscope/server.py flowscope/cli.py</code></td>
+<td>Re-read current code before the async/hourly phase</td>
+</tr>
+<tr>
+<td>72</td>
+<td><code>Read analysis.py, otlp.py; cat loadgen.py run_scenario.py tests/test_server.py conftest.py helpers.py app.js index.html; grep diagnose.py</code></td>
+<td>Plan where ingest, rollups and the new views plug in</td>
+</tr>
+<tr>
+<td>73</td>
+<td><code>cat &gt; flowscope/sketch.py</code></td>
+<td>Mergeable base-2 exponential latency sketch (scale 3)</td>
+</tr>
+<tr>
+<td>74</td>
+<td><code>python edit flowscope/otlp.py</code></td>
+<td>Keep histogram buckets (explicit + exponential) and temporality for rollups</td>
+</tr>
+<tr>
+<td>75</td>
+<td><code>cat &gt; flowscope/store.py</code></td>
+<td>Write connection + per-thread read connections (WAL), rollup table, version counter</td>
+</tr>
+<tr>
+<td>76</td>
+<td><code>cat &gt; flowscope/rollup.py; python edit (errors, entry spans, lag loop, dirty-hours lock)</code></td>
+<td>Minute/hour rollups, Kafka lag from offsets, retention</td>
+</tr>
+<tr>
+<td>77</td>
+<td><code>cat &gt; flowscope/ingest.py</code></td>
+<td>Bounded queue + background writer + tail sampler + hourly/retention/analyzer thread</td>
+</tr>
+<tr>
+<td>78</td>
+<td><code>cat &gt; flowscope/now.py; python edit (_finding_score); grep evidence keys in diagnose.py</code></td>
+<td>&quot;What&#39;s wrong now&quot; ranking</td>
+</tr>
+<tr>
+<td>79</td>
+<td><code>cat &gt; flowscope/hourly.py flowscope/selfstats.py; python edit flowscope/server.py</code></td>
+<td>Hourly API, /api/now, /api/ingest (incl. flowscope RSS/CPU), async OTLP handlers</td>
+</tr>
+<tr>
+<td>80</td>
+<td><code>cat &gt; flowscope/cli.py</code></td>
+<td><code>flowscope up</code> (receiver + prints the -javaagent / JAVA_TOOL_OPTIONS line), <code>now</code>, <code>hourly</code>, serve flags</td>
+</tr>
+<tr>
+<td>81</td>
+<td><code>cat &gt; agent/otel-lowoverhead.properties; python edit scenarios/run_app.sh (AGENT_MODE none/full/lowoverhead); pytest -q</code></td>
+<td>Low-overhead agent profile; 20 passed</td>
+</tr>
+<tr>
+<td>82</td>
+<td><code>sed -i tests/test_server.py (drain); ss -ltnp; flowscope up --tail-ratio 0.1 --db out/lo-try.db &amp;; fake_smtp.py &amp;</code></td>
+<td>First live try of the async receiver</td>
+</tr>
+<tr>
+<td>83</td>
+<td><code>AGENT_MODE=lowoverhead run_app.sh &amp;; curl health; loadgen.py --duration 20; curl /api/ingest</code></td>
+<td>Agent accepted delta + exponential histograms; 0 drops; flowscope RSS 91 MB</td>
+</tr>
+<tr>
+<td>84</td>
+<td><code>python (rollup counts by source in out/lo-try.db); curl /api/now</code></td>
+<td>metrics source counted every request (95 admin-orders calls = loadgen&#39;s 95), spans ~10%; /api/now 54.8 ms</td>
+</tr>
+<tr>
+<td>85</td>
+<td><code>pkill app/flowscope/smtp; cat &gt; scenarios/overhead.py</code></td>
+<td>Overhead benchmark driver (3 modes, interleaved)</td>
+</tr>
+<tr>
+<td>86</td>
+<td><code>nohup python scenarios/overhead.py --runs 3 &gt; out/overhead_run.log &amp;</code></td>
+<td>Paced overhead runs, 9 runs (~16 min, background)</td>
+</tr>
+<tr>
+<td>87</td>
+<td><code>cat &gt; tests/test_rollup.py tests/test_ingest.py tests/test_now.py; pytest -q</code></td>
+<td>29 passed, 3 failed (2 test expectations on minute alignment; 1 real bug: the baseline hour overlapped the window)</td>
+</tr>
+<tr>
+<td>88</td>
+<td><code>python edit now.py (baseline ends at the window&#39;s hour) + tests; pytest -q</code></td>
+<td>32 passed (ran during overhead run none-1/full-1: &lt;2 s CPU)</td>
+</tr>
+<tr>
+<td>89</td>
+<td><code>python edit app.js (now, hourly, hour views), index.html, style.css; node --check app.js</code></td>
+<td>Dashboard: landing &quot;What&#39;s wrong now&quot;, hourly table, per-endpoint hourly chart</td>
+</tr>
+<tr>
+<td>90</td>
+<td><code>cat &gt; scenarios/backfill_synthetic.py; python backfill_synthetic.py --db out/demo-hourly.db --hours 30</code></td>
+<td>SYNTHETIC 30 h demo rollups (~2 s CPU during overhead run lowoverhead-1; noted)</td>
+</tr>
+<tr>
+<td>91</td>
+<td><code>python (hourly.overview on out/demo-hourly.db)</code></td>
+<td>12.9 ms, synthetic flag set</td>
+</tr>
+<tr>
+<td>92</td>
+<td><code>python edit scenarios/overhead.py (--concurrency/--pause-ms/--tag/--first); cat &gt; scenarios/overhead_summary.py; cat &gt; scenarios/now_demo.py</code></td>
+<td>Saturation option, summary table, real &quot;now&quot; demo driver</td>
+</tr>
+<tr>
+<td>93</td>
+<td><code>python scenarios/overhead_summary.py; nohup overhead.py --tag sat- ... &amp;</code></td>
+<td>Paced table; the saturation launch did not start (see 94)</td>
+</tr>
+<tr>
+<td>94</td>
+<td><code>cat out/overhead_sat.log; ls; git status; ls /workspace; uptime; docker/java checks</code></td>
+<td><strong>The box had been replaced at 12:12</strong> (uptime 7 min): /workspace restored without git-ignored dirs (.venv, out/, target/), no Docker, no Java. Committed + untracked source and docs/validation/overhead/*.json survived</td>
+</tr>
+<tr>
+<td>95</td>
+<td><code>sudo apt-get update &amp;&amp; apt-get install openjdk-21-jdk-headless docker.io</code></td>
+<td>Failed: Debian mirror returned HTTP 500 through the box proxy</td>
+</tr>
+<tr>
+<td>96</td>
+<td><code>uv venv .venv &amp;&amp; uv pip install -e &#39;.[dev]&#39;; pytest -q</code></td>
+<td>flowscope venv back (network: PyPI); 30 passed, 2 skipped (codegraph venv missing)</td>
+</tr>
+<tr>
+<td>97</td>
+<td><code>curl -s -o /dev/null -w %{http_code}</code> api.adoptium.net, download.docker.com, registry-1.docker.io, archive.apache.org, repo.maven.apache.org, pypi.org</td>
+<td>Which download hosts are reachable</td>
+</tr>
+<tr>
+<td>98</td>
+<td><code>curl -fsSL -o jdk21.tgz https://api.adoptium.net/v3/binary/latest/21/ga/linux/x64/jdk/hotspot/normal/eclipse; curl docker-29.9.2.tgz (download.docker.com static); sudo tar -C /opt/jdk21; ln -s java /usr/local/bin</code></td>
+<td>Temurin JDK 21.0.13 + Docker 29.9.2 static binaries (network: Adoptium, download.docker.com)</td>
+</tr>
+<tr>
+<td>99</td>
+<td><code>sudo cp docker/* /usr/local/bin; sudo dockerd --iptables=false --ip6tables=false --bridge=none &amp;</code></td>
+<td>Docker daemon without iptables (no iptables on the new box) → containers use host networking</td>
+</tr>
+<tr>
+<td>100</td>
+<td><code>sudo chmod 666 /var/run/docker.sock; docker pull postgres:17-alpine apache/kafka:4.1.0; docker run -d --name flowscope-pg --network host -e POSTGRES_USER/PASSWORD/DB=shreeanandam ...; docker run -d --name flowscope-kafka --network host apache/kafka:4.1.0</code></td>
+<td>Recreated both containers (network: Docker Hub). New, empty database</td>
+</tr>
+<tr>
+<td>101</td>
+<td><code>uv venv /workspace/codegraph/.venv &amp;&amp; uv pip install -e &#39;.[dev]&#39;; codegraph --db out/storefront.cg.db build &lt;clone&gt;/backend</code></td>
+<td>codegraph venv + code graph of the clone rebuilt (network: PyPI)</td>
+</tr>
+<tr>
+<td>102</td>
+<td><code>./mvnw -q -DskipTests package</code> (a first background attempt was cut off, leaving an empty jar) → <code>./mvnw -q -DskipTests clean package</code></td>
+<td>Storefront jar rebuilt from the unchanged local clone</td>
+</tr>
+<tr>
+<td>103</td>
+<td><code>AGENT_MODE=none run_app.sh &amp;; curl register staff1; psql &quot;insert into user_role values (1,&#39;ADMIN&#39;)&quot;; select count(*) from product (73); pkill app</code></td>
+<td>Fresh DB seeded by the app&#39;s migrations; staff user + ADMIN role row recreated (health was 503 only because no SMTP server was running)</td>
+</tr>
+<tr>
+<td>104</td>
+<td><code>setsid nohup python scenarios/overhead.py --runs 2 --concurrency 8 --pause-ms 0 --tag sat- &amp;</code></td>
+<td>Saturation runs on the NEW box (6 runs)</td>
+</tr>
+<tr>
+<td>105</td>
+<td><code>cp /tmp/stage/*.py</code>-free check: <code>cat out/overhead_sat.log; python (ingest stats of sat-full-1)</code></td>
+<td>Saturation, first flowscope version: full profile → writer far behind (queue 235 requests, 17.5 s batches, tail buffer 167k spans, RSS 1.6–1.9 GB)</td>
+</tr>
+<tr>
+<td>106</td>
+<td><code>python /tmp/proto/bench.py</code> (4096-span synthetic JDBC batch)</td>
+<td>Decode via MessageToDict: 17,175 spans/s</td>
+</tr>
+<tr>
+<td>107</td>
+<td><code>python /tmp/proto/fast.py</code></td>
+<td>Direct protobuf walk: 69,361 spans/s, identical output</td>
+</tr>
+<tr>
+<td>108</td>
+<td><code>cp flowscope/{otlp,ingest,server,cli}.py /tmp/stage; python edit (fast decode, byte-bounded queue 64 MB, 16-request batches, tail buffer 100k, --queue-max-mb/--tail-wait-s)</code></td>
+<td>Staged so the running saturation series kept one flowscope version</td>
+</tr>
+<tr>
+<td>109</td>
+<td>(after sat runs 1–2 finished) <code>cp /tmp/stage/*.py flowscope/; pytest -q; python /tmp/proto/pipe.py</code> (cProfile)</td>
+<td>32 passed; profile: SQL normalisation + rollups dominate</td>
+</tr>
+<tr>
+<td>110</td>
+<td><code>python edit analysis.py (lru_cache on normalize_sql); python /tmp/proto/pipe.py ×2; pytest -q</code></td>
+<td>Whole pipeline 47,743 / 51,441 spans/s on the batch (tail 10%)</td>
+</tr>
+<tr>
+<td>111</td>
+<td><code>setsid nohup python scenarios/overhead.py --runs 1 --first 3 --concurrency 8 --pause-ms 0 --tag sat- &amp;</code></td>
+<td>Saturation run 3 with the fixed ingest</td>
+</tr>
+<tr>
+<td>112</td>
+<td><code>python edit overhead_summary.py (tables A/B/C, box note); cat &gt;&gt; tests/test_ingest.py (byte bound, protobuf fast path)</code></td>
+<td></td>
+</tr>
+<tr>
+<td>113</td>
+<td>(session interrupted; resumed) <code>uptime; git status; ls out; cat out/overhead_sat3.log; pgrep; docker ps; python (ingest stats sat-full-1/3, sat-lowoverhead-1/3); pytest -q</code></td>
+<td>State check: all 9 saturation runs done; 1 failing new test (expectation)</td>
+</tr>
+<tr>
+<td>114</td>
+<td><code>sed -i tests/test_ingest.py; pytest -q</code></td>
+<td>34 passed</td>
+</tr>
+<tr>
+<td>115</td>
+<td><code>setsid nohup python scenarios/now_demo.py &amp;</code></td>
+<td>Real &quot;what&#39;s wrong now&quot; demo: 6 min normal + 5 min live slow-sql fault (~13 min)</td>
+</tr>
+<tr>
+<td>116</td>
+<td><code>python scenarios/overhead_summary.py; python edit (note on B/full)</code></td>
+<td>docs/validation/overhead/SUMMARY.md</td>
+</tr>
+<tr>
+<td>117</td>
+<td><code>python edit README.md; cat &gt;&gt; docs/SCENARIOS.md (§8 overhead Q&amp;A); sed -i (wording)</code></td>
+<td>Docs</td>
+</tr>
+<tr>
+<td>118</td>
+<td><code>sed -i scenarios/screens.sh (DB=...); backfill_synthetic.py --db out/demo-hourly.db --hours 30; H=1500 DB=out/demo-hourly.db screens.sh synthetic 4402 08-hourly-SYNTHETIC overview checkout sql</code></td>
+<td>Screens 08-* (SYNTHETIC data, labelled) — the earlier demo DB was lost with the box replacement</td>
+</tr>
+<tr>
+<td>119</td>
+<td><code>cat out/now_demo.log; curl /api/ingest; top</code></td>
+<td>Demo done; first-version analyzer: flowscope 3.7 GB peak RSS, ~80% of a core</td>
+</tr>
+<tr>
+<td>120</td>
+<td><code>python edit analysis.py (sample_entries, endpoint_stats reuses traces), diagnose.py (cap), now.py (Analyzer cap 30, skip when unchanged), server.py (/api/now?at=, cached), app.js (#/now/&lt;w&gt;/&lt;at&gt;); cat &gt;&gt; tests/test_analysis.py; pytest -q</code></td>
+<td>Bounded analyzer; 35 passed</td>
+</tr>
+<tr>
+<td>121</td>
+<td><code>python (diagnose.findings on out/now-demo.db, fault window, cap 30 / 100 / none)</code></td>
+<td>3.24 s / 376 MB, 6.03 s / 629 MB, 6.33 s / 642 MB (separate process)</td>
+</tr>
+<tr>
+<td>122</td>
+<td><code>pkill flowscope; flowscope serve (out/now-demo.db) &amp;; python /tmp/time_now.py &lt;fault end&gt;</code> (twice; second after caching <code>at</code>)</td>
+<td>Live /api/now 6.1–8.2 ms server; look-back first 5.0 s, repeats 9.6–13.0 ms; hourly 3.3 ms</td>
+</tr>
+<tr>
+<td>123</td>
+<td><code>google-chrome --headless --screenshot</code> ×5 (09-now-slow-sql-fault, 09-now-live-after-load, 10-hourly-real-overview, 10-hour-real-checkout, 10-hour-real-order-event-sql); <code>sed -i app.js (bar width cap)</code>; re-shoot 10-hour-real-checkout</td>
+<td>Real-data screens</td>
+</tr>
+<tr>
+<td>124</td>
+<td><code>pkill storefront/flowscope/fake_smtp; cat loadgen-*.txt; python (meta.json)</code></td>
+<td>Demo numbers</td>
+</tr>
+<tr>
+<td>125</td>
+<td><code>python edit now_demo.py (--name, footprint sampling every 10 s, at-snapshot); setsid nohup python scenarios/now_demo.py --name now-demo-2 &amp;</code></td>
+<td>Re-run with the fixed analyzer to measure flowscope&#39;s footprint</td>
+</tr>
+<tr>
+<td>126</td>
+<td><code>cat &gt;&gt; docs/SCENARIOS.md (§9); python edit DESIGN.md (§8, limitations, roadmap)</code></td>
+<td>Docs</td>
+</tr>
+<tr>
+<td>127</td>
+<td><code>setsid nohup python scenarios/now_demo.py --name now-demo-2</code> (completed) ; <code>python (footprint/meta summary)</code></td>
+<td>Fixed analyzer: flowscope peak 478 MB, 13.8% of a core, 0 drops; live 5-min panel ranks the fault</td>
+</tr>
+<tr>
+<td>128</td>
+<td><code>pkill -f storefront-1.0.0.jar; pkill -f &#39;flowscope.*serve&#39;; pkill -f fake_smtp.py</code></td>
+<td>App, flowscope and fake mail server stopped; Docker containers flowscope-pg / flowscope-kafka left running</td>
+</tr>
+<tr>
+<td>129</td>
+<td><code>python edit SCENARIOS.md §9, DESIGN.md §6/§8.1/§8.6; README look-back line; pytest -v &gt; docs/validation/pytest.txt</code></td>
+<td>35 passed</td>
+</tr>
+<tr>
+<td>130</td>
+<td><code>python (merge this draft into BUILD_LOG.md); rm docs/_phase5_draft.md; git add -A; git commit</code> (local only) ; <code>python zipfile -&gt; /workspace/flowscope.zip</code></td>
+<td>Commit + deliverable</td>
+</tr>
+</tbody></table></div>
+<h3 id="phase-2-provenance">Phase 2 provenance</h3>
+<ul>
+<li><strong>Authorship</strong>: all phase-2 code, tests and docs were written by an AI agent (LLM) in this session and checked by
+running them (35 pytest tests, overhead series, two real demo runs, screenshots).</li>
+<li><strong>MCP / LLM APIs</strong>: none used. No code was sent to any external API (no <code>FLOWSCOPE_LLM_API_KEY</code> configured).</li>
+<li><strong>Network calls this phase</strong>: PyPI (venvs rebuilt with <code>uv</code>, same package versions as above), Adoptium
+(Temurin JDK 21.0.13 tarball → /opt/jdk21), download.docker.com (Docker 29.9.2 static binaries), Docker Hub
+(<code>postgres:17-alpine</code>, <code>apache/kafka:4.1.0</code> re-pulled), Maven Central (<code>./mvnw clean package</code> in the clone).
+<code>apt-get</code> was attempted and failed (mirror HTTP 500). Everything else (OTLP, Kafka, Postgres, SMTP, Chrome) ran
+on 127.0.0.1.</li>
+<li><strong>Synthetic data</strong>: <code>scenarios/backfill_synthetic.py</code> (30 h, rollups only, source <code>synthetic</code>, SYNTHETIC badge in
+the UI, screenshots <code>08-hourly-SYNTHETIC-*</code>). All other numbers are measured.</li>
+</ul>
+<h2 id="provenance">Provenance</h2>
+<ul>
+<li><strong>Authorship</strong>: all code and docs in this repo were written by an AI agent (LLM) in this session, and checked by
+running them (tests, scenario runs, screenshots). Numbers in the docs come from files in <code>docs/validation/</code>.</li>
+<li><strong>Python packages</strong> (PyPI, into <code>.venv</code> via <code>uv</code>): fastapi 0.162.0, uvicorn 0.54.0 (starlette 1.10.0,
+pydantic 2.14.1), opentelemetry-proto 1.45.1, protobuf 7.36.2, kafka-python 3.0.12; dev: pytest 9.2.0,
+httpx 0.28.1. codegraph is used from <code>/workspace/codegraph</code> (its own venv) via a subprocess.</li>
+<li><strong>Java</strong>: OpenTelemetry Java agent 2.33.1 (<code>opentelemetry-javaagent.jar</code>, GitHub releases) at
+<code>/workspace/flowscope-target/agent/</code>. Maven starters added to the LOCAL clone only:
+<code>spring-boot-starter-kafka</code>, <code>spring-boot-starter-aspectj</code> (Maven Central, via the repo&#39;s <code>./mvnw</code>).</li>
+<li><strong>Docker images</strong>: <code>postgres:17-alpine</code>, <code>apache/kafka:4.1.0</code> (Docker Hub).</li>
+<li><strong>UI</strong>: vanilla JS + hand-written SVG, no CDN, no build step, works offline.</li>
+<li><strong>MCP / external APIs</strong>: no MCP server used for this project; no LLM API called (no <code>FLOWSCOPE_LLM_API_KEY</code> on
+the box). Code is sent to an external API only if a user sets that key and clicks <em>Suggest fix</em> (see README).</li>
+<li><strong>Network calls made</strong>: GitHub (clone via <code>gh</code>, read-only; agent jar download), Docker Hub (2 images), Maven Central
+(<code>./mvnw</code> dependency resolution + 2 <code>curl</code> HEAD-style checks for the starters), PyPI (packages). Everything else
+(OTLP, Kafka, Postgres, SMTP, Chrome) ran on 127.0.0.1.</li>
+<li><strong>Nothing pushed</strong>: <code>/workspace/flowscope</code> has no remote; the clone has no new commits, no push, no PR.</li>
+</ul>
+<h2 id="phase-3-per-client-yaml-config-mcp-server-2026-10-31">Phase 3: per-client YAML config + MCP server (2026-10-31)</h2>
+<ul>
+<li><code>flowscope/config.py</code> (YAML rules/SLOs/thresholds/enabled findings, validation), <code>slo-breach</code> rule in
+<code>diagnose.py</code>, SLO column/KPI + client header in the dashboard, <code>flowscope config</code> command,
+<code>docs/examples/flowscope.yaml</code>.</li>
+<li><code>flowscope/ask.py</code> (eight read-only question tools), <code>flowscope/mcp_server.py</code> (<code>flowscope mcp</code>, stdio /
+streamable HTTP), <code>flowscope/pii.py</code> (masking), <code>Store(readonly=True)</code>; docs <code>docs/MCP.md</code>, DESIGN §11.</li>
+<li>New dependencies (PyPI via <code>uv</code>): <code>pyyaml</code> 6.0.3, <code>mcp</code> 2.3.0 (also tested in a scratch venv with mcp 1.30.0).</li>
+<li>Tests: before 33 passed / 2 skipped (codegraph not installed on this box) → after 98 passed / 2 skipped, with
+both SDK versions. New: <code>test_config.py</code>, <code>test_thresholds.py</code>, <code>test_pii.py</code>, <code>test_mcp_tools.py</code> (each tool
+against <code>tests/fixture_db.py</code>), <code>test_mcp_stdio.py</code> (real stdio session: initialize, tools/list, tools/call).</li>
+<li>Authorship: written by an AI agent (LLM) and checked by running the tests, a streamable-HTTP smoke test with the
+SDK client, and headless-Chrome screenshots of the Endpoints / endpoint / Findings pages on the fixture DB.</li>
+</ul>
+</article></div></div>
+<footer><div class="wrap"><p><a href="../index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

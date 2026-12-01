@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring System Design Lab 07 — Async, messaging &amp; events · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">Ready file · Spring System Design Lab · source: repo spring-system-design-lab (bot not identified)</p>
+<h1>Spring System Design Lab 07 — Async, messaging &amp; events</h1>
+<p class="meta">Converted from Markdown (GitHub repo file (thoravenger/spring-system-design-lab, docs/07-async-messaging-events.md)), Dec 2026. Text unchanged.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>On this page</strong><ol><li><a href="#1-threads-in-a-spring-boot-4-app-with-virtual-threads">1. Threads in a Spring Boot 4 app with virtual threads</a></li><li><a href="#2-scheduling-in-a-cluster">2. Scheduling in a cluster</a></li><li><a href="#3-in-process-events">3. In-process events</a></li><li><a href="#4-the-transactional-outbox">4. The transactional outbox</a></li><li><a href="#5-kafka-specifics">5. Kafka specifics</a></li><li><a href="#6-sagas">6. Sagas</a></li></ol></nav><article class="md-body"><h1 id="07-async-processing-events-and-messaging">07 - Async processing, events and messaging</h1>
+<h2 id="1-threads-in-a-spring-boot-4-app-with-virtual-threads">1. Threads in a Spring Boot 4 app with virtual threads</h2>
+<p><code>spring.threads.virtual.enabled=true</code> switches Tomcat request handling, <code>@Async</code>
+(<code>SimpleAsyncTaskExecutor</code>), <code>@Scheduled</code> (<code>SimpleAsyncTaskScheduler</code>), Kafka listener
+containers and the <code>applicationTaskExecutor</code> to <strong>virtual threads</strong>.</p>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Work</th>
+<th>Executor</th>
+<th>Why</th>
+</tr>
+</thead><tbody><tr>
+<td>Blocking I/O (JDBC, HTTP, LLM calls)</td>
+<td>virtual threads (<code>applicationTaskExecutor</code>)</td>
+<td>cheap to block, thread-per-task</td>
+</tr>
+<tr>
+<td>CPU-heavy work</td>
+<td>bounded platform pool (<code>cpuBoundExecutor</code>, size = cores, <code>CallerRunsPolicy</code>)</td>
+<td>virtual threads do not add CPU</td>
+</tr>
+<tr>
+<td>Expensive shared resource</td>
+<td><code>@ConcurrencyLimit(n)</code> (Spring 7), connection pool size</td>
+<td>limit the resource, not threads</td>
+</tr>
+</tbody></table></div>
+<p><strong>Pitfalls</strong>: <code>synchronized</code> around blocking calls pins the carrier thread on Java 21-23 (use
+<code>ReentrantLock</code>; fixed by JEP 491 in Java 24) - see <code>GET /api/concepts/java21/virtual-threads</code>;
+<code>ThreadLocal</code>s are per virtual thread (fine for request context, wasteful as caches).</p>
+<h3 id="context-propagation">Context propagation</h3>
+<p>MDC (correlation id) and <code>SecurityContextHolder</code> are thread-bound. <code>AsyncConfig</code>&#39;s
+<code>TaskDecorator</code> copies both to the worker thread and clears them afterwards; Boot applies it to
+the executors it builds. A raw <code>Executors.newVirtualThreadPerTaskExecutor()</code> loses both - that is
+why <code>BusinessInsightsService</code> uses the Spring executor.</p>
+<h3 id="async-rules"><code>@Async</code> rules</h3>
+<p>Proxy-based (no self-invocation), return <code>void</code> or <code>CompletableFuture</code>; exceptions of <code>void</code>
+methods go to the <code>AsyncUncaughtExceptionHandler</code>. Do not use <code>@Async</code> for work that must not be
+lost - it lives in memory; use the outbox or a queue.</p>
+<h2 id="2-scheduling-in-a-cluster">2. Scheduling in a cluster</h2>
+<p><code>@Scheduled(fixedDelayString = ..., cron = ...)</code> runs on <strong>every instance</strong>. Jobs that must run
+once per cluster take a lease first (<code>JdbcLeaseLock.tryAcquire(&quot;sla-monitor&quot;, 2 min)</code>): a row in
+<code>scheduler_locks</code> updated with <code>WHERE locked_until &lt;= now</code> (atomic compare-and-set in SQL). The
+lease expires by itself if the holder dies (no stuck locks). ShedLock is the library version of
+the same idea. <code>app.scheduling.enabled=false</code> turns all jobs off (tests).</p>
+<h2 id="3-in-process-events">3. In-process events</h2>
+<p>Aggregates register domain events (<code>Order.place()</code> -&gt; <code>OrderPlaced</code>), Spring Data publishes them
+on <code>save()</code>. Listeners:</p>
+<ul>
+<li><code>OrderEventsOutboxForwarder</code> - <code>@TransactionalEventListener(BEFORE_COMMIT)</code>: writes the outbox
+row <strong>in the same transaction</strong>.</li>
+<li><code>OrderNotificationListener</code> - <code>@Async @TransactionalEventListener(AFTER_COMMIT)</code>: sends
+e-mail/SMS only if the order was really committed, without slowing the request.</li>
+<li><code>RefundOnCancelListener</code> - reacts to cancellations.</li>
+<li><code>TicketAutoTriageListener</code> (ai module, behind a feature flag) - triages new tickets after commit.</li>
+</ul>
+<h2 id="4-the-transactional-outbox">4. The transactional outbox</h2>
+<p>Problem: &quot;save the order AND publish the event&quot; spans two systems (DB + broker). Publishing
+inside the transaction can send an event for a rolled-back order; publishing after commit can
+lose the event if the process dies. Two-phase commit is not an option with Kafka.</p>
+<div class="cv-diagram"><pre class="mermaid">sequenceDiagram
+    participant S as Service (tx)
+    participant DB as orders + outbox_events
+    participant R as OutboxRelay (scheduled, leased)
+    participant K as Kafka
+    participant C as Consumer (inbox)
+    S-&gt;&gt;DB: INSERT order + INSERT outbox row (one ACID tx)
+    R-&gt;&gt;DB: SELECT unpublished ORDER BY created_at LIMIT 50
+    R-&gt;&gt;K: send(topic, key = aggregate id, payload, headers) and wait for ack
+    R-&gt;&gt;DB: UPDATE published_at
+    K--&gt;&gt;C: deliver (at least once)
+    C-&gt;&gt;DB: INSERT processed_events (consumer, event_id) - duplicate? skip</pre></div>
+<ul>
+<li><strong>At-least-once</strong>: the relay may crash after sending and before marking -&gt; the event is sent
+again. Consumers must be idempotent: <code>ProcessedEventStore</code> (inbox table, PK = consumer +
+event id) in the same transaction as the consumer&#39;s work.</li>
+<li><strong>Ordering</strong>: message key = aggregate id -&gt; same partition -&gt; ordered per aggregate. The relay
+stops the batch at the first failure to keep that order.</li>
+<li><strong>Housekeeping</strong>: published rows are purged after <code>app.messaging.outbox.retention</code>;
+<code>OutboxHealthIndicator</code> reports DOWN and the <code>outbox.backlog</code> gauge grows when the relay falls
+behind.</li>
+<li>Without Kafka (<code>app.messaging.kafka.enabled=false</code>) the same relay &quot;publishes&quot; to
+<code>LoggingEventPublisher</code> - the port/adapter makes the broker optional.</li>
+<li>Alternatives: CDC (Debezium reads the outbox table from the WAL - no polling), Spring Modulith&#39;s
+event publication registry.</li>
+</ul>
+<h2 id="5-kafka-specifics">5. Kafka specifics</h2>
+<ul>
+<li>Producer: <code>acks=all</code>, idempotent producer, synchronous <code>send().get(timeout)</code> in the relay
+(marking published only after the broker acknowledged).</li>
+<li>Consumer: group id per use case (<code>springlab-order-analytics</code>), offset commit after the listener
+returns, headers carry <code>eventId</code>/<code>eventType</code> (raw bytes - decode explicitly).</li>
+<li>Topics declared as <code>NewTopic</code> beans (<code>KafkaTopicsConfig</code>), partitions = unit of parallelism.</li>
+<li>Error handling: retries with backoff, then a dead-letter topic (the <code>DefaultErrorHandler</code> +
+<code>DeadLetterPublishingRecoverer</code> combo) - never swallow exceptions silently.</li>
+</ul>
+<h2 id="6-sagas">6. Sagas</h2>
+<p>A saga is a sequence of local transactions with <strong>compensations</strong> instead of a distributed
+transaction.</p>
+<ul>
+<li><strong>Orchestration</strong> (this project): <code>PlaceOrderSaga</code> calls the steps and decides the
+compensation (release stock, mark failed). Easy to follow and test, the orchestrator knows the
+whole flow.</li>
+<li><strong>Choreography</strong>: each service reacts to the previous service&#39;s event. No central brain, looser
+coupling, but the flow is implicit and harder to debug.</li>
+<li><strong>Failure in the middle</strong>: persisted state (<code>PENDING_PAYMENT</code>) + a reconciler job
+(<code>PendingOrderReconciler</code>) asks the payment provider by idempotency key and completes or
+compensates. Every step must be <strong>idempotent</strong>, because the reconciler may repeat it.</li>
+</ul>
+</article></div></div>
+<footer><div class="wrap"><p><a href="../index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+<script src="../assets/mermaid.min.js"></script>
+<script>if(window.mermaid){mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"neutral"});mermaid.run({querySelector:"pre.mermaid"}).catch(function(e){console.warn(e)});}</script>
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

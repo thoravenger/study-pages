@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring System Design Lab 03 — Spring core &amp; IoC · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">Ready file · Spring System Design Lab · source: repo spring-system-design-lab (bot not identified)</p>
+<h1>Spring System Design Lab 03 — Spring core &amp; IoC</h1>
+<p class="meta">Converted from Markdown (GitHub repo file (thoravenger/spring-system-design-lab, docs/03-spring-core-ioc.md)), Dec 2026. Text unchanged.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>On this page</strong><ol><li><a href="#1-what-happens-in-springapplication-run">1. What happens in SpringApplication.run()</a></li><li><a href="#2-dependency-injection">2. Dependency injection</a></li><li><a href="#3-bean-lifecycle-get-api-concepts-beans-lifecycle">3. Bean lifecycle (GET /api/concepts/beans/lifecycle)</a></li><li><a href="#4-scopes">4. Scopes</a></li><li><a href="#5-configuration">5. Configuration</a></li><li><a href="#6-conditions">6. Conditions</a></li><li><a href="#7-writing-a-starter-io-springlab-starter-featureflags">7. Writing a starter (io.springlab.starter.featureflags)</a></li><li><a href="#8-aop-and-proxies">8. AOP and proxies</a></li><li><a href="#9-events">9. Events</a></li><li><a href="#10-spel">10. SpEL</a></li><li><a href="#11-spring-boot-4-specifics-you-will-meet">11. Spring Boot 4 specifics you will meet</a></li></ol></nav><article class="md-body"><h1 id="03-spring-core-ioc-container-beans-aop-auto-configuration">03 - Spring core: IoC container, beans, AOP, auto-configuration</h1>
+<h2 id="1-what-happens-in-springapplication-run">1. What happens in <code>SpringApplication.run()</code></h2>
+<ol>
+<li><strong>Environment</strong> is prepared: property sources (command line, env vars, <code>application.yml</code>,
+profile documents), then every <code>EnvironmentPostProcessor</code> runs (ours:
+<code>SpringLabEnvironmentPostProcessor</code> adds <code>app.instance.host</code> and a Snowflake node id).</li>
+<li>The <strong>ApplicationContext</strong> is created (servlet web context here).</li>
+<li><strong>Bean definitions</strong> are collected: <code>@ComponentScan</code> from the main class package, <code>@Bean</code>
+methods, <code>@Import</code>s, auto-configurations listed in
+<code>META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports</code> of every jar.
+Conditions (<code>@ConditionalOn...</code>) decide which definitions are kept.</li>
+<li><code>BeanFactoryPostProcessor</code>s modify definitions (placeholder resolution, our
+<code>DemoBeanFactoryPostProcessor</code>).</li>
+<li><code>BeanPostProcessor</code>s are created first, then all non-lazy <strong>singletons</strong>.</li>
+<li><code>SmartInitializingSingleton</code> callbacks, then <code>SmartLifecycle.start()</code> (embedded Tomcat starts
+here), <code>ApplicationStartedEvent</code>, <strong>runners</strong> (<code>ApplicationRunner</code>: our data seeders and the
+RAG ingestor, ordered by <code>@Order</code>), <code>ApplicationReadyEvent</code>.</li>
+</ol>
+<p>Run <code>mvn spring-boot:run -Ddebug</code> to print the <strong>condition evaluation report</strong>: for every
+auto-configuration, which conditions matched and why.</p>
+<h2 id="2-dependency-injection">2. Dependency injection</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Style</th>
+<th>Use</th>
+<th>Why</th>
+</tr>
+</thead><tbody><tr>
+<td>Constructor injection</td>
+<td>always for mandatory dependencies</td>
+<td>immutable <code>final</code> fields, impossible to forget a dependency, testable with <code>new</code></td>
+</tr>
+<tr>
+<td>Setter / method injection</td>
+<td>optional or re-configurable dependencies</td>
+<td>rare in application code</td>
+</tr>
+<tr>
+<td>Field injection (<code>@Autowired</code> on a field)</td>
+<td>never (forbidden by <code>ArchitectureTest</code>)</td>
+<td>hides dependencies, needs reflection in tests</td>
+</tr>
+</tbody></table></div>
+<p>A single constructor needs no <code>@Autowired</code>. With several constructors, annotate the one Spring
+must use (<code>SnowflakeIdGenerator</code>) or expose a static factory (<code>TokenBucketRateLimiter.withClock</code>).</p>
+<h3 id="choosing-among-several-candidates-qualifiersdemo">Choosing among several candidates (<code>QualifiersDemo</code>)</h3>
+<ol>
+<li>Qualifiers narrow candidates: <code>@Qualifier(&quot;sms&quot;)</code>, custom annotations meta-annotated with
+<code>@Qualifier</code> (<code>@Channel(PUSH)</code> - type-safe, refactoring-friendly).</li>
+<li><code>@Primary</code> wins among the rest.</li>
+<li><code>@Fallback</code> (6.2) candidates are only used when nothing else qualifies (<code>TextNormalizer.Basic</code>).</li>
+<li>The parameter name is matched against bean names.</li>
+<li>Still ambiguous -&gt; <code>NoUniqueBeanDefinitionException</code> at startup (fail fast, good).</li>
+</ol>
+<p>Collections: <code>List&lt;DiscountPolicy&gt;</code> (ordered by <code>@Order</code>), <code>Map&lt;String, AssignmentStrategy&gt;</code>
+(key = bean name), <code>ObjectProvider&lt;T&gt;</code> (lazy, optional, repeatable lookup).</p>
+<h2 id="3-bean-lifecycle-get-api-concepts-beans-lifecycle">3. Bean lifecycle (<code>GET /api/concepts/beans/lifecycle</code>)</h2>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>constructor -&gt; @Autowired fields/methods -&gt; property values -&gt; BeanNameAware -&gt; BeanFactoryAware
+ -&gt; [BPP before init: ApplicationContextAware, @PostConstruct] -&gt; afterPropertiesSet -&gt; init-method
+ -&gt; [BPP after init: AOP proxies created here] -&gt; ... all singletons ... -&gt; SmartInitializingSingleton
+ -&gt; SmartLifecycle.start
+shutdown: SmartLifecycle.stop -&gt; @PreDestroy -&gt; DisposableBean.destroy -&gt; destroy-method</code></pre></div>
+<p>Consequence: inside <code>@PostConstruct</code> the bean is still the raw object, not the proxy. Calling its
+own <code>@Transactional</code> method there is not transactional.</p>
+<h2 id="4-scopes">4. Scopes</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Scope</th>
+<th>Lifetime</th>
+<th>Note</th>
+</tr>
+</thead><tbody><tr>
+<td>singleton (default)</td>
+<td>container</td>
+<td>must be thread-safe (stateless services)</td>
+</tr>
+<tr>
+<td>prototype</td>
+<td>each lookup</td>
+<td>container does not call destroy callbacks</td>
+</tr>
+<tr>
+<td>request / session</td>
+<td>HTTP request / session</td>
+<td>inject through a <strong>scoped proxy</strong> (<code>@RequestScope</code> does it)</td>
+</tr>
+<tr>
+<td>application</td>
+<td>ServletContext</td>
+<td>rarely needed</td>
+</tr>
+<tr>
+<td>custom (thread, tenant...)</td>
+<td>your <code>Scope</code> implementation</td>
+<td></td>
+</tr>
+</tbody></table></div>
+<p>Prototype-in-singleton pitfall and fixes: <code>ObjectProvider</code>, <code>@Lookup</code>, scoped proxy (<code>ScopesDemo</code>).</p>
+<h2 id="5-configuration">5. Configuration</h2>
+<ul>
+<li><strong><code>@Configuration(proxyBeanMethods = false)</code></strong> (lite mode) everywhere here: @Bean methods are
+not CGLIB-intercepted, faster startup; wire beans through method parameters. Use full mode only
+if @Bean methods call each other.</li>
+<li><strong><code>static @Bean</code></strong> for <code>BeanPostProcessor</code> / <code>BeanFactoryPostProcessor</code>.</li>
+<li><strong><code>@ConfigurationProperties</code> records</strong> (<code>AiProperties</code>, <code>HelpdeskProperties</code>,
+<code>SecurityProperties</code>): immutable, <code>@DefaultValue</code>, <code>@Validated</code> (fail at startup on bad config),
+relaxed binding (<code>APP_AI_DEFAULTPROVIDER</code> = <code>app.ai.default-provider</code>), IDE auto-completion
+through <code>spring-boot-configuration-processor</code>. Found by <code>@ConfigurationPropertiesScan</code>.</li>
+<li><strong><code>@Value</code></strong> for single values in leaf components (<code>@Value(&quot;${app.id.node-id:1}&quot;)</code>).</li>
+<li><strong>Profiles</strong> as YAML documents (<code>spring.config.activate.on-profile</code>) and <strong>profile groups</strong>
+(<code>spring.profiles.group.docker</code>).</li>
+<li><strong>Programmatic registration (Spring 7)</strong>: <code>BeanRegistrar</code> + <code>@Import</code> (<code>GreetingBeanRegistrar</code>):
+loops and if/else instead of annotations, AOT-friendly.</li>
+</ul>
+<h2 id="6-conditions">6. Conditions</h2>
+<p><code>@ConditionalOnProperty</code> / <code>@ConditionalOnBooleanProperty</code> (3.5+), <code>@ConditionalOnClass</code>,
+<code>@ConditionalOnMissingBean</code> (auto-configurations only!), <code>@ConditionalOnExpression</code>,
+<code>@ConditionalOnThreading</code> (3.2+), <code>@ConditionalOnJava</code>, composite conditions
+(<code>AnyNestedCondition</code>, <code>AllNestedConditions</code>, <code>NoneNestedConditions</code> - see <code>FakeProviderConfig</code>),
+custom <code>SpringBootCondition</code> (<code>OnLinuxCondition</code>, <code>OnFeatureFlagCondition</code>).
+They are evaluated <strong>while definitions are registered</strong> - startup decisions, not runtime toggles.</p>
+<h2 id="7-writing-a-starter-io-springlab-starter-featureflags">7. Writing a starter (<code>io.springlab.starter.featureflags</code>)</h2>
+<ol>
+<li><code>@AutoConfiguration</code> class with <code>@ConditionalOnMissingBean</code> defaults (the app can override).</li>
+<li><code>@ConfigurationProperties</code> (<code>springlab.feature-flags.*</code>).</li>
+<li>Register the class in
+<code>META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports</code>
+(before Boot 2.7: <code>spring.factories</code> key <code>EnableAutoConfiguration</code>).</li>
+<li>Optional integrations behind <code>@ConditionalOnClass(name = &quot;...&quot;)</code> (the actuator endpoint).</li>
+<li>A custom condition annotation (<code>@ConditionalOnFeatureFlag</code>).</li>
+<li>Tests with <code>ApplicationContextRunner</code> (<code>FeatureFlagsAutoConfigurationTest</code>).</li>
+</ol>
+<h2 id="8-aop-and-proxies">8. AOP and proxies</h2>
+<p>Spring AOP creates a <strong>proxy</strong> around a bean (CGLIB subclass by default in Boot) when an advisor
+applies: <code>@Transactional</code>, <code>@Cacheable</code>, <code>@Async</code>, <code>@Retryable</code>, <code>@ConcurrencyLimit</code>,
+<code>@PreAuthorize</code>, <code>@Observed</code>, and our aspects (<code>PerformanceLoggingAspect</code>, <code>AuditAspect</code>,
+<code>IdempotencyAspect</code>).</p>
+<div class="cv-diagram"><pre class="mermaid">flowchart LR
+    caller --&gt; proxy[CGLIB proxy] --&gt; a1[Audit advice] --&gt; a2[Transaction advice] --&gt; target[target bean]
+    target -. &quot;this.other() (self-invocation)&quot; .-&gt; target</pre></div>
+<ul>
+<li><strong>Self-invocation</strong>: <code>this.method()</code> bypasses the proxy, so annotations on <code>method</code> are ignored
+(<code>TransactionPropagationLab</code> scenario <code>self-invocation</code>, <code>TransferService.deposit</code> comment).
+Fixes: move the method to another bean, inject <code>ObjectProvider&lt;Self&gt;</code>, use
+<code>TransactionTemplate</code>.</li>
+<li>Only <strong>public</strong> (Spring 6: also protected/package-private with CGLIB) <strong>non-final</strong> methods
+can be advised; <code>private</code> and <code>final</code> methods never are.</li>
+<li><strong>Ordering</strong>: <code>@Order</code> on aspects (<code>AuditAspect</code> = 0 runs outside the transaction; the
+transaction interceptor has the lowest precedence by default). When two cross-cutting concerns
+must have a fixed order, put them on <strong>different beans</strong> (<code>FxRateService</code> caches,
+<code>FxRateFetcher</code> retries).</li>
+<li>Pointcut expressions: <code>@annotation(idempotent)</code> binds the annotation instance as an advice
+parameter; <code>within(com.springlab..*Service)</code> targets layers.</li>
+</ul>
+<h2 id="9-events">9. Events</h2>
+<ul>
+<li>Publish any object: <code>ApplicationEventPublisher.publishEvent(record)</code>; aggregates register
+events and Spring Data publishes them on <code>save()</code>.</li>
+<li><code>@EventListener</code> (sync, same thread and transaction), <code>@Async @EventListener</code>,
+<code>@EventListener(condition = &quot;#event.important()&quot;)</code>, listeners returning a new event (chaining),
+<code>@TransactionalEventListener(phase = AFTER_COMMIT | BEFORE_COMMIT | AFTER_ROLLBACK | AFTER_COMPLETION, fallbackExecution = ...)</code>. Lab: <code>POST /api/concepts/events</code>.</li>
+</ul>
+<h2 id="10-spel">10. SpEL</h2>
+<p>Used by <code>@Value(&quot;#{...}&quot;)</code>, <code>@PreAuthorize(&quot;@accountSecurity.isOwner(#id, authentication)&quot;)</code>,
+<code>@Cacheable(key = &quot;#base + &#39;:&#39; + #quote&quot;)</code>, <code>@Audited(target = &quot;#command.reference()&quot;)</code>,
+<code>@EventListener(condition = ...)</code>. Never evaluate user input with <code>StandardEvaluationContext</code>
+(type references = remote code execution); <code>SimpleEvaluationContext</code> + a length limit is the safe
+choice (<code>SpelLab</code>).</p>
+<h2 id="11-spring-boot-4-specifics-you-will-meet">11. Spring Boot 4 specifics you will meet</h2>
+<ul>
+<li>Modular auto-configuration jars and &quot;technology starters&quot; (<code>spring-boot-starter-webmvc</code>,
+<code>-restclient</code>, <code>-flyway</code>, <code>-aspectj</code>, <code>-opentelemetry</code>) plus matching test starters.</li>
+<li><code>EnvironmentPostProcessor</code> moved to <code>org.springframework.boot</code>; register it in
+<code>META-INF/spring.factories</code>.</li>
+<li>Jackson 3 (<code>tools.jackson.databind.json.JsonMapper</code>, immutable; annotations stay in
+<code>com.fasterxml.jackson.annotation</code>).</li>
+<li>JSpecify nullness (<code>@NullMarked</code> package-info in every production package of this project;
+test code is left unannotated on purpose).</li>
+</ul>
+</article></div></div>
+<footer><div class="wrap"><p><a href="../index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+<script src="../assets/mermaid.min.js"></script>
+<script>if(window.mermaid){mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"neutral"});mermaid.run({querySelector:"pre.mermaid"}).catch(function(e){console.warn(e)});}</script>
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Last Night Before the Interview — Rapid Revision One-Pager — Interview Essentials · Study Hub</title>
+<meta name="description" content="Rapid revision one-pager for the night before a senior Java / AI / FDE interview.">
+<link rel="stylesheet" href="assets/ie.css">
+</head>
+<body>
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../index.html">⌂ Study Hub</a> / <a href="index.html">Interview Essentials</a></p>
+<p class="kicker">Interview Essentials · Rapid revision</p>
+<h1>Last Night Before the Interview — Rapid Revision One-Pager</h1>
+<p class="lede">30 minute mein poora revise. Naya kuch nahi — sirf woh points jo pakke pooche jaate hain, aur coding templates jo haath mein hone chahiye.</p>
+<p class="meta">Written 1 Dec 2026 for the Study Hub · Version numbers are linked to official docs at the bottom.</p>
+</div></header>
+<div class="wrap layout">
+<main>
+
+<h2 id="java">Java (5 min)</h2>
+<ul><li><b>HashMap</b>: array of buckets, hash → index, collision → list → tree (Java 8+, bin size ≥ 8 and table ≥ 64), resize at load factor 0.75. <code>equals</code>/<code>hashCode</code> contract.</li><li><b>ConcurrentHashMap</b>: CAS + per-bin locking, no null keys/values, atomic <code>compute/merge</code>.</li><li><b>JMM</b>: happens-before; <code>volatile</code> = visibility + ordering, not atomicity; <code>synchronized</code> = mutual exclusion + visibility.</li><li><b>GC</b>: G1 default (region-based, pause-time goal); ZGC for very low pauses on large heaps; tune only after GC logs.</li><li><b>Virtual threads</b>: I/O-bound concurrency, don't pool, limit with Semaphore, JDK 24 removed <code>synchronized</code> pinning.</li><li><b>CompletableFuture</b>: own executor, thenCompose vs thenApply, exceptionally/handle, orTimeout.</li><li>Records, sealed classes, pattern matching for switch — modern Java ka "clean domain model" answer.</li></ul>
+
+<h2 id="spring">Spring Boot (5 min)</h2>
+<ul><li><code>@Transactional</code>: proxy-based → self-invocation pe kaam nahi; default rollback sirf RuntimeException/Error pe; default propagation REQUIRED; REQUIRES_NEW naya txn (outer suspend).</li><li>Bean scopes, lifecycle (<code>@PostConstruct</code>), constructor injection prefer.</li><li>Request path: Tomcat thread → DispatcherServlet → filters/interceptors → controller → service → repo; Hikari pool size = DB concurrency limit.</li><li>Security: stateless JWT validation (signature, exp, aud), OAuth2 resource server; secrets vault mein.</li><li>Resilience: timeouts everywhere, retries with backoff+jitter only on transient errors, circuit breaker; Spring Framework 7 mein <code>@Retryable</code>/<code>@ConcurrencyLimit</code> built-in.</li><li>Spring Boot 4 (Nov 2025): Spring Framework 7, Java 17+ baseline, Jakarta EE 11, modularised jars, API versioning support.</li></ul>
+
+<h2 id="data">Kafka + DB (5 min)</h2>
+<ul><li>Order sirf partition mein; key = entity id. Idempotent producer default (Kafka 3.0+), acks=all + min.insync.replicas=2 (RF=3).</li><li>At-least-once + idempotent consumer = effectively once; EOS sirf Kafka→Kafka.</li><li>Rebalance: commit on revoke, cooperative/KIP-848 (<code>group.protocol=consumer</code>, Kafka 4.0), static membership. Kafka 4.0 = KRaft only.</li><li>Outbox for DB+event atomicity; DLT for poison messages.</li><li>PostgreSQL default Read Committed; RR/Serializable pe 40001 retry. Overdraft: conditional UPDATE. Queue: FOR UPDATE SKIP LOCKED.</li><li>Index: leftmost prefix, equality then range; EXPLAIN ANALYZE; keyset pagination; N+1 → fetch join/EntityGraph.</li></ul>
+
+<h2 id="sd">System design answer structure (45 min)</h2>
+<div class="tw"><table><thead><tr><th>Min</th><th>Step</th><th>Must say</th></tr></thead><tbody><tr><td>0–5</td><td>Requirements</td><td>Functional + non-functional (scale, latency, consistency, availability), out of scope</td></tr><tr><td>5–10</td><td>Estimation</td><td>QPS (avg/peak), storage/day, bandwidth — round numbers, show math</td></tr><tr><td>10–15</td><td>API + data model</td><td>Endpoints with idempotency key; entities; DB choice with reason</td></tr><tr><td>15–30</td><td>High-level design</td><td>Diagram: clients → LB/gateway → services → cache/DB/queue; walk one request</td></tr><tr><td>30–40</td><td>Deep dive</td><td>Bottleneck, hot keys, consistency, failure handling, retries, ordering</td></tr><tr><td>40–45</td><td>Wrap-up</td><td>Trade-offs taken, monitoring/SLOs, what you'd do next</td></tr></tbody></table></div>
+<p>Detail: <a href="../system-design-hinglish-site/chapters/03-framework.html">Ch 3 — framework</a> · <a href="../system-design-hinglish-site/library/system-design/system-design-decision-sheet.html">Decision sheet</a>.</p>
+
+<h2 id="coding">Coding round — pattern templates (Java)</h2>
+<div class="tw"><table><thead><tr><th>Signal in question</th><th>Pattern</th></tr></thead><tbody><tr><td>Subarray/substring with condition, contiguous</td><td>Sliding window</td></tr><tr><td>Sorted array, pair/triplet</td><td>Two pointers</td></tr><tr><td>"Minimum/maximum value such that…" monotonic</td><td>Binary search on answer</td></tr><tr><td>Top-k / k-th largest / merge k</td><td>Heap (PriorityQueue)</td></tr><tr><td>Grid / shortest steps unweighted</td><td>BFS</td></tr><tr><td>Dependencies / ordering</td><td>Topological sort (Kahn)</td></tr><tr><td>Connected groups, dynamic merging</td><td>Union-Find</td></tr><tr><td>Choices with overlapping subproblems</td><td>DP (memo → table)</td></tr><tr><td>Next greater/smaller</td><td>Monotonic stack</td></tr></tbody></table></div>
+<pre><code class="language-java">// Sliding window: longest substring without repeating chars
+int longest(String s) {
+    Map&lt;Character, Integer&gt; last = new HashMap&lt;&gt;();
+    int best = 0;
+    for (int l = 0, r = 0; r &lt; s.length(); r++) {
+        Integer prev = last.put(s.charAt(r), r);
+        if (prev != null &amp;&amp; prev &gt;= l) l = prev + 1;
+        best = Math.max(best, r - l + 1);
+    }
+    return best;
+}
+
+// Binary search on answer: smallest x in [lo, hi] where ok(x) is true (ok is monotonic)
+int firstTrue(int lo, int hi, IntPredicate ok) {
+    while (lo &lt; hi) {
+        int mid = lo + (hi - lo) / 2;       // avoids overflow
+        if (ok.test(mid)) hi = mid; else lo = mid + 1;
+    }
+    return lo;
+}
+
+// Top-k frequent with a min-heap of size k: O(n log k)
+List&lt;Integer&gt; topK(int[] nums, int k) {
+    Map&lt;Integer, Integer&gt; freq = new HashMap&lt;&gt;();
+    for (int n : nums) freq.merge(n, 1, Integer::sum);
+    PriorityQueue&lt;Map.Entry&lt;Integer, Integer&gt;&gt; pq = new PriorityQueue&lt;&gt;(Map.Entry.comparingByValue());
+    for (var e : freq.entrySet()) { pq.offer(e); if (pq.size() &gt; k) pq.poll(); }
+    List&lt;Integer&gt; out = new ArrayList&lt;&gt;();
+    while (!pq.isEmpty()) out.add(pq.poll().getKey());
+    return out;
+}
+
+// Topological sort (Kahn): returns empty list if there is a cycle
+List&lt;Integer&gt; topo(int n, int[][] edges) {
+    List&lt;List&lt;Integer&gt;&gt; g = new ArrayList&lt;&gt;(); int[] indeg = new int[n];
+    for (int i = 0; i &lt; n; i++) g.add(new ArrayList&lt;&gt;());
+    for (int[] e : edges) { g.get(e[0]).add(e[1]); indeg[e[1]]++; }
+    Deque&lt;Integer&gt; q = new ArrayDeque&lt;&gt;();
+    for (int i = 0; i &lt; n; i++) if (indeg[i] == 0) q.add(i);
+    List&lt;Integer&gt; order = new ArrayList&lt;&gt;();
+    while (!q.isEmpty()) { int u = q.poll(); order.add(u); for (int v : g.get(u)) if (--indeg[v] == 0) q.add(v); }
+    return order.size() == n ? order : List.of();
+}
+
+// Union-Find with path compression + union by size
+int[] parent, size;
+int find(int x) { return parent[x] == x ? x : (parent[x] = find(parent[x])); }
+boolean union(int a, int b) {
+    int ra = find(a), rb = find(b); if (ra == rb) return false;
+    if (size[ra] &lt; size[rb]) { int t = ra; ra = rb; rb = t; }
+    parent[rb] = ra; size[ra] += size[rb]; return true;
+}</code></pre>
+<div class="box tip"><b>Coding round communication</b><ol><li>Question repeat + examples + edge cases (empty, duplicates, overflow).</li><li>Brute force bolo + complexity, phir optimise.</li><li>Code karte hue bolte raho; variable names clear.</li><li>Dry run ek example pe, phir edge cases; complexity final.</li></ol></div>
+
+<h2 id="ai">AI Engineer (3 min)</h2>
+<ul><li>RAG failures: retrieval (chunking, hybrid search, filters, rerank) vs generation (grounding prompt, citations).</li><li>Evals: golden set, recall@k, faithfulness, CI regression gate; online escalation/thumbs.</li><li>Agents: workflow first; max steps, allow-listed idempotent tools, approval for writes, audit log.</li><li>Security: prompt injection = treat retrieved/tool text as data; authZ at retrieval.</li><li>Spring AI: ChatClient, QuestionAnswerAdvisor, @Tool, entity(); MCP for standard tool access.</li></ul>
+
+<h2 id="behav">Behavioural (2 min)</h2>
+<ul><li>Tell-me-about-yourself: present → past → why this role, 90 sec.</li><li>Har story: decision + trade-off + real number + learning, 2 min.</li><li>"I" for actions, "we" for team credit. No blame, no invented numbers.</li><li>2–3 sawaal panel ke liye ready.</li></ul>
+
+<h2 id="day">Interview day checklist</h2>
+<ul class="check">
+<li>Laptop charged, internet backup (hotspot), headphones, quiet room, IDE/whiteboard tool tested.</li>
+<li>Resume + story matrix + JD side mein khule.</li>
+<li>Paani, 10 min pehle join.</li>
+<li>Har round ke baad 3 lines note: kya poocha, kya achha gaya, kya improve.</li>
+<li>Raat ko naya topic mat shuru karo — sirf ye page aur apni stories. Neend &gt; last-minute cramming.</li>
+</ul>
+<h2 id="related">Related pages in this hub</h2><ul class="related"><li><a href="30-day-revision-plan.html">30-day revision plan</a></li><li><a href="behavioral-leadership-star.html">Behavioural & leadership</a></li><li><a href="../system-design-hinglish-site/library/java-dsa/dsa-80-questions-by-pattern.html">80 DSA Interview Questions by Pattern</a></li></ul><h2 id="sources">Official sources</h2><ol class="sources"><li><a href="https://openjdk.org/jeps/491" target="_blank" rel="noopener">JEP 491 (JDK 24)</a></li><li><a href="https://kafka.apache.org/40/operations/consumer-rebalance-protocol/" target="_blank" rel="noopener">Kafka 4.0 — Consumer Rebalance Protocol</a></li><li><a href="https://spring.io/blog/2025/11/20/spring-boot-4-0-0-available-now/" target="_blank" rel="noopener">Spring Boot 4.0.0 release (20 Nov 2025)</a></li><li><a href="https://www.postgresql.org/docs/current/transaction-iso.html" target="_blank" rel="noopener">PostgreSQL — Transaction Isolation</a></li><li><a href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/HashMap.html" target="_blank" rel="noopener">JDK 21 API — HashMap</a></li></ol>
+</main>
+<nav class="toc" aria-label="On this page"><b>Is page par</b><ol><li><a href="#java">Java (5 min)</a></li><li><a href="#spring">Spring Boot (5 min)</a></li><li><a href="#data">Kafka + DB (5 min)</a></li><li><a href="#sd">System design answer structure (45 min)</a></li><li><a href="#coding">Coding round — pattern templates (Java)</a></li><li><a href="#ai">AI Engineer (3 min)</a></li><li><a href="#behav">Behavioural (2 min)</a></li><li><a href="#day">Interview day checklist</a></li><li><a href="#related">Related pages</a></li><li><a href="#sources">Official sources</a></li></ol></nav>
+</div>
+<footer><div class="wrap"><p><a href="index.html">← All Interview Essentials</a> · <a href="../index.html">⌂ Study Hub</a></p></div></footer>
+<!-- study-hub-kit --><script src="../_hub/kit.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring System Design Lab 01 — Architecture (HLD) · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">Ready file · Spring System Design Lab · source: repo spring-system-design-lab (bot not identified)</p>
+<h1>Spring System Design Lab 01 — Architecture (HLD)</h1>
+<p class="meta">Converted from Markdown (GitHub repo file (thoravenger/spring-system-design-lab, docs/01-architecture-hld.md)), Dec 2026. Text unchanged.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>On this page</strong><ol><li><a href="#1-style-a-modular-monolith">1. Style: a modular monolith</a></li><li><a href="#2-request-lifecycle">2. Request lifecycle</a></li><li><a href="#3-key-flows">3. Key flows</a></li><li><a href="#4-data-architecture">4. Data architecture</a></li><li><a href="#5-consistency-model">5. Consistency model</a></li><li><a href="#6-scalability">6. Scalability</a></li><li><a href="#7-non-functional-requirements-and-where-they-are-handled">7. Non-functional requirements and where they are handled</a></li></ol></nav><article class="md-body"><h1 id="01-architecture-hld">01 - Architecture (HLD)</h1>
+<h2 id="1-style-a-modular-monolith">1. Style: a modular monolith</h2>
+<p>One deployable Spring Boot application, one database, but <strong>strict module boundaries</strong>:</p>
+<div class="cv-diagram"><pre class="mermaid">flowchart TB
+    subgraph app[Spring Boot application]
+        direction TB
+        ai[ai&lt;br/&gt;LLM analysis, RAG, chat] --&gt; commerce
+        ai --&gt; banking
+        ai --&gt; helpdesk
+        concepts[concepts&lt;br/&gt;runnable labs] -.-&gt; commerce
+        commerce[commerce&lt;br/&gt;catalog, inventory, orders, payments] --&gt; shared
+        banking[banking&lt;br/&gt;accounts, ledger, transfers] --&gt; shared
+        helpdesk[helpdesk&lt;br/&gt;tickets, assignment, SLA] --&gt; shared
+        platform[platform&lt;br/&gt;security, cache, async, web] --&gt; shared
+        shared[shared kernel&lt;br/&gt;Money, errors, outbox, idempotency, locks]
+    end
+    app --&gt; db[(PostgreSQL / H2)]
+    app -. redis profile .-&gt; redis[(Redis)]
+    app -. kafka profile .-&gt; kafka[[Kafka]]
+    app -. AI providers .-&gt; llm((OpenAI / Anthropic / Ollama))</pre></div>
+<p>Rules (enforced by <code>ArchitectureTest</code> with ArchUnit):</p>
+<ul>
+<li><code>shared</code> depends on nothing; <code>platform</code> depends only on <code>shared</code>.</li>
+<li><code>commerce</code>, <code>banking</code>, <code>helpdesk</code> never import each other. They react to each other through
+<strong>events</strong> (in-process Spring events, and the transactional outbox for durable integration).</li>
+<li><code>ai</code> is a downstream consumer: it may read the business modules through their <strong>services</strong>
+(never their repositories); no business module knows that <code>ai</code> exists.</li>
+<li>No package cycles, neither between modules nor between feature packages inside a module.</li>
+</ul>
+<p><strong>Why not microservices?</strong> Microservices solve an <em>organisational</em> problem (many teams deploying
+independently) at the price of network failures, distributed transactions, eventual consistency
+everywhere and a heavy platform. A modular monolith keeps local ACID transactions and simple
+operations while preparing the split: modules already communicate through events and own their
+tables, so a module can later become a service by replacing in-process calls with HTTP/Kafka.
+See <a href="ssdl-adr.html#adr-0001-modular-monolith">ADR-0001</a>.</p>
+<h2 id="2-request-lifecycle">2. Request lifecycle</h2>
+<div class="cv-diagram"><pre class="mermaid">sequenceDiagram
+    participant C as Client
+    participant F as Filters (correlation id, security)
+    participant I as Interceptors (rate limit)
+    participant Ctl as Controller
+    participant A as AOP proxies (idempotency, audit, tx, cache)
+    participant S as Service / domain
+    participant DB as Database
+    C-&gt;&gt;F: HTTP request (virtual thread)
+    F-&gt;&gt;F: X-Correlation-Id -&gt; MDC, JWT -&gt; SecurityContext
+    F-&gt;&gt;I: authorized by URL rules
+    I-&gt;&gt;Ctl: token bucket ok? (else 429 + Retry-After)
+    Ctl-&gt;&gt;Ctl: Bean Validation (else 400 ProblemDetail)
+    Ctl-&gt;&gt;A: @PreAuthorize, @Idempotent ...
+    A-&gt;&gt;S: @Transactional begins
+    S-&gt;&gt;DB: SQL (Hibernate / JdbcClient)
+    S--&gt;&gt;A: result + domain events
+    A--&gt;&gt;Ctl: commit (BEFORE_COMMIT listeners write the outbox)
+    Ctl--&gt;&gt;C: JSON (or ProblemDetail via GlobalExceptionHandler)</pre></div>
+<p>Every request runs on a <strong>virtual thread</strong> (<code>spring.threads.virtual.enabled=true</code>): blocking JDBC
+or HTTP calls do not hold an OS thread, so the real concurrency limits are the resources: the
+Hikari pool (20 connections), <code>@ConcurrencyLimit</code>, rate limits.</p>
+<h2 id="3-key-flows">3. Key flows</h2>
+<h3 id="3-1-place-an-order-orchestrated-saga">3.1 Place an order - orchestrated saga</h3>
+<div class="cv-diagram"><pre class="mermaid">sequenceDiagram
+    participant API as OrderController
+    participant Saga as PlaceOrderSaga
+    participant CreateStep as OrderCreationStep (tx 1)
+    participant Pay as PaymentService (no tx)
+    participant Done as OrderCompletionStep (tx 2)
+    API-&gt;&gt;Saga: place(command) [Idempotency-Key checked by aspect]
+    Saga-&gt;&gt;Saga: validator chain (products exist, single currency, pending limit)
+    Saga-&gt;&gt;CreateStep: price (PricingEngine), reserve stock (atomic UPDATE), save order PENDING_PAYMENT
+    Note over CreateStep: @Retryable on optimistic-lock conflicts, OUTSIDE the transaction
+    CreateStep--&gt;&gt;Saga: order id (Snowflake)
+    Saga-&gt;&gt;Pay: charge (gateway strategy, RetryTemplate + circuit breaker)
+    alt approved
+        Saga-&gt;&gt;Done: confirmPayment: PAID, commit reservation, save Payment
+    else declined / provider down
+        Saga-&gt;&gt;Done: compensate: release reservation, PAYMENT_FAILED
+    end
+    Done--&gt;&gt;API: OrderResponse (201)
+    Note over Done: OrderPlaced/OrderPaid -&gt; outbox (same tx) -&gt; relay -&gt; Kafka</pre></div>
+<p>Why the payment call sits <strong>between</strong> two short transactions: a remote call inside a DB
+transaction keeps row locks and a connection for the duration of the call (seconds when the
+provider is slow). If the process dies between the steps, <code>PendingOrderReconciler</code> finds orders
+stuck in <code>PENDING_PAYMENT</code> and resolves them - the saga&#39;s safety net.</p>
+<h3 id="3-2-money-transfer-pessimistic-locking-and-double-entry">3.2 Money transfer - pessimistic locking and double entry</h3>
+<ol>
+<li><code>TransferService</code> (no transaction): idempotency by business reference, currency lookup, FX
+quote <strong>outside</strong> the transaction (cache -&gt; retry -&gt; fallback rates).</li>
+<li><code>TransferExecutor</code> (<code>READ_COMMITTED</code>, <code>timeout = 5</code>): <code>SELECT ... FOR UPDATE</code> on both accounts
+<strong>in id order</strong> (prevents deadlocks), daily limit check, debit/credit, ledger entries, outbox
+event. Insufficient funds -&gt; the FAILED transfer row is still committed (<code>noRollbackFor</code>).</li>
+<li>Invariant: per currency, sum(credits) = sum(debits) across the whole ledger
+(<code>LedgerService.imbalanceByCurrency()</code>, checked by <code>BankingIT</code>).</li>
+</ol>
+<h3 id="3-3-ticket-lifecycle-state-machine-scheduled-escalation">3.3 Ticket lifecycle - state machine + scheduled escalation</h3>
+<p><code>Ticket</code> delegates every action to a sealed <code>TicketState</code> record; illegal actions throw
+<code>InvalidStateTransitionException</code> (HTTP 409). <code>SlaMonitor</code> runs every minute under a JDBC lease
+lock (only one instance works even with N replicas) and pushes overdue tickets through an
+escalation <strong>chain of responsibility</strong> (notify agent -&gt; raise priority -&gt; reassign to senior -&gt;
+alert manager).</p>
+<h2 id="4-data-architecture">4. Data architecture</h2>
+<ul>
+<li><strong>Database per module, physically one schema</strong>: tables are owned by one module; no foreign keys
+or joins across modules (references by id only, e.g. <code>order_lines.product_id</code>).</li>
+<li><strong>Write model</strong>: JPA aggregates (<code>Order</code> + <code>OrderLine</code>, <code>Ticket</code> + <code>TicketComment</code>).</li>
+<li><strong>Read model (CQRS-lite)</strong>: reports use <code>JdbcClient</code> with SQL aggregates and window functions
+(<code>OrderQueryService</code>, <code>StatementService</code>); at scale they could move to a replica or a search
+engine fed by events. <code>ReadReplicaRoutingConfig</code> shows routing read-only transactions to a
+replica with <code>LazyConnectionDataSourceProxy</code>.</li>
+<li><strong>Ids</strong>: database sequences with <code>allocationSize = 50</code> (batched id allocation) for most
+entities; <strong>Snowflake ids</strong> for orders (generated without a DB round-trip, time-sortable, safe to
+expose); UUIDs for outbox events.</li>
+<li><strong>Schema evolution</strong>: Flyway versioned migrations; Hibernate only <em>validates</em>. Expand/contract
+for zero-downtime changes: add column (nullable) -&gt; deploy code writing both -&gt; backfill -&gt;
+switch reads -&gt; drop old column in a later release.</li>
+</ul>
+<h2 id="5-consistency-model">5. Consistency model</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Inside a module</th>
+<th>Between modules</th>
+<th>With the outside world</th>
+</tr>
+</thead><tbody><tr>
+<td>ACID transactions, row locks</td>
+<td>events after commit (eventually consistent)</td>
+<td>outbox + idempotent consumers, sagas</td>
+</tr>
+</tbody></table></div>
+<p>CAP/PACELC in practice: the database is the single source of truth (CP for writes). Caches and
+read models are eventually consistent (fast reads, bounded staleness via TTLs and invalidation
+messages). Kafka consumers see events <em>at least once</em> - the inbox (<code>processed_events</code>) makes
+processing effectively once.</p>
+<h2 id="6-scalability">6. Scalability</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Concern</th>
+<th>Mechanism in this project</th>
+<th>Next step at scale</th>
+</tr>
+</thead><tbody><tr>
+<td>CPU/threads</td>
+<td>virtual threads, stateless instances</td>
+<td>horizontal scaling behind a load balancer</td>
+</tr>
+<tr>
+<td>Sessions</td>
+<td>none: JWT bearer tokens</td>
+<td>key rotation via JWKS (asymmetric keys)</td>
+</tr>
+<tr>
+<td>Reads</td>
+<td>Caffeine L1 + Redis L2, read replica routing</td>
+<td>CDN for public catalog, search index</td>
+</tr>
+<tr>
+<td>Writes</td>
+<td>short transactions, atomic updates, batching (<code>jdbc.batch_size</code>)</td>
+<td>partitioning/sharding (consistent hashing lab)</td>
+</tr>
+<tr>
+<td>Background jobs</td>
+<td>lease lock so one instance runs each job</td>
+<td>dedicated worker deployment, Kafka partitions</td>
+</tr>
+<tr>
+<td>Hot spots</td>
+<td>rate limiting per user/IP, <code>@ConcurrencyLimit</code> on LLM calls</td>
+<td>queue-based load levelling</td>
+</tr>
+<tr>
+<td>Integration</td>
+<td>outbox -&gt; Kafka with keys = aggregate id (ordering per aggregate)</td>
+<td>consumer groups per bounded context</td>
+</tr>
+</tbody></table></div>
+<h2 id="7-non-functional-requirements-and-where-they-are-handled">7. Non-functional requirements and where they are handled</h2>
+<ul>
+<li><strong>Availability</strong>: graceful shutdown, liveness/readiness probes, circuit breakers + fallbacks
+(FX rates, LLM heuristics), timeouts on every remote call.</li>
+<li><strong>Security</strong>: stateless JWT, method security, ownership checks (<code>AccountSecurity</code>,
+<code>@PostAuthorize</code>), rate limits, ProblemDetail without stack traces, SpEL/prompt-injection hygiene.</li>
+<li><strong>Observability</strong>: correlation id in every log line, Micrometer metrics (<code>ai.llm.calls</code>,
+<code>ai.tokens</code>, <code>outbox.backlog</code>, <code>@Observed</code> business timers), traces via OpenTelemetry.</li>
+<li><strong>Evolvability</strong>: API versioning, ADRs, ArchUnit rules, feature flags.</li>
+</ul>
+</article></div></div>
+<footer><div class="wrap"><p><a href="../index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+<script src="../assets/mermaid.min.js"></script>
+<script>if(window.mermaid){mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"neutral"});mermaid.run({querySelector:"pre.mermaid"}).catch(function(e){console.warn(e)});}</script>
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

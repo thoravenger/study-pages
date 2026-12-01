@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlowScope — Design · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">Ready file · FlowScope · source: Old · My Thinking</p>
+<h1>FlowScope — Design</h1>
+<p class="meta">Converted from Markdown (box: flowscope/docs/DESIGN.md), Dec 2026. Text unchanged.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>On this page</strong><ol><li><a href="#1-architecture">1. Architecture</a></li><li><a href="#2-data-model">2. Data model</a></li><li><a href="#3-calculations">3. Calculations</a></li><li><a href="#4-detection-rules-diagnose-py">4. Detection rules (diagnose.py)</a></li><li><a href="#5-kafka-lag-three-sources">5. Kafka lag — three sources</a></li><li><a href="#6-api">6. API</a></li><li><a href="#7-ui">7. UI</a></li><li><a href="#8-low-overhead-async-ingest-hour-wise-records-what-s-wrong-now-phase-2">8. Low overhead, async ingest, hour-wise records, &quot;what&#39;s wrong now&quot; (phase 2)</a></li><li><a href="#9-limitations-measured-or-known">9. Limitations (measured or known)</a></li><li><a href="#10-roadmap">10. Roadmap</a></li><li><a href="#11-per-client-config-and-the-mcp-server">11. Per-client config and the MCP server</a></li></ol></nav><article class="md-body"><h1 id="flowscope-design">flowscope — design</h1>
+<p>flowscope answers four questions about a running Spring Boot service, fast:</p>
+<ol>
+<li><strong>How long does each API take?</strong> p50 / p95 / p99, error rate, throughput per endpoint.</li>
+<li><strong>Where inside a request does the time go?</strong> DB vs code vs Kafka vs downstream, per request and on average,
+down to the method and the SQL statement.</li>
+<li><strong>Is Kafka keeping up?</strong> produced vs consumed per topic, consumer lag, produce→consume delay.</li>
+<li><strong>What is wrong and where is it in the code?</strong> rule-based findings linked to <code>file:line</code> and callers
+through codegraph, with a fix suggestion and a paste-ready prompt for a coding agent.</li>
+</ol>
+<p>It is an MVP built and validated against <code>thoravenger/shree-anandam-storefront</code> (Spring Boot 4.1, Java 21,
+PostgreSQL 17). Everything runs on one box; nothing is sent to an external service.</p>
+<h2 id="1-architecture">1. Architecture</h2>
+<div class="cv-diagram"><pre class="mermaid">flowchart LR
+  subgraph App[&quot;Storefront JVM (unchanged jar + local-clone demo extras)&quot;]
+    A[Spring MVC / JPA / JDBC / Kafka / @Async] --&gt;|bytecode instrumentation| AG[OpenTelemetry Java agent 2.33.1&lt;br/&gt;-javaagent, agent/otel.properties]
+  end
+  AG --&gt;|OTLP/HTTP protobuf&lt;br/&gt;/v1/traces /v1/metrics| R
+  subgraph FS[&quot;flowscope (Python, FastAPI, :4318)&quot;]
+    R[otlp.py decode] --&gt; S[(SQLite&lt;br/&gt;spans, metrics, marks)]
+    S --&gt; AN[analysis.py&lt;br/&gt;percentiles, self time,&lt;br/&gt;breakdown, N+1, flow graph]
+    S --&gt; K[kafka_lag.py&lt;br/&gt;spans + metrics + AdminClient]
+    AN --&gt; D[diagnose.py rules]
+    K --&gt; D
+    D --&gt; CL[codelink.py] --&gt;|subprocess| CG[(codegraph DB of the target repo)]
+    D --&gt; FX[fix.py&lt;br/&gt;deterministic + prompt&lt;br/&gt;+ optional LLM]
+    AN &amp; K &amp; D &amp; FX --&gt; API[JSON API] --&gt; UI[Dashboard&lt;br/&gt;vanilla JS + SVG]
+  end
+  KB[(Kafka broker)] -.-&gt;|AdminClient: end vs committed offsets| K</pre></div>
+<p><strong>Why these choices</strong></p>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Choice</th>
+<th>Reason</th>
+</tr>
+</thead><tbody><tr>
+<td>OTel Java agent via <code>-javaagent</code></td>
+<td>Zero code change. Covers Tomcat/Spring MVC, controller spans, Spring Data, Hibernate, JDBC, JDK HttpClient, Kafka producer/consumer, executors (context crosses <code>@Async</code>), JVM + Kafka client metrics. Service-layer spans come from <code>otel.instrumentation.methods.include</code> (config, not code).</td>
+</tr>
+<tr>
+<td>flowscope as its own OTLP/HTTP receiver</td>
+<td>No collector/Jaeger/Prometheus needed for a laptop demo; one process, one port (4318 = the OTLP/HTTP default, so the agent needs only the endpoint).</td>
+</tr>
+<tr>
+<td>SQLite</td>
+<td>Single file, zero setup, enough for tens of thousands of spans per run.</td>
+</tr>
+<tr>
+<td>Analysis in Python over raw spans</td>
+<td>Self time, N+1 and per-trace breakdowns need the whole trace tree; doing it at query time keeps ingest trivial. Results are cached until new data arrives.</td>
+</tr>
+<tr>
+<td>codegraph via subprocess</td>
+<td>codegraph has its own venv (tree-sitter); its <code>agent_api</code> already gives symbol → file:line, callers, endpoints, Kafka topics.</td>
+</tr>
+<tr>
+<td>Vanilla JS + hand-written SVG</td>
+<td>No build step, no CDN, works offline.</td>
+</tr>
+</tbody></table></div>
+<h2 id="2-data-model">2. Data model</h2>
+<p>SQLite (<code>flowscope/store.py</code>):</p>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>table</th>
+<th>columns</th>
+<th>notes</th>
+</tr>
+</thead><tbody><tr>
+<td><code>spans</code></td>
+<td>trace_id, span_id, parent_id, service, scope, name, kind, start_ns, end_ns, dur_ms, status, status_msg, attrs (JSON), events (JSON), links (JSON)</td>
+<td>PK (trace_id, span_id); ids hex. One row per OTLP span.</td>
+</tr>
+<tr>
+<td><code>metrics</code></td>
+<td>name, service, kind (gauge/sum/histogram), unit, ts_ns, value, count, attrs (JSON)</td>
+<td>One row per data point; histograms keep sum+count only.</td>
+</tr>
+<tr>
+<td><code>marks</code></td>
+<td>ts_ns, label</td>
+<td>Scenario start/end markers drawn on charts.</td>
+</tr>
+</tbody></table></div>
+<p>Derived per span (<code>analysis.py</code>):</p>
+<ul>
+<li><strong>category</strong>: <code>http-server</code>, <code>controller</code>, <code>code</code> (method instrumentation), <code>repository</code> (Spring Data),
+<code>orm</code> (Hibernate), <code>db</code> (JDBC), <code>kafka-produce</code>, <code>kafka-consume</code>, <code>http-client</code>, <code>internal</code> — from span kind,
+instrumentation scope and attributes (old and new semantic conventions: <code>db.statement</code>/<code>db.query.text</code>,
+<code>code.namespace</code>+<code>code.function</code>/<code>code.function.name</code>).</li>
+<li><strong>layer</strong> for the flow graph: entry → controller → service → repository → db / kafka / external.</li>
+<li><strong>entry span</strong>: every SERVER span (label <code>METHOD http.route</code>) and every Kafka CONSUMER <code>process</code> span
+(label <code>KAFKA &lt;topic&gt; (&lt;group&gt;)</code>). <code>/actuator/*</code> is ignored.</li>
+</ul>
+<h2 id="3-calculations">3. Calculations</h2>
+<ul>
+<li><strong>Percentiles</strong>: linear interpolation between closest ranks (= numpy&#39;s default). p50/p95/p99 over entry-span
+durations in the selected window.</li>
+<li><strong>Error rate</strong>: SERVER spans with HTTP status ≥ 500 (or span status ERROR for non-HTTP). 4xx is shown separately.</li>
+<li><strong>Throughput</strong>: count / (last end − first start) of entry spans in the window.</li>
+<li><strong>Self time</strong> of a span = duration − length of the union of its <em>same-thread</em> children, each clipped to the parent.
+Children on another thread (<code>thread.id</code> differs: <code>@Async</code> mail, a Kafka consumer under its producer) do not block
+the parent and are not subtracted; they are marked <code>async</code>.</li>
+<li><strong>Breakdown</strong> of a request = sum of self time per category over the synchronous subtree of the entry span.
+It adds up to the request duration, so &quot;db 17.6 ms of 23.6 ms&quot; is a real share.</li>
+<li><strong>Flow graph</strong> (per endpoint): nodes = span labels (SQL grouped by operation + table), edges parent→child;
+values are per request: calls, total ms, self ms. Red edges = ≥10 calls per request.</li>
+</ul>
+<h2 id="4-detection-rules-diagnose-py">4. Detection rules (<code>diagnose.py</code>)</h2>
+<p>Thresholds are defaults; per client in the YAML config (§11) and, on top, <code>FLOWSCOPE_RULES=&#39;{&quot;slow_endpoint_p95_ms&quot;: 300}&#39;</code>.
+Any rule can be switched off in the config (<code>findings.enabled</code> / <code>findings.disabled</code>).</p>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>rule</th>
+<th>fires when</th>
+<th>linked code</th>
+</tr>
+</thead><tbody><tr>
+<td><code>slow-endpoint</code></td>
+<td>p95 ≥ 500 ms with ≥ 5 requests</td>
+<td>endpoint handler (codegraph endpoints)</td>
+</tr>
+<tr>
+<td><code>n-plus-one</code></td>
+<td>inside one request the same normalised SQL (literals → <code>?</code>, IN-lists collapsed) runs ≥ 10 times</td>
+<td>the nearest common code ancestor of the repeated queries (&quot;loop owner&quot;) and the method issuing them</td>
+</tr>
+<tr>
+<td><code>slow-sql</code></td>
+<td>p95 of a normalised statement ≥ 100 ms</td>
+<td>nearest code/repository span above the query</td>
+</tr>
+<tr>
+<td><code>high-self-time</code></td>
+<td>a code/controller span with self time ≥ 200 ms and ≥ 40% of its request — or any async span with self time ≥ 200 ms</td>
+<td>that method</td>
+</tr>
+<tr>
+<td><code>errors</code></td>
+<td>entry spans with 5xx / ERROR</td>
+<td>endpoint + the method that recorded the exception event</td>
+</tr>
+<tr>
+<td><code>consumer-lag</code></td>
+<td>lag ≥ 50 records (span offsets or AdminClient) or produce→consume p95 ≥ 2 s</td>
+<td><code>@KafkaListener</code> + producers of the topic (codegraph topics)</td>
+</tr>
+<tr>
+<td><code>dropped-spans</code></td>
+<td>the agent&#39;s <code>processedSpans{dropped=true}</code> counter &gt; 0</td>
+<td>— (data-quality warning)</td>
+</tr>
+<tr>
+<td><code>slo-breach</code></td>
+<td>only with config SLOs: an endpoint&#39;s p95, p99 or error rate % above its SLO target (≥ <code>min_requests</code>); high at ≥ 2× the target</td>
+<td>endpoint handler</td>
+</tr>
+</tbody></table></div>
+<p>Each finding carries <code>evidence</code> (numbers + an example trace id), <code>code</code> (symbol, <code>file:line</code>, callers, source
+snippet) and an id. <code>GET /api/findings/{id}/fix</code> returns:</p>
+<ul>
+<li><code>deterministic</code>: rule-specific steps filled with the measured numbers and names;</li>
+<li><code>prompt</code>: evidence + code locations + snippets, ready to paste into Claude Code;</li>
+<li><code>llm</code>: only if <code>FLOWSCOPE_LLM_API_KEY</code> is set, the prompt is POSTed to an OpenAI-compatible
+<code>/chat/completions</code> (<code>FLOWSCOPE_LLM_BASE_URL</code>, <code>FLOWSCOPE_LLM_MODEL</code>). <strong>The prompt contains source code from the
+target repo.</strong> Without the key nothing leaves the machine. The LLM path was not exercised in this build (no key).</li>
+</ul>
+<h2 id="5-kafka-lag-three-sources">5. Kafka lag — three sources</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>source</th>
+<th>what</th>
+<th>when available</th>
+</tr>
+</thead><tbody><tr>
+<td>spans</td>
+<td>produced vs consumed counts; per-partition last produced offset (producer span attribute) − last consumed offset (consumer span); produce→consume delay = consumer start − producer start for consumer spans whose parent is the producer span (context travels in record headers)</td>
+<td>always, if the agent instruments the client</td>
+</tr>
+<tr>
+<td>metrics</td>
+<td><code>kafka.consumer.records_lag_max</code> / <code>records_lag</code> from the agent&#39;s kafka-clients metrics, as a time series</td>
+<td>agent metrics exporter on</td>
+</tr>
+<tr>
+<td>admin</td>
+<td>Kafka AdminClient (kafka-python): log-end offset − committed offset per group/partition, read at request time</td>
+<td><code>--kafka-bootstrap</code> set and broker reachable</td>
+</tr>
+</tbody></table></div>
+<p>Span-offset lag only sees messages produced and consumed inside the window and is the <em>last seen</em> gap; the admin
+number is authoritative for &quot;right now&quot;.</p>
+<h2 id="6-api">6. API</h2>
+<p><code>POST /v1/traces</code>, <code>/v1/metrics</code> (protobuf or JSON, gzip ok), <code>/v1/logs</code> (accepted, dropped) ·
+<code>GET /api/endpoints</code>, <code>/api/timeseries?endpoint=&amp;bucket_s=</code>, <code>/api/traces?endpoint=&amp;order=slowest|recent</code>,
+<code>/api/trace/{id}</code>, <code>/api/flow?endpoint=</code>, <code>/api/kafka</code>, <code>/api/findings</code>, <code>/api/findings/{id}/fix</code>,
+<code>/api/config</code> · <code>POST /api/marks</code>, <code>/api/reset</code>. All GETs take <code>minutes=</code> for the window.
+Phase 2: <code>GET /api/now?window=5|15&amp;baseline_h=24[&amp;at=&lt;unix s&gt;]</code> (<code>at</code> = look back to a past moment; findings
+then computed on demand and cached until new data arrives), <code>POST /api/analyze</code> (refresh the findings snapshot
+now), <code>GET /api/hourly?kind=endpoint|sql|kafka-produce|kafka-delay|kafka-lag&amp;hours=&amp;key=</code>, <code>GET /api/ingest</code>
+(queue, drops, tail-sampler and flowscope process RSS/CPU).</p>
+<h2 id="7-ui">7. UI</h2>
+<p>Single page served at <code>/</code> (hash routes): <strong>Endpoints</strong> (KPIs, latency chart with scenario marks, table with
+time-breakdown bars) → <strong>Endpoint</strong> (p50/p95 over time, aggregated code-flow graph, slowest requests) → <strong>Trace</strong>
+(switchable <em>Waterfall timeline</em> with self-time bars, <em>Flow graph</em>, <em>Table</em>; per-request breakdown; N+1 inside the
+trace; click a span for SQL/attributes) · <strong>Findings</strong> (evidence, code with callers and snippet, <em>Suggest fix</em>) ·
+<strong>Kafka</strong> (topics, partitions, admin lag, lag metric chart) · <strong>Traces</strong> (slowest/recent across endpoints).</p>
+<h2 id="8-low-overhead-async-ingest-hour-wise-records-what-s-wrong-now-phase-2">8. Low overhead, async ingest, hour-wise records, &quot;what&#39;s wrong now&quot; (phase 2)</h2>
+<h3 id="8-1-footprint-one-agent-jar-one-python-process-one-sqlite-file">8.1 Footprint: one agent jar + one Python process + one SQLite file</h3>
+<p>Measured flowscope process (single box, <code>/proc/self</code> via <code>/api/ingest</code>): paced load, low-overhead profile —
+2.25 CPU-s and 102 MB RSS, mean of 3 runs (full profile: 15.9 CPU-s, 230 MB); 12-minute live demo with the low-overhead
+profile — 478 MB peak RSS, 13.8% of one core on average, 0 drops; saturation with the full profile — 647 MB, drops
+by design (details: <code>docs/validation/overhead/SUMMARY.md</code>, SCENARIOS.md §8–9).</p>
+<div class="cv-diagram"><pre class="mermaid">flowchart LR
+  subgraph JVM[&quot;App JVM&quot;]
+    T[request thread] --&gt;|span end: enqueue, never waits| Q1[(agent BatchSpanProcessor queue&lt;br/&gt;bounded, drop when full)]
+    T --&gt;|record duration, every request| H[http.server.request.duration&lt;br/&gt;delta exp. histogram]
+    Q1 --&gt;|background thread, gzip OTLP/HTTP| X
+    H --&gt;|every 15 s| X
+  end
+  X[flowscope :4318&lt;br/&gt;POST /v1/traces, /v1/metrics] --&gt;|&quot;O(1): put raw bytes&quot;| Q2[(bounded queue&lt;br/&gt;requests + bytes)]
+  Q2 --&gt; W[writer thread&lt;br/&gt;decode → rollups → tail keep → batch INSERT]
+  W --&gt; DB[(SQLite WAL&lt;br/&gt;spans, metrics, rollup m/h)]
+  B[background thread every 30 s&lt;br/&gt;minute→hour roll-up, retention,&lt;br/&gt;findings snapshot 5/15 min] --&gt; DB
+  DB --&gt; API[/api/now, /api/hourly, ...&lt;br/&gt;own read connection per thread/]</pre></div>
+<p>No OTel Collector, Prometheus, Grafana, Jaeger, Elastic or Redis: <code>flowscope up</code> starts the receiver and prints the
+one JVM flag to add. <strong>Why that is enough here</strong>: the questions are about one service (or a few) on a dev/staging
+box or a small production deployment; the data needed to answer them (minute/hour rollups + a few hours of raw
+traces) fits in one SQLite file; the agent already does batching, sampling and metric aggregation in-process.
+<strong>When to graduate</strong> to a Collector + a real backend (Tempo/Jaeger + Prometheus/Mimir + Grafana, or a vendor):
+many services/instances whose traces must be joined across hosts; ingest beyond what one Python writer handles
+(measured below: the full always-on profile at saturation already outran it); retention or HA requirements
+(SQLite is one file on one disk); team access control/alerting/on-call routing; tail sampling that must see
+spans from several services before deciding (a single receiver only sees what is sent to it).</p>
+<h3 id="8-2-app-side-agent-otel-lowoverhead-properties">8.2 App side (agent/otel-lowoverhead.properties)</h3>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>setting</th>
+<th>value</th>
+<th>why</th>
+</tr>
+</thead><tbody><tr>
+<td><code>otel.traces.sampler</code></td>
+<td><code>parentbased_traceidratio</code>, arg 0.1</td>
+<td>head sampling: 90% of requests create non-recording spans (no attributes, no export). Parent-based so a Kafka consumer follows its producer&#39;s decision. Override: <code>OTEL_TRACES_SAMPLER_ARG</code>.</td>
+</tr>
+<tr>
+<td><code>otel.bsp.*</code></td>
+<td>queue 20000, batch 2048, delay 1000 ms, export timeout 10 s</td>
+<td>the SDK&#39;s BatchSpanProcessor is asynchronous: <code>onEnd</code> offers the span to a bounded queue and returns; a full queue <strong>drops</strong> the span (counted in <code>processedSpans{dropped=true}</code>, which flowscope&#39;s <code>dropped-spans</code> rule reports); the request thread never blocks on export.</td>
+</tr>
+<tr>
+<td>metrics</td>
+<td>delta temporality, base-2 exponential histograms, export every 15 s</td>
+<td><code>http.server.request.duration</code> is recorded for <strong>every</strong> request regardless of trace sampling; exponential buckets give ≈4% relative error percentiles that merge exactly (default explicit buckets jump from 100 to 250 ms).</td>
+</tr>
+<tr>
+<td><code>otel.instrumentation.hibernate.enabled</code></td>
+<td>false</td>
+<td>Hibernate session spans duplicate JDBC + Spring Data spans (one extra span per query).</td>
+</tr>
+<tr>
+<td><code>methods.include</code></td>
+<td>services only</td>
+<td>per-row <code>Mapper.*</code> spans and <code>RateLimiter.check</code> removed (one span per row / per request). Controller spans kept: they own N+1 loops.</td>
+</tr>
+<tr>
+<td><code>otel.exporter.otlp.compression</code></td>
+<td>gzip</td>
+<td>smaller exports.</td>
+</tr>
+</tbody></table></div>
+<h3 id="8-3-head-vs-tail-sampling-the-design-chosen">8.3 Head vs tail sampling — the design chosen</h3>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th></th>
+<th>head sampling at the agent (low-overhead profile)</th>
+<th>tail keep in the flowscope receiver (<code>--tail-ratio</code>)</th>
+</tr>
+</thead><tbody><tr>
+<td>app cost</td>
+<td>lower: unsampled spans are non-recording</td>
+<td>unchanged: every span is recorded and exported</td>
+</tr>
+<tr>
+<td>keeps every slow/error trace</td>
+<td>no (10% of them)</td>
+<td><strong>yes</strong>: whole trace kept if any span has ERROR status / 5xx, or an entry span ≥ <code>--tail-slow-ms</code> (default 500), plus <code>ratio</code> of the rest (deterministic on trace id)</td>
+</tr>
+<tr>
+<td>storage</td>
+<td>~10%</td>
+<td>errors + slow + ratio</td>
+</tr>
+<tr>
+<td>percentiles / counts</td>
+<td>from the unsampled metrics histograms (exact counts, ≈4% percentile error)</td>
+<td>from all received spans (rollups are updated <strong>before</strong> the tail decision)</td>
+</tr>
+<tr>
+<td>latency of decision</td>
+<td>none</td>
+<td>spans buffered <code>--tail-wait-s</code> (5 s) after a trace&#39;s first span; late pieces follow the remembered decision (a late ERROR piece is still kept)</td>
+</tr>
+</tbody></table></div>
+<p>Default recommendation: <strong>low-overhead profile</strong> (head 10% + unsampled metrics) in anything production-like; use
+the full profile + tail keep while reproducing an incident on dev/staging, where every slow trace matters more
+than a few % CPU. Both are measured below. The receiver&#39;s rollups always count every span it receives, so the
+hourly history is complete in both modes (counts from metrics in head-sampled mode, from spans otherwise).</p>
+<h3 id="8-4-async-ingest-flowscope-ingest-py">8.4 Async ingest (<code>flowscope/ingest.py</code>)</h3>
+<ul>
+<li><code>POST /v1/traces|metrics</code> reads the body and does <code>queue.put_nowait(raw bytes)</code>: no decoding, no SQLite on the
+request path. Queue bounded by requests (<code>--queue-max</code>, 2000) <strong>and bytes</strong> (<code>--queue-max-mb</code>); when full the
+request is counted (<code>dropped_requests</code>, <code>dropped_bytes</code>) and still answered 200 so the agent does not retry and
+pile up memory in the app.</li>
+<li>One writer thread: decode (protobuf parsed directly, no JSON round trip) → rollup deltas → tail sampler → one
+<code>executemany</code> transaction per batch. SQLite in WAL mode with <code>synchronous=NORMAL</code>; API reads use their own
+per-thread connections, so dashboards never wait for the writer.</li>
+<li>One background thread every 30 s: minute → hour roll-up of touched hours, retention, findings snapshot.</li>
+<li><code>/api/ingest</code> reports queue depth, drops, batch times, tail decisions and flowscope&#39;s own RSS/CPU.</li>
+</ul>
+<h3 id="8-5-hour-wise-records-flowscope-rollup-py-sketch-py-hourly-py">8.5 Hour-wise records (<code>flowscope/rollup.py</code>, <code>sketch.py</code>, <code>hourly.py</code>)</h3>
+<p><code>rollup(res, bucket, kind, key, source, count, errors, sum_ms, max_ms, sketch, extra)</code>, PK
+<code>(res, kind, key, source, bucket)</code>, index <code>(res, bucket)</code>.</p>
+<ul>
+<li><code>res</code>: <code>m</code> (minute) and <code>h</code> (hour). kinds: <code>endpoint</code> (HTTP route or Kafka consumer), <code>sql</code> (normalised
+statement), <code>kafka-produce</code> (topic), <code>kafka-delay</code> (produce→consume ms per topic+group), <code>kafka-lag</code>
+(<code>extra</code>: lag first/last/max in the bucket from span offsets).</li>
+<li><code>source</code>: <code>metrics</code> (agent histogram, every request), <code>spans</code> (received spans), <code>synthetic</code> (only from
+<code>scenarios/backfill_synthetic.py</code>, always labelled in the UI). Sources are never mixed in one number.</li>
+<li><strong>Sketch</strong>: base-2 exponential buckets at scale 3 (bucket width 9%, reported value = geometric midpoint, max
+relative error 4.4%). Merging is adding counts, so hour = exact merge of its minutes (tested bit-for-bit);
+OTLP exponential histograms convert directly; explicit-bucket histograms are accepted but coarse.</li>
+<li>Writer keeps only the delta since its last flush and merges it into the minute row (read-merge-write; one
+writer). The background job rebuilds each touched hour from its minute rows (idempotent, handles late data).</li>
+<li>Retention (flags): raw spans + metric points 24 h, minute rows 48 h, hour rows 30 days.</li>
+<li>UI: <strong>Hourly</strong> (all endpoints with hourly p95 sparkline, Kafka, top SQL; 6 h / 24 h / 3 d / 30 d) and per key
+an hourly p50/p95/p99 chart with counts + the last 60 minutes per minute + an hourly table.</li>
+</ul>
+<h3 id="8-6-what-s-wrong-now-flowscope-now-py-landing-page">8.6 &quot;What&#39;s wrong now&quot; (<code>flowscope/now.py</code>, landing page)</h3>
+<ul>
+<li>Now = minute rows of the last 5 or 15 minutes. Baseline = hour rows of the previous 24 h before the window&#39;s
+hour + minute rows of that hour older than the window (never overlapping the window).</li>
+<li>Per endpoint (metrics source preferred): <strong>latency-up</strong> if p95 ≥ 1.5× baseline and +50 ms (high at 2×);
+<strong>errors-up</strong> if error rate +2 points (high at +5). Without a baseline: absolute p95 ≥ 500 ms / ≥ 2 errors.
+Per SQL statement: p95 ≥ 2× and +20 ms. Kafka: span-offset lag rising inside the window and ≥ 50 records;
+produce→consume p95 ≥ 2× and +500 ms. Plus the rule findings (N+1, slow SQL, self time, consumer lag, errors,
+dropped spans) from a background snapshot of the raw traces in the same window.</li>
+<li>Ranking: severity tier, then &quot;ms lost in the window&quot; ((avg_now − avg_base) × requests; 1 s per extra error;
+1 s per record of lag growth; rule-specific for findings). An explicit, simple weighting — documented, not tuned.</li>
+<li>Each item: now-vs-baseline table, slowest trace in the window, code link (codegraph endpoint handler / topic
+listener / finding code), deterministic fix steps, and for findings the Claude Code prompt.</li>
+<li>Findings snapshot: background thread every 30 s, at most 30 traces per endpoint (slowest quarter + errors +
+trace-id spread; percentiles still from every entry span), each trace loaded once, skipped when nothing new
+arrived. Look-back (<code>at=</code>) computes them on demand (seconds) and caches the answer.</li>
+<li>Cost: only rollup rows + one indexed lookup per endpoint item; timings in SCENARIOS.md §9.</li>
+</ul>
+<h2 id="9-limitations-measured-or-known">9. Limitations (measured or known)</h2>
+<ul>
+<li><p>Default agent queue (2048 spans) dropped 102,043 spans in the first 15 s load test because N+1 endpoints make
+traces of 800+ spans; <code>agent/otel.properties</code> raises it to 200,000. flowscope reports drops as a finding.</p>
+</li>
+<li><p>A span that never ends (a hung call) is never exported, so &quot;hung&quot; is invisible until it times out — the
+slow-smtp scenario shows why timeouts matter for observability too.</p>
+</li>
+<li><p>Self time is time <em>not covered by child spans</em>: CPU, sleeps, locks and uninstrumented I/O (SMTP has no span)
+all look the same. Time spent in a Spring proxy/aspect before the target method shows up as the <em>caller&#39;s</em>
+self time (pricing-delay scenario).</p>
+</li>
+<li><p>Service-layer spans exist only for methods listed in <code>otel.instrumentation.methods.include</code>.</p>
+</li>
+<li><p>SQLite + whole-trace analysis in Python: fine for minutes of data at tens of requests/s; not a production TSDB.
+Findings over ~60k spans take a few seconds (cached until new data).</p>
+</li>
+<li><p>Span-derived Kafka lag sees only the window; it cannot see messages produced before flowscope started.</p>
+</li>
+<li><p>No auth on the flowscope API; bind to 127.0.0.1 (default).</p>
+</li>
+<li><p>codegraph links are by simple class + method name; overloads are all listed.</p>
+</li>
+<li><p>The LLM path is implemented but untested (no API key on the box).</p>
+</li>
+<li><p>MCP / config: tested against a synthetic fixture DB (unit tests + a real stdio session with the SDK client, and
+streamable HTTP by hand with mcp 2.3.0 and 1.30.0), not yet against a live capture of the storefront. PII
+masking is regex-based (obvious emails, phones, cards, long digit ids, secret-looking keys), not a DLP product.
+Streamable HTTP has no auth: bind to 127.0.0.1.</p>
+</li>
+<li><p>Kafka lag numbers measure different things (slow-consumer-probe, <code>docs/validation/slow-consumer-probe/probe.json</code>):
+broker <em>committed</em> lag stayed at 290 for ~40 s while ~200 more records were processed (offsets committed per
+poll batch); <code>kafka.consumer.records_lag_max</code> stayed 0 throughout (fetch position, not processing). Span-derived
+lag tracks processing but only within the retention window. flowscope shows all three side by side.</p>
+</li>
+<li><p>Exceptions caught inside the app are invisible to the <code>errors</code> rule: with 1 s SMTP timeouts every <code>send</code> failed
+(1205 failures in the app log) but no span had error status.</p>
+</li>
+<li><p><code>scenarios/refresh_findings.py</code> recomputed findings for five earlier scenario DBs after the rules changed; for
+those, Kafka lag comes from spans only (the broker state had moved on). Each such file carries a <code>note</code>.</p>
+</li>
+<li><p>Kafka is not part of the original storefront; the producer/consumer used in the Kafka scenarios is demo code
+added to the local clone under Spring profiles (see <code>docs/SCENARIOS.md</code>, &quot;Changes to the local clone&quot;).</p>
+</li>
+<li><p>Each scenario was run once (45 s, 4 workers); numbers are single measurements on one 8-vCPU box, not benchmarks.</p>
+</li>
+<li><p><strong>Phase 2 (async / hourly / now)</strong>: the whole-trace findings (N+1, self time, slow SQL by caller) are still
+computed in Python over raw spans; they are bounded (≤30 traces per endpoint per window, background snapshot,
+skipped when no new data) but they are the most expensive part of flowscope. Percentiles in the &quot;now&quot; panel and
+the hourly view come from rollups and stay cheap.</p>
+</li>
+<li><p>One Python writer: the full always-on profile at saturation exceeds it (run sat-full-3: 1.74 M spans processed in ~55 s of load + 10 s, plus the dropped requests below);
+flowscope then drops whole OTLP requests at the 64 MB queue bound (130 requests / 191 MB in run sat-full-3) —
+by design, never back-pressuring the app. The low-overhead profile stayed at 0 drops.</p>
+</li>
+<li><p>Sketch percentiles are bucketed (≤4.4% relative error); with few distinct values an hourly p95 can repeat
+exactly across hours (same bucket).</p>
+</li>
+<li><p>Rollup buckets are UTC minutes/hours; the UI shows them in the browser&#39;s time zone (IST on this box: hours
+start at :30).</p>
+</li>
+<li><p>The baseline is &quot;previous hours + earlier minutes of this hour&quot;; if a fault began inside that period, the
+baseline already contains it (seen in <code>09-now-live-after-load.png</code>). No seasonality (same hour yesterday) yet.</p>
+</li>
+<li><p>The ranking score (&quot;ms lost in the window&quot;) is a simple, explicit weighting; it ranks user impact, not root
+cause (in the live demo the growing admin list ranked above the injected slow trigger, which was rank 5).</p>
+</li>
+<li><p>Metrics-based endpoint rows need delta temporality; cumulative histograms are counted and ignored
+(<code>ignored_cumulative_histograms</code> in <code>/api/ingest</code>). A delta point is booked to the minute its interval starts.</p>
+</li>
+<li><p>Kafka lag in rollups comes from span offsets: with head sampling it is the gap between the last <em>sampled</em>
+produced and consumed offsets (approximate); AdminClient lag stays the authoritative &quot;now&quot; number.</p>
+</li>
+<li><p>Tail keep only sees what reaches this one receiver; a trace that spans several services sending to different
+receivers cannot be decided whole.</p>
+</li>
+<li><p>Synthetic hourly demo data (<code>backfill_synthetic.py</code>) is shaped from measured baseline p50/p95 but is not a
+measurement; it is stored as source <code>synthetic</code> and marked in the UI.</p>
+</li>
+<li><p>Overhead numbers come from one box where the load generator, app, Postgres, Kafka and flowscope compete for
+8 vCPUs; few runs per mode (3 paced, 3 saturation of which 2 with the first flowscope version); the box instance
+was replaced between the paced and saturation series.</p>
+</li>
+</ul>
+<h2 id="10-roadmap">10. Roadmap</h2>
+<ol>
+<li>Done in phase 2: head sampling + unsampled RED metrics, receiver tail keep, rollup baselines. Next: same-hour-yesterday / per-deploy baselines.</li>
+<li>Move whole-trace rules to ingest time (per trace, once) so the analyzer only reads small summaries.</li>
+<li>DB-side context: <code>pg_stat_statements</code> and lock waits joined to slow-sql findings.</li>
+<li>Exemplars from <code>http.server.request.duration</code> histograms for cheap percentiles at high volume.</li>
+<li>&quot;Apply fix&quot; flow: generate the patch in a local branch of the clone, re-run the scenario, compare numbers.</li>
+<li>Logs (OTLP logs) correlated by trace id.</li>
+</ol>
+<h2 id="11-per-client-config-and-the-mcp-server">11. Per-client config and the MCP server</h2>
+<h3 id="11-1-config-flowscope-config-py-config-env-flowscope-config">11.1 Config (<code>flowscope/config.py</code>, <code>--config</code>, env <code>FLOWSCOPE_CONFIG</code>)</h3>
+<ul>
+<li>One YAML file per client / environment (<code>docs/examples/flowscope.yaml</code>): <code>client</code> (required), <code>tenant</code>,
+<code>environment</code>, <code>service</code>, <code>timezone</code>, <code>thresholds</code> (keys of <code>diagnose.RULES</code>), <code>findings.enabled|disabled</code>,
+<code>slos[]</code> (<code>match</code>, <code>p95_ms</code>, <code>p99_ms</code>, <code>error_rate_pct</code>, <code>min_requests</code>, <code>name</code>), <code>now</code> (keys of
+<code>now.DEFAULTS</code>), <code>pii.mask_attribute_keys</code>.</li>
+<li>No file → <code>config.DEFAULT</code>, which reproduces the earlier behaviour exactly (tested: identical findings output).</li>
+<li>Validation collects every error with its YAML path (unknown keys with a difflib &quot;did you mean&quot;, types, ranges,
+<code>enabled</code> + <code>disabled</code> together, unknown rule names, SLO without a target, p99 &lt; p95, duplicate patterns,
+unknown time zone, YAML syntax with line/column) and raises one <code>ConfigError</code>; the CLI prints it and exits 2.</li>
+<li>The Config travels in the runtime <code>cfg</code> dict (<code>cfg[&quot;config&quot;]</code>), so <code>diagnose.findings</code>, the background
+analyzer, <code>/api/*</code>, the CLI and the MCP tools all read the same thresholds. SLO lookup: exact endpoint name
+first, then the first glob (<code>fnmatch</code>) in file order.</li>
+</ul>
+<h3 id="11-2-mcp-server-flowscope-mcp-server-py-tools-in-flowscope-ask-py">11.2 MCP server (<code>flowscope/mcp_server.py</code>, tools in <code>flowscope/ask.py</code>)</h3>
+<ul>
+<li>Official Python SDK; <code>MCPServer</code> (mcp 2.x) or <code>FastMCP</code> (mcp 1.x), chosen at import. Transports: stdio
+(default) and streamable HTTP (<code>/mcp</code>). Tool schemas come from the typed signatures (<code>Literal</code> enums,
+<code>Field</code> descriptions); tools are annotated <code>readOnlyHint</code>.</li>
+<li>The DB is opened with SQLite <code>mode=ro</code> (<code>Store(readonly=True)</code>): no schema creation, no pragmas, any write
+fails in SQLite. Safe next to a running <code>flowscope serve</code>.</li>
+<li>Windows default to the last 60 minutes <strong>before the newest span</strong> (live → now; offline DB → end of capture);
+<code>since</code>/<code>until</code> accept epoch or ISO-8601. Entry spans are filtered by <code>[since, until)</code>
+(<code>analysis.entries(..., until_ns)</code>, <code>diagnose.findings(..., until_ns=)</code>); Kafka views use <code>since</code> only.</li>
+<li>Work is bounded like the dashboard: ≤ 30 traces per endpoint for whole-trace rules, the N slowest traces for
+<code>explain_endpoint</code>, hard limits per tool, strings clipped to 600 chars.</li>
+<li><code>ValueError</code> from validation → <code>ToolError</code> (readable to the model); other exceptions stay server-side.</li>
+<li>PII: <code>pii.mask()</code> over every result (ids kept), <code>pii.mask_attrs()</code> for span attribute maps (also ≥ 9-digit
+integers except offsets/thread ids/sizes).</li>
+<li><code>compare_windows</code> verdict: regressed / improved when p95 or p99 moved ≥ 20 % and ≥ 20 ms, or error rate moved
+≥ 1 point, with ≥ <code>min_requests</code> on both sides; findings diffed by (rule, endpoint, normalised statement / title).</li>
+</ul>
+</article></div></div>
+<footer><div class="wrap"><p><a href="../index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+<script src="../assets/mermaid.min.js"></script>
+<script>if(window.mermaid){mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"neutral"});mermaid.run({querySelector:"pre.mermaid"}).catch(function(e){console.warn(e)});}</script>
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FlowScope — README (runtime tracing for Spring Boot) · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">Ready file · FlowScope · source: Old · My Thinking</p>
+<h1>FlowScope — README (runtime tracing for Spring Boot)</h1>
+<p class="meta">Converted from Markdown (box: flowscope/README.md), Dec 2026. Text unchanged.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>On this page</strong><ol><li><a href="#one-command-start-lightweight-one-agent-jar-one-python-process-one-sqlite-file">One-command start (lightweight: one agent jar + one Python process + one SQLite file)</a></li><li><a href="#quickstart-exact-commands-used-on-this-box">Quickstart (exact commands used on this box)</a></li><li><a href="#what-the-agent-config-does-agent-otel-properties">What the agent config does (agent/otel.properties)</a></li><li><a href="#changes-in-the-local-clone-never-committed-or-pushed">Changes in the local clone (never committed or pushed)</a></li></ol></nav><article class="md-body"><h1 id="flowscope">flowscope</h1>
+<p>See <strong>how long each API takes, where inside the request the time goes (DB / code / Kafka / downstream), whether
+Kafka consumers keep up, and which line of code is responsible</strong> — for a Spring Boot service, with no code change
+(OpenTelemetry Java agent) and a single local Python process.</p>
+<p>Built and validated on <code>thoravenger/shree-anandam-storefront</code> (Spring Boot 4.1 / Java 21 / PostgreSQL 17).
+Code was written by an AI agent (LLM); see <code>docs/BUILD_LOG.md</code> for every command and the provenance notes.</p>
+<ul>
+<li>Dashboard: endpoints table (p50/p95/p99, errors, DB calls per request, time-breakdown bars), latency over time,
+per-endpoint code-flow graph (Controller → Service → Repository → DB/Kafka), per-request waterfall / graph / table,
+Kafka panel (produced vs consumed, lag from spans + broker + metrics, produce→consume delay), findings with
+<code>file:line</code>, callers and fix suggestions.</li>
+<li>Findings: slow endpoint, N+1, slow SQL, high self time (incl. async work), errors, consumer lag, dropped spans.</li>
+<li>Code links via <span title="link to repo file ../codegraph (not part of the site)">codegraph</span> (<code>/workspace/codegraph</code>).</li>
+<li><strong>Per-client config</strong> (<code>--config flowscope.yaml</code>): client/tenant/environment, SLOs per endpoint or glob
+(p95/p99 ms, error rate %), finding thresholds, which findings run. No config = the built-in defaults.</li>
+<li><strong>Ask questions over MCP</strong> (<code>flowscope mcp</code>): read-only tools for Claude Code, Cursor or a Spring AI app —
+endpoints with SLO status, findings, &quot;where does the time go&quot;, before/after a deploy, Kafka lag, slowest
+requests, one trace; PII masked. See <code>docs/MCP.md</code>.</li>
+</ul>
+<p>Screenshots: <code>docs/screens/*.png</code>. Design: <code>docs/DESIGN.md</code>. Interview scenarios with measured numbers:
+<code>docs/SCENARIOS.md</code>. Raw results: <code>docs/validation/</code>.</p>
+<h2 id="one-command-start-lightweight-one-agent-jar-one-python-process-one-sqlite-file">One-command start (lightweight: one agent jar + one Python process + one SQLite file)</h2>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-bash">.venv/bin/flowscope --db out/flowscope.db --codegraph-db out/storefront.cg.db up            # low-overhead profile
+#   prints the line to add to your app, e.g.
+#   export JAVA_TOOL_OPTIONS=&quot;-javaagent:/workspace/flowscope-target/agent/opentelemetry-javaagent.jar
+#     -Dotel.javaagent.configuration-file=/workspace/flowscope/agent/otel-lowoverhead.properties
+#     -Dotel.exporter.otlp.endpoint=http://127.0.0.1:4318&quot;
+.venv/bin/flowscope --db out/flowscope.db up --profile full --tail-ratio 0.1   # every span; keep all slow/error traces + 10%
+# open http://127.0.0.1:4318  -&gt; &quot;What's wrong now&quot; is the landing page; &quot;Hourly&quot; has the hour-wise history
+# look back to a past moment: http://127.0.0.1:4318/#/now/5/&lt;unix seconds&gt;   (API: /api/now?window=5&amp;at=...)</code></pre></div>
+<p>No Collector, Prometheus, Grafana, Jaeger, Elastic or Redis. Ingest is asynchronous on both sides (agent: bounded
+queue, drops instead of blocking; flowscope: the HTTP handler only enqueues bytes, a writer thread decodes and
+batch-inserts). Rollups per minute and per hour are kept for endpoints, SQL statements and Kafka topics (raw spans
+24 h, minutes 48 h, hours 30 days — flags <code>--raw-retention-h --minute-retention-h --hour-retention-d</code>).
+flowscope&#39;s own footprint is at <code>GET /api/ingest</code> (<code>process.vmrss_mb</code>, <code>cpu_s</code>, drops). Measurements:
+<code>docs/validation/overhead/SUMMARY.md</code>, design: <code>docs/DESIGN.md</code> §8.</p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-bash">.venv/bin/flowscope --db out/flowscope.db --codegraph-db out/storefront.cg.db now --window 5   # same ranking in the terminal
+.venv/bin/flowscope --db out/flowscope.db hourly --kind endpoint --hours 24
+.venv/bin/python scenarios/overhead.py --runs 3                     # agent overhead: none / full / lowoverhead
+.venv/bin/python scenarios/overhead.py --runs 2 --concurrency 8 --pause-ms 0 --tag sat-
+.venv/bin/python scenarios/overhead_summary.py                      # -&gt; docs/validation/overhead/SUMMARY.md
+.venv/bin/python scenarios/now_demo.py                              # real 'what's wrong now' demo (live fault)
+.venv/bin/python scenarios/backfill_synthetic.py --db out/demo-hourly.db --hours 30   # SYNTHETIC hourly demo data</code></pre></div>
+<p><code>scenarios/run_app.sh</code> takes <code>AGENT_MODE=none|full|lowoverhead</code>.</p>
+<h2 id="quickstart-exact-commands-used-on-this-box">Quickstart (exact commands used on this box)</h2>
+<p>Prerequisites found on the box at first: JDK 21, Docker 26, Python 3.13, uv, google-chrome (screenshots only).
+After the box was replaced mid-phase-2 (see BUILD_LOG 94+), JDK 21 came from Adoptium (Temurin 21.0.13 in
+<code>/opt/jdk21</code>) and Docker from the static binaries (29.9.2, <code>dockerd --iptables=false --bridge=none</code>); the containers
+then run with <code>--network host</code> instead of <code>-p</code>.</p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-bash"># 1. flowscope
+cd /workspace/flowscope
+uv venv .venv &amp;&amp; uv pip install --python .venv/bin/python -e '.[dev]'
+.venv/bin/python -m pytest -q                       # unit + integration tests
+
+# 2. the target app (local clone; never pushed) and its dependencies
+gh repo clone thoravenger/shree-anandam-storefront /workspace/flowscope-target/shree-anandam-storefront
+(cd /workspace/flowscope-target/shree-anandam-storefront/backend &amp;&amp; ./mvnw -q -DskipTests package)
+docker run -d --name flowscope-pg -e POSTGRES_DB=shreeanandam -e POSTGRES_USER=shreeanandam \
+  -e POSTGRES_PASSWORD=shreeanandam -p 5432:5432 postgres:17-alpine
+docker run -d --name flowscope-kafka -p 9092:9092 apache/kafka:4.1.0
+mkdir -p /workspace/flowscope-target/agent &amp;&amp; curl -sSL -o /workspace/flowscope-target/agent/opentelemetry-javaagent.jar \
+  https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/latest/download/opentelemetry-javaagent.jar
+
+# 3. code graph of the target (for file:line links)
+/workspace/codegraph/.venv/bin/codegraph --db out/storefront.cg.db build \
+  /workspace/flowscope-target/shree-anandam-storefront/backend
+
+# 4. run: flowscope (OTLP receiver + dashboard), a mail sink, the app with the agent, load
+.venv/bin/flowscope --db out/flowscope.db --codegraph-db out/storefront.cg.db --kafka-bootstrap localhost:9092 serve &amp;
+.venv/bin/python scenarios/fake_smtp.py &amp;
+scenarios/run_app.sh --spring.profiles.active=dev,flowscope-kafka &amp;      # java -javaagent:... -jar storefront.jar
+.venv/bin/python scenarios/loadgen.py --duration 45 --concurrency 4 --pause-ms 100
+# open http://127.0.0.1:4318</code></pre></div>
+<p>The load generator needs a staff account once (the storefront has no admin bootstrap endpoint):</p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-bash">curl -s -XPOST localhost:8080/api/auth/register -H 'content-type: application/json' \
+  -d '{&quot;name&quot;:&quot;Staff One&quot;,&quot;email&quot;:&quot;staff1@example.test&quot;,&quot;password&quot;:&quot;staffpass123&quot;}'
+docker exec flowscope-pg psql -U shreeanandam -d shreeanandam -c \
+  &quot;insert into user_role (user_id, role) select id,'ADMIN' from app_user where email='staff1@example.test'&quot;</code></pre></div>
+<h3 id="scenarios-one-command-each">Scenarios (one command each)</h3>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-bash">.venv/bin/python scenarios/run_scenario.py --list
+.venv/bin/python scenarios/run_scenario.py baseline slow-consumer slow-consumer-fix
+.venv/bin/python scenarios/summarize.py              # -&gt; docs/validation/SUMMARY.md</code></pre></div>
+<p>Each run resets the order tables, starts a fresh flowscope DB (<code>out/sc-&lt;name&gt;.db</code>), the app with the scenario&#39;s
+config, the load, and saves <code>endpoints.json</code>, <code>findings.json</code>, <code>kafka.json</code>, <code>loadgen.txt</code> to
+<code>docs/validation/&lt;name&gt;/</code>. flowscope stays up afterwards on :4318 with that scenario&#39;s data.</p>
+<h3 id="cli">CLI</h3>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-bash">.venv/bin/flowscope --db out/sc-baseline.db --codegraph-db out/storefront.cg.db findings   # JSON
+.venv/bin/flowscope --db out/sc-baseline.db endpoints --minutes 5
+.venv/bin/flowscope --db out/sc-baseline.db kafka
+.venv/bin/flowscope --db out/sc-baseline.db trace &lt;trace_id&gt;
+.venv/bin/flowscope config docs/examples/flowscope.yaml          # validate a client config
+.venv/bin/flowscope mcp --db out/sc-baseline.db                   # MCP server (stdio), see docs/MCP.md</code></pre></div>
+<h3 id="per-client-config-rules-thresholds-slos">Per-client config: rules, thresholds, SLOs</h3>
+<p>One YAML file per client / environment; full annotated example: <code>docs/examples/flowscope.yaml</code>.</p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-yaml">client: acme-retail
+environment: prod
+thresholds: {slow_endpoint_p95_ms: 800, n_plus_one_min: 5, slow_sql_ms: 50, lag_records: 500}
+findings: {disabled: [high-self-time]}
+slos:
+  - {match: &quot;POST /api/orders&quot;, p95_ms: 400, p99_ms: 1200, error_rate_pct: 0.5}
+  - {match: &quot;GET /api/products*&quot;, p95_ms: 150}
+  - {match: &quot;*&quot;, p95_ms: 1000, error_rate_pct: 2}</code></pre></div>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-bash">.venv/bin/flowscope config clients/acme.yaml          # validate + print the effective rules (exit 2 on errors)
+.venv/bin/flowscope --db out/flowscope.db --config clients/acme.yaml up      # dashboard + findings use it
+.venv/bin/flowscope --db out/flowscope.db --config clients/acme.yaml findings</code></pre></div>
+<ul>
+<li>Without <code>--config</code> (or <code>FLOWSCOPE_CONFIG</code>) everything behaves exactly as before (same thresholds, all rules
+on, no SLOs). Precedence: built-in defaults &lt; config <code>thresholds</code> &lt; env <code>FLOWSCOPE_RULES</code> (JSON).</li>
+<li>SLO <code>match</code> is an exact endpoint name (&quot;METHOD /route&quot;, &quot;KAFKA topic (group)&quot;) or a glob; exact wins, else
+the first matching glob in file order. An endpoint breaches when p95, p99 or error rate is above its target
+(with ≥ <code>min_requests</code> requests) → a <code>slo-breach</code> finding, an SLO column in the Endpoints table, a KPI on the
+endpoint page, and <code>slo</code> in <code>/api/endpoints</code>. The client / environment shows in the dashboard header.</li>
+<li>Validation lists every problem with its YAML path and a &quot;did you mean&quot; hint, e.g.
+<code>thresholds.slow_sql_mss: unknown threshold (did you mean &#39;slow_sql_ms&#39;?)</code>, <code>slos[1].p95_ms: must be &gt; 0, got -1</code>.</li>
+</ul>
+<h3 id="ask-questions-mcp-server">Ask questions (MCP server)</h3>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-bash">.venv/bin/flowscope mcp --db out/flowscope.db --codegraph-db out/storefront.cg.db --config clients/acme.yaml   # stdio
+.venv/bin/flowscope mcp --db out/flowscope.db --transport streamable-http --port 8765                       # http://127.0.0.1:8765/mcp
+claude mcp add flowscope -- $PWD/.venv/bin/flowscope mcp --db $PWD/out/flowscope.db --config $PWD/clients/acme.yaml</code></pre></div>
+<p>Tools: <code>flowscope_info</code>, <code>list_endpoints</code>, <code>get_findings</code>, <code>explain_endpoint</code>, <code>compare_windows</code>, <code>kafka_status</code>,
+<code>slowest_requests</code>, <code>get_trace</code> — all read-only (DB opened with SQLite <code>mode=ro</code>), inputs validated, results
+bounded, obvious PII masked. Setup for Claude Code / Cursor / Spring AI and a question → tool table:
+<code>docs/MCP.md</code>.</p>
+<h3 id="fix-suggestions-and-ai">Fix suggestions and AI</h3>
+<p><code>Suggest fix</code> (UI) or <code>GET /api/findings/{id}/fix</code> always returns a deterministic suggestion and a prompt (evidence +
+code locations + snippets) to paste into Claude Code. If <code>FLOWSCOPE_LLM_API_KEY</code> is set (with optional
+<code>FLOWSCOPE_LLM_BASE_URL</code>, <code>FLOWSCOPE_LLM_MODEL</code>; OpenAI-compatible <code>/chat/completions</code>), the prompt — <strong>including
+source code</strong> — is sent there. Without the key nothing is sent anywhere. Not exercised in this build (no key).</p>
+<h2 id="what-the-agent-config-does-agent-otel-properties">What the agent config does (<code>agent/otel.properties</code>)</h2>
+<p>OTLP/HTTP protobuf to <code>127.0.0.1:4318</code>, traces + metrics, always-on sampling, controller spans on,
+service-layer spans for listed <code>com.shreeanandam</code> methods (<code>otel.instrumentation.methods.include</code>), span queue
+raised to 200,000 (the default dropped spans under load). No change to the application code is needed for any of it.</p>
+<h2 id="changes-in-the-local-clone-never-committed-or-pushed">Changes in the local clone (never committed or pushed)</h2>
+<p>See <code>docs/SCENARIOS.md#changes-to-the-local-clone</code>. In short: Kafka demo producer/consumer and a fault-injection
+aspect, all behind opt-in Spring profiles (<code>flowscope-kafka</code>, <code>flowscope-faults</code>), plus two starters in <code>pom.xml</code>.</p>
+</article></div></div>
+<footer><div class="wrap"><p><a href="../index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

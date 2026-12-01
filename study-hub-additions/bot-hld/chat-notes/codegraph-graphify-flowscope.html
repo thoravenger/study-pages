@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CodeGraph, Graphify &amp; FlowScope — how they work (chat explainers) · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a> / <a href="index.html">Chat notes</a></p>
+<p class="kicker">Chat notes · Code graphs &amp; runtime tracing · source bots: Old · Graphify And Llm, Old · CodeGraph Q&amp;A, Old · Link, Old · My Thinking</p>
+<h1>CodeGraph, Graphify &amp; FlowScope — how they work (chat explainers)</h1>
+<p class="meta">Compiled 1 Dec 2026 from bot chat replies that were not on any Hub page. Text is the bots' own answers; only greetings, offers ("want me to…") and personal job/company lines were removed.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>Notes on this page</strong><ol><li><a href="#n1">Maine Graphify ka code padh liya. Aapka model aadha sahi hai. Graphify class, uske methods</a></li><li><a href="#n2">aesa kuch hum bhi bana dakte hai aur better way main joo aur fast kaam karrein aur tumhe…</a></li><li><a href="#n3">Apne graphify main 2 code hai java aur python Grohify koo hii use karro aur flow samjhao</a></li><li><a href="#n4">CodeGraph ab Java aur Python mein bahar ki HTTP calls, DB calls, MCP connections aur LLM u</a></li><li><a href="#n5">multi-agent-demo pe 3 sawaalon ka result aa gaya hai. CodeGraph se normal tareeke ke muqab</a></li><li><a href="#n6">Fair comparison mein CodeGraph sabse sasta nikla. Poora sahi answer milne tak, Graphify ke</a></li><li><a href="#n7">Short mein, aapka CodeGraph accurate aur free hai, aur [Understand Anything](https://githu</a></li><li><a href="#n8">secound brain java kaa hld batao as per graph</a></li><li><a href="#n9">Ok yeah kaise kaam karta hai kya kya feature hai isme</a></li><li><a href="#n10">Abb yeah kya ky akarega?</a></li><li><a href="#n11">Isme agar hum graph bana dee toh woo help kar sakta hai kisi main</a></li><li><a href="#n12">Mera matlab graphify hai</a></li></ol></nav>
+<section class="note" id="n1"><p class="note-meta">Note 1 · source bot: <b>Old · Graphify And Llm</b> · chat message #93</p><div class="md-body"><p>Maine Graphify ka code padh liya. Aapka model aadha sahi hai. Graphify class, uske methods, aur ek method se doosre method ki calls pakadta hai. Lekin ye stack jaisa kuch nahi rakhta. Ye code ko kabhi run nahi karta, sirf padhta hai (isse <strong>static analysis</strong> kehte hain). JVM jaisa runtime call stack nahi, balki ek <strong>map</strong> banta hai ki kaun kisko call kar sakta hai.</p>
+<p><strong>Ye kaam kaise karta hai, 4 steps mein:</strong></p>
+<ol>
+<li><strong>Parse karna:</strong> har <code>.java</code> file ko tree-sitter se padhta hai. Tree-sitter ek parser hai jo code ko ek tree (AST) mein badal deta hai, waise hi jaise javac karta hai. Graphify ka function <code>extract_java()</code> hai.</li>
+<li><strong>Nodes banana:</strong> har file, class, interface, method aur field ek node ban jaata hai. Objects nahi bante, kyunki object toh runtime pe hi bante hain.</li>
+<li><strong>Edges banana:</strong> inke beech rishte banaata hai. Aapke <code>multi-agent-demo</code> mein ye mile:<ul>
+<li><code>imports</code>: 179</li>
+<li><code>references</code> (kisi type ka use): 145</li>
+<li><code>contains</code> (file ke andar class): 116</li>
+<li><code>method</code> (class ka method): 106</li>
+<li><code>calls</code> (ek method doosre ko call karta hai): 97</li>
+<li><code>inherits</code> / <code>implements</code>: 8</li>
+</ul>
+</li>
+<li><strong>Call ko sahi class se jodna:</strong> ye sabse smart hissa hai, function <code>_resolve_java_member_calls()</code>. Jab code mein <code>coder.implement()</code> likha ho, toh Graphify ye nahi maanta ki &quot;implement naam ka koi bhi method&quot;. Woh dekhta hai ki <code>coder</code> field ka <strong>declared type</strong> kya hai (<code>CoderAgent</code>), aur edge sirf <code>CoderAgent.implement()</code> se jodta hai. <code>this</code> aur <code>super</code> waali calls exact hoti hain. Agar type pata nahi chala toh woh call chhod deta hai, guess nahi karta. Inheritance mein bhi Java ka rule follow karta hai: pehle superclass chain, phir interface ka default method.</li>
+</ol>
+<p><strong>Aapke code ka real example:</strong> <code>PlannerAgent.run()</code> (line 56) ke liye Graphify ne ye edges banaye:</p>
+<ul>
+<li><strong>EXTRACTED (confidence 1.0):</strong> <code>AgentLog.banner()</code>, <code>AgentLog.log()</code>, <code>CoderAgent.oneLine()</code> aur <code>ensureTestsRan()</code>. Ye static calls hain, ya same class ke methods hain, isliye type 100% pakka hai.</li>
+<li><strong>INFERRED (confidence 0.85):</strong> <code>coder.implement()</code>, <code>coder.fix()</code>, <code>tester.writeAndRunTests()</code>, <code>tester.rerun()</code>, <code>sandbox.reset()</code>, <code>sandbox.write()</code>, <code>sandbox.root()</code> aur <code>result.summary()</code>. Ye calls fields ke through hain, aur fields ka type declaration se nikala gaya hai. Isliye Graphify inhe 0.85 deta hai, kyunki runtime pe koi subclass bhi ho sakta hai.</li>
+</ul>
+<p><strong>Stack se fark kyun hai:</strong></p>
+<ul>
+<li><code>run()</code> mein <code>tester.writeAndRunTests()</code> do baar call hota hai aur <code>coder.fix()</code> ek <code>while</code> loop ke andar hai. Graph mein dono ki sirf <strong>ek-ek edge</strong> hai. Kitni baar call hua, kis order mein, aur loop ya if ke andar tha ya nahi, ye kuch bhi record nahi hota.</li>
+<li>Stack mein frames push aur pop hote hain aur local variables ki values hoti hain. Graph mein sirf ye hai ki &quot;A, B ko call karta hai&quot;, hamesha ke liye.</li>
+<li>Ek gap bhi dikha: <code>state.setStatus()</code> aur <code>state.recordFile()</code> jaisi calls <code>run()</code> ki call edges mein nahi aayin. <code>AgentState</code> sirf ek <code>references</code> edge se juda hai.</li>
+</ul>
+<p><strong>Iske baad analysis:</strong></p>
+<ul>
+<li>Leiden algorithm graph ko communities mein baant deta hai, wahi rangeen groups jo aapne image mein dekhe.</li>
+<li><strong>God nodes</strong> simply wo nodes hain jinki sabse zyada edges hain (degree).</li>
+<li><code>graphify query</code> aapke sawaal se milte-julte nodes dhoondhta hai, phir BFS se 2 level tak padosi nodes nikaalta hai, jab tak token budget khatam na ho.</li>
+</ul>
+<p><strong>Ek line mein:</strong> Graphify ek <strong>static call graph aur dependency graph</strong> hai, jaise IntelliJ ka &quot;Find Usages&quot; aur &quot;Call Hierarchy&quot; milakar ek file mein save kar diya ho. Ye runtime stack trace nahi hai. Interview mein aap ise &quot;call graph built from AST with type-based call resolution&quot; keh sakte ho.</p>
+</div></section>
+<section class="note" id="n2"><p class="note-meta">Note 2 · source bot: <b>Old · Graphify And Llm</b> · chat message #105</p><p class="note-q"><b>Question asked:</b> aesa kuch hum bhi bana dakte hai aur better way main joo aur fast kaam karrein aur tumhe kaam karne main adani bhi hoo</p><div class="md-body"><p>Haan, bilkul bana sakte hain, aur Java/Spring ke liye Graphify se behtar bhi. Graphify 30 se zyada languages ke liye generic tool hai, isliye Java ki gehraai mein nahi jaata. Aapka tool sirf Java aur Spring par focus karke ye sab kar sakta hai:</p>
+<ul>
+<li><strong>Exact types, guess nahi:</strong> tree-sitter ki jagah JavaParser ka Symbol Solver ya Spoon use karo. Ye javac ki tarah types resolve karte hain, toh <code>coder.implement()</code> waali calls 0.85 ki jagah pakki 1.0 ho jaayengi.</li>
+<li><strong>Spring samajhna:</strong> <code>@Autowired</code> / constructor injection se kaunsa bean kahan inject hota hai, <code>@RestController</code> ke endpoint se service se repository tak ka flow, aur <code>@Transactional</code> boundaries. Graphify ye sab nahi pakadta.</li>
+<li><strong>Kafka flow:</strong> <code>KafkaTemplate.send(&quot;topic&quot;)</code> se <code>@KafkaListener(topics=&quot;topic&quot;)</code> tak ki edge. Aapke payments wale kaam mein yahi sabse zyada kaam aayega, kyunki koi bhi tool ye nahi deta.</li>
+<li><strong>Fast:</strong> sirf badli hui files dobara parse karo (git diff dekh kar), aur graph SQLite mein rakho taaki query milliseconds mein ho.</li>
+<li><strong>Meri aur Claude ki madad:</strong> ise ek MCP server bana do, jisme tools hon jaise <code>who_calls(method)</code>, <code>endpoint_flow(&quot;/transfer&quot;)</code> aur <code>kafka_consumers(topic)</code>. Phir main aur Claude Code files padhne ki jagah seedha graph se poochenge. Kaam tez hoga aur tokens bhi bachenge.</li>
+</ul>
+<p>Ye ek bahut strong FDE portfolio project bhi banega, kyunki isse dikhta hai ki aap legacy codebase ko jaldi samajhne ka tool khud bana sakte ho.</p>
+<p>Main pehle ek chhota MVP bana sakta hoon jo aapke <code>multi-agent-demo</code> par chale: Java parse karna, exact call edges, Spring beans aur ek query command. Usse aage badhte hain?</p>
+</div></section>
+<section class="note" id="n3"><p class="note-meta">Note 3 · source bot: <b>Old · Graphify And Llm</b> · chat message #282</p><p class="note-q"><b>Question asked:</b> Apne graphify main 2 code hai java aur python 
+Grohify koo hii use karro aur flow samjhao</p><div class="md-body"><p>Haan, hamare codegraph mein do parser hain, ek Java ke liye aur ek Python ke liye. Dono ka kaam karne ka tareeka ek jaisa hai, sirf code padhne ka tool alag hai. Poora flow aise chalta hai:</p>
+<div class="cv-diagram"><pre class="mermaid">flowchart TD
+  A[codegraph build repo] --&gt; B[Files scan + hash]
+  B --&gt;|changed only| C{Language?}
+  C --&gt;|.java| D[java_parser: tree-sitter-java AST]
+  C --&gt;|.py| E[py_parser: Python ast]
+  D --&gt; F[Nodes: class, method, field, endpoint, topic]
+  E --&gt; F
+  F --&gt; G[java_linker / py_linker: calls ko resolve]
+  G --&gt; H[spring_di + profiles: kaunsa bean inject hoga]
+  H --&gt; I[(SQLite: nodes + edges, EXACT/INFERRED)]
+  I --&gt; J[CLI: search, who-calls, path, beans...]
+  I --&gt; K[MCP server: Claude Code ke 11 tools]
+  I --&gt; L[html_graph.py: browser graph]</pre></div>
+<p><strong>Step 1, scan (<code>builder.py</code>).</strong> Repo ki saari <code>.java</code> aur <code>.py</code> files ka hash nikalta hai. Jo file pichhli baar se nahi badli, use skip kar deta hai. Isi wajah se dobara build 0.19 second mein ho jaata hai.</p>
+<p><strong>Step 2, parse.</strong> Har file ka syntax tree banta hai:</p>
+<ul>
+<li><strong>Java (<code>java_parser.py</code>):</strong> tree-sitter-java se class, method, field, constructor, record, annotations jaise <code>@RestController</code>, <code>@GetMapping</code>, <code>@KafkaListener</code>, aur har method ke andar ki calls nikalta hai. Saath mein har variable ka type bhi yaad rakhta hai, jaise <code>OrderService orderService</code>.</li>
+<li><strong>Python (<code>py_parser.py</code>):</strong> Python ke apne <code>ast</code> module se class, function, imports, aur FastAPI routes jaise <code>@app.post(&quot;/ask&quot;)</code> nikalta hai.</li>
+</ul>
+<p>Yahaan sirf nodes bante hain. Abhi tak pata nahi hota ki <code>orderService.create()</code> asal mein kis class ka method hai.</p>
+<p><strong>Step 3, link (<code>java_linker.py</code> / <code>py_linker.py</code>).</strong> Yahi wo hissa hai jo Graphify se behtar hai:</p>
+<ul>
+<li><strong>Java:</strong> <code>orderService.create()</code> dekh kar variable ka type <code>OrderService</code> nikalta hai aur seedha <code>OrderService.create</code> se jod deta hai. Ye EXACT edge hai. Graphify yahaan sirf naam <code>create</code> se guess karta tha, isliye galat class se bhi jud jaata tha.</li>
+<li><strong>Python:</strong> imports follow karke <code>from x import y</code> ko asli function tak le jaata hai. <code>self.method()</code> ko usi class se jodta hai.</li>
+<li>Jo call resolve nahi hoti, wo chhupti nahi. Wajah ke saath &quot;unresolved&quot; list mein jaati hai, jaise Lombok getter.</li>
+</ul>
+<p><strong>Step 4, Spring ki samajh (<code>spring_di.py</code> + <code>profiles.py</code>), sirf Java ke liye.</strong> Agar <code>ChatModel</code> ek interface hai aur uski 3 classes hain, to kaunsi inject hogi, ye is order mein dekhta hai: pehle <code>@Qualifier</code>, phir <code>@Primary</code>, phir field ka naam, phir agar ek hi class hai to wahi, aur aakhir mein List ya collection. Phir <code>@Profile</code> dekhta hai. Jaise <code>mock</code> profile mein <code>MockProviderConfig</code> active hai aur baaki band, to band beans ke edges hata deta hai.</p>
+<p><strong>Step 5, store (<code>store.py</code>).</strong> Saare nodes aur edges SQLite mein save hote hain. Har edge par likha hota hai ki wo EXACT hai ya INFERRED.</p>
+<p><strong>Step 6, use.</strong> Isi ek database se teen cheezein chalti hain:</p>
+<ul>
+<li><strong>CLI:</strong> <code>who-calls</code>, <code>calls</code>, <code>path</code>, <code>beans</code>, <code>endpoints</code> jaise commands.</li>
+<li><strong>MCP server:</strong> Claude Code yahi sawaal tools ki tarah pooch sakta hai.</li>
+<li><strong>HTML graph:</strong> browser mein click karke dekh sakte ho.</li>
+</ul>
+<p><strong>Ek example (checkout).</strong> <code>POST /api/orders</code> se <code>OrderController.create</code> (EXACT, <code>@PostMapping</code> se), wahan se <code>OrderService.create</code> (EXACT, field ke type se), wahan se <code>PricingService.price</code> aur <code>NotificationService.orderPlaced</code> (EXACT). <code>order-events</code> topic se <code>FulfilmentListener</code> judta hai (<code>@KafkaListener</code> se).</p>
+<p>Kahiye to kisi bhi ek flow par asli command chala kar uska output aur graph dikhaun, jaise <code>codegraph path OrderController.create NotificationService.send</code>.</p>
+</div></section>
+<section class="note" id="n4"><p class="note-meta">Note 4 · source bot: <b>Old · CodeGraph Q&amp;A</b> · chat message #67</p><div class="md-body"><p>CodeGraph ab Java aur Python mein bahar ki HTTP calls, DB calls, MCP connections aur LLM usage (provider aur model ke saath) detect karta hai. Saare 60 tests pass hain (pehle ke 47 aur 13 naye). Kaam <code>/workspace/codegraph</code> mein local commit <code>3582c82</code> mein hai, push nahi kiya.</p>
+<p><strong>Kya add hua:</strong> 4 naye MCP tools hain: <code>list_external_calls</code>, <code>list_db_access</code>, <code>list_mcp_connections</code> aur <code>list_llm_usage</code>, toh ab total 15 tools ho gaye. CLI mein <code>codegraph http|db|mcp|llm</code> aur <code>codegraph integrations</code> aa gaye. Har edge pe pehle ki tarah EXACT ya INFERRED likha hota hai, wajah ke saath.</p>
+<p><strong>Real repos pe kya mila:</strong></p>
+<ul>
+<li><code>multi-agent-demo</code> mein LLM model profile ke hisaab se badalta hai. Openai profile mein gpt-4.1-mini, anthropic mein claude-sonnet-4-5 aur ollama mein qwen2.5-coder:3b hai. Mixed profile mein planner Claude pe, coder GPT pe aur tester Gemini pe chalta hai. Default <code>mock</code> profile hai. HTTP, DB ya MCP nahi hai.</li>
+<li><code>ai-payment-assistant</code> mein OpenAI gpt-4o-mini, Claude haiku-4-5 aur Ollama llama3.1 mile. Model env variables se aata hai, isliye ye INFERRED hain.</li>
+<li>Storefront backend (sirf padha, kuch change nahi kiya) mein 18 DB tables aur Postgres mila. Razorpay ki HTTP call EXACT hai. Twilio aur MSG91 INFERRED hain, kyunki unka base URL doosre method se aata hai.</li>
+</ul>
+<p><strong>Tokens:</strong> banate waqt CodeGraph se code dhoondhne mein 35,583 tokens lage. Har file ek baar poori padhta toh 51,019 lagte, yaani sirf 1.4x ki bachat. CodeGraph ke apne code pe lagbhag barabar raha (29k vs 31k), kyunki jo files badalni thi woh poori padhni hi padi. Doosre repos samajhne mein woh 3x sasta nikla (6.3k vs 20.4k). Ek example: unresolved calls ki ek query 270 tokens ki padi, jabki <code>multi-agent-demo</code> ki saari Java files padhne mein 12.5k lagte. Iske alawa YAML, markdown aur tests jaise kaam CodeGraph se nahi ho paaye, unhe seedha padhne mein 17k aur lage.</p>
+<p>Abhi ke gaps ye hain. SQL tables pattern se pakde jaate hain, asli SQL parser nahi hai. <code>ChatClient</code> ki call ek model se pakki nahi judti, isliye possible models ki list aati hai. Gemini OpenAI ke endpoint se chalta hai toh &quot;openai&quot; label ho jaata hai. Values sirf ek step tak follow hoti hain.</p>
+<p>Push karne se pehle ek baat dhyaan rakhna: validation files mein storefront ke kuch SQL aur URL ke chhote quotes hain. Poori details <code>docs/validation/dogfood_tokens.md</code> mein hain.</p>
+</div></section>
+<section class="note" id="n5"><p class="note-meta">Note 5 · source bot: <b>Old · CodeGraph Q&amp;A</b> · chat message #36</p><div class="md-body"><p><code>multi-agent-demo</code> pe 3 sawaalon ka result aa gaya hai. CodeGraph se normal tareeke ke muqable lagbhag 5x kam tokens lage. Graphify ka <code>explain</code> usse bhi thoda kam leta hai, par uske answers adhoore aate hain.</p>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Sawaal</th>
+<th align="right">Normal (grep + files)</th>
+<th align="right">Graphify</th>
+<th align="right">CodeGraph</th>
+</tr>
+</thead><tbody><tr>
+<td><code>PlannerAgent.run</code> kya call karta hai</td>
+<td align="right">2,026</td>
+<td align="right">540 (partial)</td>
+<td align="right">1,019</td>
+</tr>
+<tr>
+<td><code>Sandbox.write</code> ko kaun call karta hai</td>
+<td align="right">4,896</td>
+<td align="right">338</td>
+<td align="right">152</td>
+</tr>
+<tr>
+<td><code>CoderAgent.implement</code> ka context</td>
+<td align="right">1,270 (partial)</td>
+<td align="right">198 (partial)</td>
+<td align="right">453</td>
+</tr>
+<tr>
+<td><strong>Total</strong></td>
+<td align="right"><strong>8,192</strong></td>
+<td align="right"><strong>1,076</strong></td>
+<td align="right"><strong>1,624</strong></td>
+</tr>
+</tbody></table></div>
+<p>Graphify ka total kam isliye hai kyunki woh kam info deta hai. Pehle sawaal mein usne sirf 12 callees naam ke basis pe diye, jinme kai INFERRED the, jabki CodeGraph ne 24 diye aur sab EXACT. Teesre sawaal mein CodeGraph ne injected beans aur code snippet bhi diya. Agar agent Graphify ka default <code>query</code> command use kare, jo zyada realistic hai, toh wahi kaam 6,721 tokens ka padta hai. Us case mein CodeGraph lagbhag 4x sasta padta hai.</p>
+<p>Do baatein dhyaan rakhna. Tokens tiktoken se gine hain, jo Claude ke tokenizer ke kareeb hai par exact nahi. Graph banane ka cost isme count nahi hua. Poori details aur saved outputs <code>/workspace/graph-compare/tokens-small/TOKENS.md</code> mein hain.</p>
+</div></section>
+<section class="note" id="n6"><p class="note-meta">Note 6 · source bot: <b>Old · CodeGraph Q&amp;A</b> · chat message #48</p><div class="md-body"><p>Fair comparison mein CodeGraph sabse sasta nikla. Poora sahi answer milne tak, Graphify ke baad padhni padne waali extra files bhi jodi hain:</p>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Sawaal</th>
+<th align="right">Normal</th>
+<th align="right">Graphify <code>explain</code></th>
+<th align="right">Graphify <code>query</code></th>
+<th align="right">CodeGraph</th>
+</tr>
+</thead><tbody><tr>
+<td><code>PlannerAgent.run</code> ke callees</td>
+<td align="right">2,026</td>
+<td align="right">2,515</td>
+<td align="right">4,671</td>
+<td align="right">1,019</td>
+</tr>
+<tr>
+<td><code>Sandbox.write</code> ke callers</td>
+<td align="right">4,896</td>
+<td align="right">633</td>
+<td align="right">2,091</td>
+<td align="right">152</td>
+</tr>
+<tr>
+<td><code>CoderAgent.implement</code> ka context</td>
+<td align="right">2,239</td>
+<td align="right">1,828</td>
+<td align="right">3,859</td>
+<td align="right">453</td>
+</tr>
+<tr>
+<td><strong>Total</strong></td>
+<td align="right"><strong>9,161</strong></td>
+<td align="right"><strong>4,976</strong></td>
+<td align="right"><strong>10,621</strong></td>
+<td align="right"><strong>1,624</strong></td>
+</tr>
+</tbody></table></div>
+<p>Matlab CodeGraph normal se lagbhag 5.6x, Graphify <code>explain</code> se 3x aur Graphify <code>query</code> se 6.5x kam tokens leta hai. Graphify ko gaps bharne ke liye poori <code>PlannerAgent.java</code> aur <code>CoderAgent.java</code> padhni padi, kyunki usme aadhe callees missing the aur kai sirf naam ke basis pe guess kiye gaye the. CodeGraph ko koi follow-up file nahi padhni padi.</p>
+<p>Ek caveat hai: follow-up mein kaun si files padhi jaayengi, ye maine andaaze se tay kiya hai, kisi real agent run se record nahi kiya. Tokens bhi tiktoken se approx gine hain, isliye exact count se zyada ratios pe bharosa karo. Poori details <code>/workspace/graph-compare/tokens-small/TOKENS.md</code> mein hain.</p>
+</div></section>
+<section class="note" id="n7"><p class="note-meta">Note 7 · source bot: <b>Old · Link</b> · chat message #132</p><div class="md-body"><p>Short mein, aapka CodeGraph <strong>accurate aur free</strong> hai, aur <a href="https://github.com/Egonex-AI/Understand-Anything" target="_blank" rel="noopener">Understand Anything</a> <strong>seekhane aur dikhane</strong> mein aage hai. Dono ka maqsad alag hai.</p>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Point</th>
+<th>CodeGraph (aapka)</th>
+<th>Understand Anything</th>
+</tr>
+</thead><tbody><tr>
+<td>Graph kaise banta hai</td>
+<td>Poora static, bina LLM ke</td>
+<td>Tree-sitter se structure, phir LLM agents summaries aur tours banate hain</td>
+</tr>
+<tr>
+<td>Token cost</td>
+<td>Graph build mein $0</td>
+<td>Unka README khud kehta hai ki pehli run mein bahut tokens lagte hain</td>
+</tr>
+<tr>
+<td>Java calls</td>
+<td>Type ke hisaab se, EXACT/INFERRED confidence ke saath</td>
+<td>Sirf method ke naam se match</td>
+</tr>
+<tr>
+<td>Spring/Kafka</td>
+<td>DI, endpoints aur Kafka topics model hote hain</td>
+<td>Spring sirf LLM prompt se, Kafka support nahi mila</td>
+</tr>
+<tr>
+<td>Languages</td>
+<td>Java aur Python</td>
+<td>Bahut saari (TS, Go, Rust, Java...)</td>
+</tr>
+<tr>
+<td>Storage</td>
+<td>SQLite</td>
+<td>JSON file (<code>.ua/</code>)</td>
+</tr>
+<tr>
+<td>Integration</td>
+<td>MCP server (11 tools)</td>
+<td>Claude, Cursor, Copilot, Codex aur Gemini ke plugins, MCP nahi</td>
+</tr>
+<tr>
+<td>Visualization</td>
+<td>Offline HTML</td>
+<td>Poora React dashboard, guided tours</td>
+</tr>
+<tr>
+<td>Impact analysis</td>
+<td><code>who-calls</code>/<code>path</code> aur <code>impact.sh</code></td>
+<td><code>/understand-diff</code> overlay</td>
+</tr>
+<tr>
+<td>Docs aur notes</td>
+<td>Sirf code (notes ke liye second brain hai)</td>
+<td>Docs aur wiki ka graph bhi</td>
+</tr>
+</tbody></table></div>
+<p><strong>Aapka kahan better hai:</strong> Call graph sahi aur proven hai, Spring aur Kafka ki asli samajh hai, CI aur offline mein free chalta hai, aur <code>who-calls</code>/<code>path</code> se agent ko change ka exact asar milta hai.</p>
+<p><strong>Unka kahan better hai:</strong> Interactive &quot;teach&quot; UX, bahut saari languages, har IDE mein install ho jaata hai, aur team graph commit karke bina LLM ke bhi dekh sakti hai.</p>
+<p>CodeGraph mein ye 3 ideas le sakte ho:</p>
+<ol>
+<li><code>impact.md</code> ko HTML graph mein highlight karke dikhana.</li>
+<li>Ek optional LLM layer jo summaries aur tours banaye, jabki structure static hi rahe.</li>
+<li>Graph ko JSON/HTML mein commit karke share karna, taaki team bina MCP ke bhi dekh sake.</li>
+</ol>
+<p>Ek baat clear nahi hai: unke cross-file call resolution ki asli accuracy maine benchmark karke nahi check ki.</p>
+</div></section>
+<section class="note" id="n8"><p class="note-meta">Note 8 · source bot: <b>Old · Link</b> · chat message #100</p><p class="note-q"><b>Question asked:</b> secound brain java kaa hld batao as per graph</p><div class="md-body"><p>CodeGraph ke hisaab se Second Brain Java ka HLD ye hai. Ye ek CLI app hai, na koi HTTP API hai na Kafka. Saare components Spring beans hain aur ek hi SQLite DB share karte hain.</p>
+<div class="cv-diagram"><pre class="mermaid">flowchart TD
+  CLI[Cli.run] --&gt; SYNC[SyncService.sync]
+  CLI --&gt; ASK[AskService.ask]
+  SYNC --&gt; SCAN[VaultScanner + NoteParser]
+  SCAN --&gt; CD[ChangeDetector + Hashing]
+  CD --&gt; MAN[(ManifestRepository)]
+  CD --&gt; IDX[Indexer + Chunker]
+  IDX --&gt; EMB[EmbeddingProvider]
+  IDX --&gt; NOTES[(NoteRepository + FTS5)]
+  SYNC --&gt; SUM[LlmGateway.summarize]
+  SYNC --&gt; LNK[Linker.relink]
+  LNK --&gt; SC[LinkScorer + TfIdf]
+  LNK --&gt; JDG[LlmGateway.judge]
+  LNK --&gt; LR[(LinkRepository)]
+  SYNC --&gt; WB[RelatedBlockWriter]
+  SYNC --&gt; DG[DigestWriter]
+  ASK --&gt; NOTES
+  ASK --&gt; ANS[LlmGateway.answer]
+  SUM &amp; JDG &amp; ANS --&gt; LLM[LlmClient: Offline / Spring AI]</pre></div>
+<p>Ise layers mein dekho toh aisa banta hai:</p>
+<ol>
+<li><strong>Entry:</strong> <code>Cli</code> do commands deta hai, <code>sync</code> aur <code>ask</code>.</li>
+<li><strong>Ingest:</strong> <code>VaultScanner</code> vault se markdown padhta hai aur <code>NoteParser</code> usmein se title, tags aur wikilinks nikalta hai. Importers PDF aur HTML ke liye hain.</li>
+<li><strong>Change detection:</strong> <code>ChangeDetector</code> pehle mtime aur size check karta hai, phir sha256 hash. Sirf badli hui files aage jaati hain, aur ye sab <code>ManifestRepository</code> mein save hota hai.</li>
+<li><strong>Index:</strong> <code>Indexer</code> note ko chunks mein todta hai, embeddings banata hai aur SQLite FTS5 mein daal deta hai.</li>
+<li><strong>Linking:</strong> <code>Linker</code> link candidates nikalta hai aur <code>LinkScorer</code> unhe wikilinks, mentions, tags, TF-IDF aur embeddings se score karta hai. Jo pairs clear nahi hote (score 0.60 se 0.80), sirf wahi <code>LlmGateway.judge</code> ko jaate hain.</li>
+<li><strong>LLM boundary:</strong> <code>LlmGateway</code> hi ek darwaza hai jisse LLM call hoti hai. Iske peeche <code>LlmClient</code> hai, <code>Offline</code> ya <code>SpringAi</code>, aur <code>TokenMeter</code> tokens ginta hai.</li>
+<li><strong>Output:</strong> <code>RelatedBlockWriter</code> har note mein &quot;Related&quot; section likhta hai aur <code>DigestWriter</code> daily digest banata hai.</li>
+<li><strong>Ask path:</strong> <code>AskService</code> pehle FTS aur embeddings se relevant notes nikalta hai, phir <code>LlmGateway.answer</code> <code>[[citations]]</code> ke saath jawab deta hai.</li>
+</ol>
+<p>Ise kuch design decisions token bachane ke liye kiye gaye hain. Pehla, kuch bhi badla nahi toh 0 LLM calls hoti hain. Doosra, linking pehle deterministic hoti hai aur LLM ko sirf unclear cases ke liye bulaya jaata hai. Teesra, providers pluggable hain, toh offline, Ollama ya cloud koi bhi lag sakta hai. Graph mein <code>Linker</code> ka production caller sirf <code>SyncService</code> hai, isliye <code>LinkScorer</code> badlega toh asar sirf <code>Linker</code> aur uske tests par padega.</p>
+</div></section>
+<section class="note" id="n9"><p class="note-meta">Note 9 · source bot: <b>Old · Graphify And Llm</b> · chat message #240</p><p class="note-q"><b>Question asked:</b> Ok yeah kaise kaam karta hai kya kya feature hai isme</p><div class="md-body"><p>FlowScope teen kadam mein kaam karta hai. Pehle app se data aata hai, phir FlowScope use jodkar analyse karta hai, aur aakhir mein dashboard par issue ko code ki line ke saath dikhata hai.</p>
+<div class="cv-diagram"><pre class="mermaid">flowchart LR
+  A[Spring Boot app + OTel agent jar] -- spans + metrics (async, OTLP) --&gt; B[FlowScope receiver]
+  B --&gt; Q[Queue] --&gt; W[Writer thread] --&gt; D[(SQLite)]
+  D --&gt; R[Minute/Hour rollups]
+  D --&gt; F[Rules: N+1, slow SQL, self-time, Kafka lag]
+  F --&gt; C[codegraph: file:line]
+  R --&gt; N[What's wrong now]
+  F --&gt; N
+  N --&gt; UI[Dashboard]
+  K[Kafka broker] -- lag --&gt; B</pre></div>
+<p><strong>1. Data kaise aata hai.</strong> App ke saath ek OpenTelemetry agent jar lagta hai. Iske liye code mein kuch nahi badalna padta, bas ek <code>-javaagent</code> line add hoti hai. Har request ke liye ye &quot;spans&quot; banata hai, jaise controller, service, har SQL query, aur Kafka ka send aur receive. Saath mein har request ka time aur errors ke metrics bhi bhejta hai. Data background mein batch karke bheja jaata hai, isliye request ko rukna nahi padta. Low-overhead mode mein sirf 10% traces jaate hain, lekin metrics har request ke aate hain.</p>
+<p><strong>2. FlowScope andar kya karta hai.</strong></p>
+<ul>
+<li>Receiver data ko queue mein daal kar turant &quot;OK&quot; bol deta hai. Ek alag thread use batch mein SQLite mein save karta hai. Queue bhar jaaye to data drop karta hai, app ko kabhi nahi rokta.</li>
+<li>Har minute aur har ghante ka hisaab rakhta hai: har API, har SQL query aur har Kafka topic ki count, errors, p50, p95 aur p99. Purana data apne aap saaf hota rehta hai.</li>
+<li>Saat rules chalte hain, jo ye cheezein pakadte hain: N+1 (ek request mein ek jaisi bahut saari queries), slow SQL, lock ka wait, kisi method ka khud ka zyada time, Kafka lag, errors, aur slow endpoint.</li>
+<li>codegraph har issue ko class aur method se mila kar <code>file:line</code> batata hai.</li>
+</ul>
+<p><strong>3. Aap kya dekhte ho.</strong> Dashboard mein 6 views hain:</p>
+<ul>
+<li><strong>What&#39;s wrong now:</strong> pichhle 5 ya 15 minute ko pehle ke baseline se compare karke issues ki ranking dikhata hai. Har issue ke saath code link, sabse slow request, aur fix ka suggestion hota hai.</li>
+<li><strong>Hourly:</strong> har ghante ka trend.</li>
+<li><strong>Endpoints:</strong> har API ki latency aur error rate.</li>
+<li><strong>Findings:</strong> saare rules ke nateeje.</li>
+<li><strong>Kafka:</strong> kitne messages produce hue, kitne consume hue, gap kitna hai, broker par lag aur delay.</li>
+<li><strong>Traces:</strong> ek request ka poora flow teen tarah se, waterfall, flow graph aur table.</li>
+</ul>
+<p><strong>Fix kaise milta hai.</strong> &quot;Suggest fix&quot; dabane par rule ke hisaab se sujhaav milta hai, jaise <code>batch_fetch_size</code> badhao ya consumer ki concurrency badhao. Saath mein Claude Code mein paste karne layak ek prompt bhi milta hai. Agar <code>FLOWSCOPE_LLM_API_KEY</code> set ho, to AI se seedha fix banwa sakte ho.</p>
+<p><strong>Interview practice ke liye.</strong> Saat fault scenarios hain jinhe ek command se chala sakte ho: N+1, DB latency, slow SQL, pricing delay, slow Kafka consumer, slow mail server, aur unke fix. Har scenario ke interview jaise sawaal-jawaab, asli numbers ke saath, <code>docs/SCENARIOS.md</code> mein hain.</p>
+<p>Agla kadam charts padhna seekhna hai. Kahiye to &quot;What&#39;s wrong now&quot; se shuru karein.</p>
+</div></section>
+<section class="note" id="n10"><p class="note-meta">Note 10 · source bot: <b>Old · My Thinking</b> · chat message #176</p><p class="note-q"><b>Question asked:</b> Abb yeah kya ky akarega?</p><div class="md-body"><p>Simple bhasha mein, flowscope ab teen kaam karta hai.</p>
+<ol>
+<li><p><strong>Monitor karta hai.</strong> Spring Boot services mein code badle bina har API ka p50, p95 aur p99 latency nikalta hai. Ye bhi batata hai ki time kahan ja raha hai: DB, code, Kafka ya downstream. Saath mein N+1 queries, slow SQL aur Kafka lag pakadta hai, aur problem ko exact <code>file:line</code> tak le jaata hai.</p>
+</li>
+<li><p><strong>Har client ke hisaab se chalta hai (YAML rules).</strong> Har client ki ek config file hoti hai. Maan lo Client A bole &quot;hamare liye 300ms slow hai&quot; aur Client B bole &quot;800ms&quot;. Code nahi badalna, bas unki file mein number badlo. SLO tootne pe tool <code>slo-breach</code> finding deta hai aur dashboard pe bhi dikhata hai.</p>
+</li>
+<li><p><strong>AI se sawaal poochne deta hai (MCP server).</strong> Client ya aap Claude Code ya Cursor mein seedha pooch sakte ho, jaise &quot;payment API kal se slow kyun hai?&quot;. Ya FDE wala sawaal: &quot;deploy se pehle aur baad mein kya badla?&quot;. AI flowscope ka data padhkar jawab deta hai, ki DB mein 70% time ja raha hai, ye query N+1 hai, aur ye <code>file:line</code> hai. Ye sirf padhta hai, kuch badalta nahi, aur sensitive data mask karke deta hai.</p>
+</li>
+</ol>
+<p>FDE ke liye fayda ye hai ki client ki change request config se ho jaati hai, aur unke sawaalon ka jawab report banaye bina AI se mil jaata hai.</p>
+</div></section>
+<section class="note" id="n11"><p class="note-meta">Note 11 · source bot: <b>Old · Graphify And Llm</b> · chat message #246</p><p class="note-q"><b>Question asked:</b> Isme agar hum graph bana dee toh woo help kar sakta hai kisi main</p><div class="md-body"><p>Haan, bahut help karega, khaaskar agar hum codegraph ka static graph aur FlowScope ka runtime data ek saath jod dein. Abhi FlowScope mein graph sirf ek request ka flow dikhata hai. Asli faayda tab hoga jab saari requests milakar ek bada graph banega, jisme har method aur har query par ye likha ho ki wo kitni baar chali, kitna time laga, aur kitne errors aaye.</p>
+<p>Aise graph se ye kaam ho sakte hain:</p>
+<ul>
+<li><strong>Root cause jaldi milega:</strong> slow API se neeche ki taraf jaate hue graph mein laal ho rahe node tak pahunch jaoge, jaise <code>OrderController</code> se <code>OrderService</code> aur phir <code>order_event</code> ka insert.</li>
+<li><strong>Change karne se pehle risk dikhega:</strong> codegraph batata hai ki <code>PricingService</code> ko kaun-kaun call karta hai. Runtime data batayega ki in mein se kaunse raaste prod mein sach mein chalte hain aur kitne traffic ke saath. Isse pata chalega ki koi change kitni APIs ko chhuega.</li>
+<li><strong>Dead code pakda jaayega:</strong> jo code static graph mein hai par prod mein kabhi nahi chala, wo hata sakte ho ya uska test kam kar sakte ho.</li>
+<li><strong>Hot path dikhega:</strong> sabse zyada chalne wale raaste dikhenge, jahaan optimisation ka sabse zyada faayda hai.</li>
+<li><strong>Do time ka mukabla:</strong> do samay ka graph compare karke deploy se pehle aur baad ka farq dekh sakte ho, jaise koi nayi query jud gayi ya koi call 10 guna badh gayi.</li>
+<li><strong>Naye developer ke liye:</strong> koi naya developer aaye to ise dekh kar samajh jaayega ki system asal mein kaise chalta hai, sirf code padhne se kahin zyada.</li>
+<li><strong>Interview mein:</strong> &quot;API slow hai, kaise debug karoge?&quot; jaise sawaal par aap ye graph dikhakar step by step samjha sakte ho.</li>
+</ul>
+<p>Aap kahein to main FlowScope mein ek &quot;Runtime Code Graph&quot; view bana doon. Isme codegraph ke graph par asli calls, latency aur errors chadhaye jaayenge, aur kabhi na chalne wala code alag rang mein dikhega.</p>
+</div></section>
+<section class="note" id="n12"><p class="note-meta">Note 12 · source bot: <b>Old · Graphify And Llm</b> · chat message #249</p><p class="note-q"><b>Question asked:</b> Mera matlab graphify hai</p><div class="md-body"><p>Haan, Graphify bhi help karega, lekin dono alag sawaalon ka jawab dete hain. Graphify batata hai ki code kaise juda hai: kaunsi class kisse judi hai, kaunse &quot;god nodes&quot; hain, kaunse modules ek cluster mein aate hain. FlowScope batata hai ki prod mein kya slow hai, kitna slow hai aur kab se. Graphify ko runtime ka kuch pata nahi hota, na timing, na errors, na Kafka lag.</p>
+<p>Dono saath kaise kaam aayenge:</p>
+<ul>
+<li><strong>Issue milne ke baad:</strong> FlowScope bolega &quot;<code>order_event</code> insert slow hai&quot;. Graphify ka graph dikhayega ki ye code kis module mein hai, use kaun-kaun use karta hai, aur fix ka asar kahaan tak jaayega.</li>
+<li><strong>AI se fix karwate waqt:</strong> Claude ko poora repo dene ki jagah Graphify ka graph aur FlowScope ka finding diya jaaye. Isse kam tokens lagte hain aur Claude seedha sahi jagah par fix karta hai. Graphify ka yahi asli faayda hai.</li>
+<li><strong>Overview:</strong> naya developer ya interview mein system ka poora naksha samjhane ke liye Graphify ka <code>graph.html</code> achha hai.</li>
+</ul>
+<p>Ek baat dhyan rakhiye. FlowScope abhi code links ke liye codegraph use karta hai, jo humne Graphify se behtar banaya tha. Java mein uske saare edges EXACT aate hain aur wo Spring ki beans aur profiles bhi samajhta hai. Isliye &quot;issue se exact line tak&quot; ka kaam codegraph karega, aur &quot;poora naksha aur AI ke liye context&quot; ka kaam Graphify.</p>
+<p>Kahiye to main storefront par Graphify chala doon, aur FlowScope ke har finding ke saath uska Graphify wala hissa jod doon, taaki issue aur code ka naksha ek jagah dikhe.</p>
+</div></section>
+</div></div>
+<footer><div class="wrap"><p><a href="index.html">← All chat notes</a> · <a href="../index.html">Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+<script src="../assets/mermaid.min.js"></script>
+<script>if(window.mermaid){mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"neutral"});mermaid.run({querySelector:"pre.mermaid"}).catch(function(e){console.warn(e)});}</script>
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Autonomous Delivery Loop: 5-Agent HLD + LLD · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../index.html">⌂ Study Hub</a> / <a href="index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">LLM Cost HLDs · made by bot: LLM Cost HLD</p>
+<h1>Autonomous Delivery Loop: 5-Agent HLD + LLD</h1>
+<p class="meta">Rebuilt as a static page from the original Grok Bot Page (id b5204cfc), Dec 2026. Personal job/company details were removed; technical content kept as written.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide"><header class="cv-head"><h1>Autonomous Delivery Loop: 5-Agent HLD + LLD</h1><p class="cv-summary">Five agents that write code and tests, deploy through CI/CD, verify, and either shift traffic by canary or triage the failure into a new story and go round again, until green.</p></header><div class="cv-body"><nav class="cv-toc"><strong>On this page</strong><ol><li class="dep0"><a href="#related">Related designs</a></li><li class="dep0"><a href="#goals">Goals</a></li><li class="dep0"><a href="#arch">Architecture</a></li><li class="dep0"><a href="#mapping">Agents and model mapping</a></li><li class="dep0"><a href="#agents">Per-agent HLD</a></li><li class="dep0"><a href="#fsm">Orchestrator and state machine</a></li><li class="dep0"><a href="#guards">Exit criteria and guards</a></li><li class="dep0"><a href="#gates">Human approval gates</a></li><li class="dep0"><a href="#router">LLM router and cost logic</a></li><li class="dep0"><a href="#mcp">MCP tools</a></li><li class="dep0"><a href="#rollback">Canary and rollback</a></li><li class="dep0"><a href="#obs">Observability</a></li><li class="dep0"><a href="#security">Security, secrets and PCI-DSS</a></li><li class="dep0"><a href="#failures">Failure modes</a></li><li class="dep0"><a href="#lld">LLD</a></li><li class="dep0"><a href="#interview">Interview: 2-minute explanation</a></li></ol></nav><section class="cv-sec d0" id="related"><h2>Related designs</h2><div class="cv-stack"><div class="cv-links"><a class="cv-linkcard" href="https://cursor.com/canvas/store-a47a1608-b461-41d4-b4b4-f2ca252b71aa/4e86c309-183f-4ee4-abae-35a102f97e08" target="_blank" rel="noopener"><span><strong>Multi-Agent Migration Team: HLD + LLD</strong><span class="site">cursor.com</span></span></a><a class="cv-linkcard" href="https://cursor.com/canvas/store-a47a1608-b461-41d4-b4b4-f2ca252b71aa/af15094e-960c-4b51-bf06-0f70f6d9d930" target="_blank" rel="noopener"><span><strong>CodeGraph + FlowScope MCP Server: HLD</strong><span class="site">cursor.com</span></span></a><a class="cv-linkcard" href="https://cursor.com/canvas/store-a47a1608-b461-41d4-b4b4-f2ca252b71aa/73981963-0e55-44f1-9de2-3e26ffdc7ebc" target="_blank" rel="noopener"><span><strong>LLM Cost-Optimisation Gateway: HLD</strong><span class="site">cursor.com</span></span></a></div><div class="cv-callout info"><strong class="cv-lead">How to read the numbers<!-- --> </strong>Every threshold, budget, canary step and price on this page is an ILLUSTRATIVE EXAMPLE starting value, not a measured result. Replace them with your own figures before quoting them.</div></div></section><section class="cv-sec d0" id="goals"><h2>Goals</h2><div class="cv-stack"><ul class="cv-ul"><li>Close the loop from story to production: code, tests, deploy, verify, then canary or triage, with no hand-offs lost between them.</li><li>Every failure becomes a ticketed story with evidence, so the next iteration starts from a written root cause, not a guess.</li><li>Production traffic never moves without a human approval; rollback on SLO breach is automatic.</li><li>Cheap steps run on self-hosted Qwen; GPT, Claude and Grok are used only where they add value, under a per-loop budget.</li><li>Payments-grade safety: no card data or secrets in prompts, least-privilege tool tokens, separation of duties, append-only audit.</li><li>Plain, testable code: Python plus the official MCP Python SDK, an explicit state machine, no agent framework.</li></ul><p class="cv-text">Non-goals: unattended production releases, agents merging to main on their own, or replacing human code review on money-moving code.</p></div></section><section class="cv-sec d0" id="arch"><h2>Architecture</h2><div class="cv-stack"><div class="cv-diagram"><div class="mmd"></div><div class="fallback"><ul class="cv-ul"><li>Human approver<!-- --> → <!-- -->Orchestrator<!-- --> (requirement)</li><li>Orchestrator<!-- --> → <!-- -->ApprovalGate</li><li>ApprovalGate<!-- --> → <!-- -->Human approver<!-- --> (approve)</li><li>Orchestrator<!-- --> → <!-- -->StateStore</li><li>Orchestrator<!-- --> → <!-- -->Planner</li><li>Orchestrator<!-- --> → <!-- -->Coder</li><li>Orchestrator<!-- --> → <!-- -->Test agent</li><li>Orchestrator<!-- --> → <!-- -->Deploy and Verify</li><li>Orchestrator<!-- --> → <!-- -->Triage</li><li>Planner<!-- --> → <!-- -->LLM Router</li><li>Test agent<!-- --> → <!-- -->LLM Router</li><li>Triage<!-- --> → <!-- -->LLM Router</li><li>Coder<!-- --> → <!-- -->ToolRegistry</li><li>Deploy and Verify<!-- --> → <!-- -->ToolRegistry</li><li>Triage<!-- --> → <!-- -->ToolRegistry</li><li>ToolRegistry<!-- --> → <!-- -->MCP servers</li><li>MCP servers<!-- --> → <!-- -->Staging + prod</li></ul></div></div><section class="cv-sec d1" id="mermaid-source"><details><summary><h3>Mermaid source</h3></summary><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:420px"><code>flowchart LR
+  H([Human approver: Vivek / release owner]) --&gt;|requirement + approvals| O[Orchestrator + state machine]
+  O &lt;--&gt; ST[(StateStore: loop state, iterations, audit log)]
+  O --&gt; P[Planner / Story agent - GPT]
+  O --&gt; C[Coder agent - Claude Code]
+  O --&gt; T[Test agent - Qwen, escalates to Claude]
+  O --&gt; D[Deploy and Verify agent - rules engine + Qwen summary]
+  O --&gt; TR[Triage / Root-cause agent - Qwen pre-pass + Grok]
+  O --&gt; AG{{ApprovalGate}}
+  AG --&gt; H
+  P &amp; C &amp; T &amp; D &amp; TR --&gt; R[LLM Router + budget guard]
+  R --&gt;|cheap steps| Q[Self-hosted Qwen - vLLM / Ollama]
+  R --&gt;|stories| G1[GPT API]
+  R --&gt;|code, hard tests| CL[Claude / Claude Code]
+  R --&gt;|root cause| GK[Grok API]
+  P &amp; C &amp; T &amp; D &amp; TR --&gt; TOOLS[ToolRegistry - MCP clients, per-agent allow-lists]
+  TOOLS --&gt; GIT[git MCP]
+  TOOLS --&gt; CI[CI/CD MCP]
+  TOOLS --&gt; TK[ticketing MCP]
+  TOOLS --&gt; LG[logs + traces MCP - PAN redaction]
+  TOOLS --&gt; MT[metrics / SLO MCP]
+  TOOLS --&gt; DP[deploy MCP - canary, promote, rollback]
+  CI --&gt; K8S[(Staging + prod: canary / blue-green)]
+  DP --&gt; K8S</code></pre></div></div></details></section></div></section><section class="cv-sec d0" id="mapping"><h2>Agents and model mapping</h2><div class="cv-stack"><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Agent</th><th>Suggested</th><th>Recommended</th><th>Why</th></tr></thead><tbody><tr class=""><td>Planner / Story</td><td>ChatGPT</td><td>GPT (kept)</td><td>Good at turning loose requirements and incidents into stories with testable acceptance criteria; low token volume.</td></tr><tr class=""><td>Coder</td><td>Claude Code</td><td>Claude Code (kept)</td><td>Strongest at multi-file edits with tool use; runs headless in an isolated worktree.</td></tr><tr class=""><td>Test</td><td>Qwen, escalate to Claude</td><td>Qwen first, Claude for high-risk diffs (kept, tightened)</td><td>Test generation is high volume and pattern-heavy, so cheap; money-math and auth code skip Qwen.</td></tr><tr class=""><td>Deploy and Verify</td><td>Grok or Qwen</td><td>Changed: deterministic rules decide; Qwen only summarises</td><td>Go/no-go on prod traffic must be reproducible and auditable for PCI change control; a prompt is neither. Same metrics in, same decision out.</td></tr><tr class=""><td>Triage / Root-cause</td><td>Grok</td><td>Qwen pre-pass, then Grok (adjusted)</td><td>Qwen clusters and redacts raw logs inside the network; Grok reasons over a small, clean evidence pack, so no raw logs leave and fewer frontier tokens are spent.</td></tr></tbody></table></div><div class="cv-callout "><strong class="cv-lead">The one real change<!-- --> </strong>The Deploy and Verify agent is mostly code: pipeline triggers, test suites and a CanaryPolicy with fixed SLO thresholds make every traffic decision. The LLM writes the human-readable summary and never flips the switch.</div></div></section><section class="cv-sec d0" id="agents"><h2>Per-agent HLD</h2><div class="cv-stack"><section class="cv-sec d1" id="1-planner-story-agent-gpt"><h3>1. Planner / Story agent (GPT)</h3><div class="cv-stack"><dl class="cv-props"><div><dt>Responsibility</dt><dd>Turn a requirement, or an Incident from Triage, into small stories with acceptance criteria that a test can check.</dd></div><div><dt>Inputs</dt><dd>Requirement text, service context, prior stories, latest Incident and its evidence summary.</dd></div><div><dt>Outputs</dt><dd>Story list (title, description, acceptance criteria, kind), filed and linked in the ticketing system.</dd></div><div><dt>Model + escalation</dt><dd>GPT; falls back to Claude if GPT is down or output fails the story schema twice.</dd></div><div><dt>MCP tools</dt><dd><code>ticketing.create_story</code>, <code>ticketing.get_story</code>, <code>ticketing.link</code></dd></div><div><dt>Guardrails</dt><dd>JSON schema for stories; every criterion must be testable; max stories per iteration; no code or tool access beyond ticketing.</dd></div><div><dt>Failure modes</dt><dd>Vague criteria (rejected by schema check), scope creep (story cap), duplicate bug stories (dedupe by incident signature).</dd></div></dl></div></section><section class="cv-sec d1" id="2-coder-agent-claude-code"><h3>2. Coder agent (Claude Code)</h3><div class="cv-stack"><dl class="cv-props"><div><dt>Responsibility</dt><dd>Implement the iteration&#x27;s stories on a feature branch and open or update one PR.</dd></div><div><dt>Inputs</dt><dd>Stories, focused code context (CodeGraph over MCP where available), feedback from earlier incidents.</dd></div><div><dt>Outputs</dt><dd>PR ref with commits; short change note.</dd></div><div><dt>Model + escalation</dt><dd>Claude Code headless, capped turns; on repeated failure the loop escalates to a human, not to a weaker model.</dd></div><div><dt>MCP tools</dt><dd><code>git.create_branch</code>, <code>git.commit</code>, <code>git.open_pr</code>, <code>git.diff</code></dd></div><div><dt>Guardrails</dt><dd>Isolated worktree; scoped git token (branch push only, no merge, no protected branches); allowed shell commands are build and test only; no deploy tools.</dd></div><div><dt>Failure modes</dt><dd>Build breaks (caught by Test), edits outside scope (diff path allow-list), loops on the same fix (same-failure guard).</dd></div></dl></div></section><section class="cv-sec d1" id="3-test-agent-qwen-escalates-to-claude"><h3>3. Test agent (Qwen, escalates to Claude)</h3><div class="cv-stack"><dl class="cv-props"><div><dt>Responsibility</dt><dd>Write and run unit, integration and contract tests that cover each acceptance criterion, plus a regression test for each incident.</dd></div><div><dt>Inputs</dt><dd>Stories, PR diff, OpenAPI or consumer contracts, incident root cause.</dd></div><div><dt>Outputs</dt><dd>Test commits on the PR and a VerificationReport of the local or CI test run.</dd></div><div><dt>Model + escalation</dt><dd>Qwen first; Claude when tests fail to compile twice, coverage of criteria is incomplete, or the diff is high-risk (refunds, settlement, auth).</dd></div><div><dt>MCP tools</dt><dd><code>git.diff</code>, <code>git.commit</code>, <code>ci.run_suite</code></dd></div><div><dt>Guardrails</dt><dd>Synthetic test data and the gateway&#x27;s documented test card numbers only; may add tests but not delete or weaken existing assertions.</dd></div><div><dt>Failure modes</dt><dd>Tautological tests (mutation spot-check), flaky tests (rerun once, quarantine and ticket), weakened assertions (diff rule blocks).</dd></div></dl></div></section><section class="cv-sec d1" id="4-deploy-and-verify-agent-rules-engine-qwen-summary"><h3>4. Deploy and Verify agent (rules engine + Qwen summary)</h3><div class="cv-stack"><dl class="cv-props"><div><dt>Responsibility</dt><dd>Trigger the pipeline, run sanity, smoke and full suites in staging, then run the approved canary and decide step-up or rollback by policy.</dd></div><div><dt>Inputs</dt><dd>PR ref or built version, CanaryPolicy, baseline and canary metrics.</dd></div><div><dt>Outputs</dt><dd>DeployResult and VerificationReport with per-check evidence links; Qwen-written summary for the approver.</dd></div><div><dt>Model + escalation</dt><dd>No model in the decision path. Qwen summarises; Grok optionally explains an odd metric pattern for the human.</dd></div><div><dt>MCP tools</dt><dd><code>ci.trigger_pipeline</code>, <code>ci.get_run</code>, <code>ci.run_suite</code>, <code>metrics.get_slo_status</code>, <code>deploy.set_canary_weight</code>, <code>deploy.promote</code>, <code>deploy.rollback</code></dd></div><div><dt>Guardrails</dt><dd>Canary weight only increases after a human gate; 100 percent needs a second gate; rollback is always allowed; min traffic per step before judging.</dd></div><div><dt>Failure modes</dt><dd>Too little canary traffic (extend bake), metrics backend down (treat as unhealthy and hold), pipeline flake (one retry, then Triage).</dd></div></dl></div></section><section class="cv-sec d1" id="5-triage-root-cause-agent-qwen-pre-pass-grok"><h3>5. Triage / Root-cause agent (Qwen pre-pass + Grok)</h3><div class="cv-stack"><dl class="cv-props"><div><dt>Responsibility</dt><dd>Find why a test, pipeline, staging check or canary failed, file a linked bug story, and hand the Incident back to the Planner.</dd></div><div><dt>Inputs</dt><dd>Failing VerificationReport, logs, traces and metrics around the failure window, PR diff.</dd></div><div><dt>Outputs</dt><dd>Incident (signature, root cause, confidence, evidence) and a bug story in the ticketing system.</dd></div><div><dt>Model + escalation</dt><dd>Qwen clusters and de-duplicates log lines locally; Grok reasons over the compact pack; Claude if the cause is in code Grok cannot pin down.</dd></div><div><dt>MCP tools</dt><dd><code>logs.search</code>, <code>traces.get_trace</code>, <code>metrics.query</code>, <code>git.diff</code>, <code>ticketing.create_story</code>, <code>ticketing.link</code></dd></div><div><dt>Guardrails</dt><dd>Read-only on logs, traces and metrics; logs arrive already redacted; must cite evidence lines; confidence below a threshold goes to a human.</dd></div><div><dt>Failure modes</dt><dd>Wrong root cause (same failure repeats, guard trips), noisy logs (Qwen clustering, time-window filter), missing traces (falls back to logs + diff).</dd></div></dl></div></section></div></section><section class="cv-sec d0" id="fsm"><h2>Orchestrator and state machine</h2><div class="cv-stack"><div class="cv-diagram"><div class="mmd"></div><div class="fallback"><ul class="cv-ul"><li>PLANNING<!-- --> → <!-- -->CODING</li><li>CODING<!-- --> → <!-- -->TESTING</li><li>TESTING<!-- --> → <!-- -->DEPLOY_STAGING<!-- --> (green)</li><li>TESTING<!-- --> → <!-- -->TRIAGE<!-- --> (red)</li><li>DEPLOY_STAGING<!-- --> → <!-- -->VERIFY_STAGING<!-- --> (ok)</li><li>DEPLOY_STAGING<!-- --> → <!-- -->TRIAGE<!-- --> (failed)</li><li>VERIFY_STAGING<!-- --> → <!-- -->AWAIT_PROD_APPROVAL<!-- --> (green)</li><li>VERIFY_STAGING<!-- --> → <!-- -->TRIAGE<!-- --> (red)</li><li>AWAIT_PROD_APPROVAL<!-- --> → <!-- -->CANARY<!-- --> (approved)</li><li>AWAIT_PROD_APPROVAL<!-- --> → <!-- -->ABORTED<!-- --> (rejected)</li><li>CANARY<!-- --> → <!-- -->AWAIT_PROMOTE_APPROVAL<!-- --> (healthy)</li><li>CANARY<!-- --> → <!-- -->ROLLING_BACK<!-- --> (SLO breach)</li><li>AWAIT_PROMOTE_APPROVAL<!-- --> → <!-- -->PROMOTED<!-- --> (approved)</li><li>ROLLING_BACK<!-- --> → <!-- -->TRIAGE</li><li>TRIAGE<!-- --> → <!-- -->PLANNING<!-- --> (new story)</li><li>TRIAGE<!-- --> → <!-- -->ESCALATED<!-- --> (guard tripped)</li><li>ESCALATED<!-- --> → <!-- -->PLANNING<!-- --> (resume)</li><li>ESCALATED<!-- --> → <!-- -->ABORTED<!-- --> (stop)</li></ul></div></div><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>State</th><th>Owner</th><th>Exit on success</th><th>Exit on failure</th></tr></thead><tbody><tr class=""><td>PLANNING</td><td>Planner</td><td>CODING</td><td>ESCALATED (schema fails, model down)</td></tr><tr class=""><td>CODING</td><td>Coder</td><td>TESTING</td><td>ESCALATED (turn cap, build tool error)</td></tr><tr class=""><td>TESTING</td><td>Test agent</td><td>DEPLOY_STAGING</td><td>TRIAGE</td></tr><tr class=""><td>DEPLOY_STAGING</td><td>Deploy and Verify</td><td>VERIFY_STAGING</td><td>TRIAGE</td></tr><tr class=""><td>VERIFY_STAGING</td><td>Deploy and Verify</td><td>AWAIT_PROD_APPROVAL</td><td>TRIAGE</td></tr><tr class=""><td>AWAIT_PROD_APPROVAL</td><td>Human</td><td>CANARY</td><td>PLANNING (changes) or ABORTED</td></tr><tr class=""><td>CANARY</td><td>Deploy and Verify (rules)</td><td>AWAIT_PROMOTE_APPROVAL</td><td>ROLLING_BACK</td></tr><tr class=""><td>AWAIT_PROMOTE_APPROVAL</td><td>Human</td><td>PROMOTED</td><td>ROLLING_BACK</td></tr><tr class=""><td>ROLLING_BACK</td><td>Orchestrator</td><td>TRIAGE</td><td>ESCALATED (rollback failed: page on-call)</td></tr><tr class=""><td>TRIAGE</td><td>Triage</td><td>PLANNING (iteration + 1)</td><td>ESCALATED (guard tripped)</td></tr><tr class=""><td>ESCALATED</td><td>Human</td><td>PLANNING</td><td>ABORTED</td></tr></tbody></table></div><p class="cv-text">Every transition is persisted with a reason before the next step runs, so a crashed orchestrator resumes from the last state instead of redeploying.</p><section class="cv-sec d1" id="mermaid-source"><details><summary><h3>Mermaid source</h3></summary><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:420px"><code>stateDiagram-v2
+  [*] --&gt; PLANNING
+  PLANNING --&gt; CODING: stories + acceptance criteria
+  CODING --&gt; TESTING: patch on branch
+  TESTING --&gt; DEPLOY_STAGING: tests green
+  TESTING --&gt; TRIAGE: tests red
+  DEPLOY_STAGING --&gt; VERIFY_STAGING: pipeline ok
+  DEPLOY_STAGING --&gt; TRIAGE: pipeline failed
+  VERIFY_STAGING --&gt; AWAIT_PROD_APPROVAL: sanity, smoke, suites green
+  VERIFY_STAGING --&gt; TRIAGE: any check red
+  AWAIT_PROD_APPROVAL --&gt; CANARY: human approves
+  AWAIT_PROD_APPROVAL --&gt; PLANNING: changes requested
+  AWAIT_PROD_APPROVAL --&gt; ABORTED: rejected
+  CANARY --&gt; CANARY: next step, SLOs healthy
+  CANARY --&gt; AWAIT_PROMOTE_APPROVAL: final step healthy
+  CANARY --&gt; ROLLING_BACK: SLO breach (automatic)
+  AWAIT_PROMOTE_APPROVAL --&gt; PROMOTED: human approves 100%
+  ROLLING_BACK --&gt; TRIAGE
+  TRIAGE --&gt; PLANNING: incident + new story, iteration + 1
+  TRIAGE --&gt; ESCALATED: guard tripped
+  ESCALATED --&gt; PLANNING: human resumes
+  ESCALATED --&gt; ABORTED: human stops
+  PROMOTED --&gt; [*]
+  ABORTED --&gt; [*]</code></pre></div></div></details></section></div></section><section class="cv-sec d0" id="guards"><h2>Loop exit criteria and guards</h2><div class="cv-stack"><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Guard</th><th>Rule (ILLUSTRATIVE EXAMPLE)</th><th>When tripped</th></tr></thead><tbody><tr class=""><td>Success exit</td><td>All acceptance criteria tested, suites green, canary healthy at every step, human approves 100 percent</td><td>PROMOTED; stories closed</td></tr><tr class=""><td>Max iterations</td><td>5 plan-code-verify passes per loop</td><td>ESCALATED with the incident history</td></tr><tr class=""><td>Same failure repeated</td><td>Same failure signature in 2 incidents</td><td>ESCALATED: the agents are not converging</td></tr><tr class=""><td>Model budget</td><td>25 USD of model spend per loop, checked before every call</td><td>ESCALATED; human raises budget or narrows scope</td></tr><tr class=""><td>Wall-clock budget</td><td>240 minutes per loop</td><td>ESCALATED</td></tr><tr class=""><td>Low-confidence triage</td><td>Root-cause confidence below 0.5</td><td>ESCALATED with Grok&#x27;s hypotheses attached</td></tr><tr class=""><td>Human stop</td><td>Any approver rejects at a gate</td><td>ABORTED; canary rolled back if live</td></tr></tbody></table></div></div></section><section class="cv-sec d0" id="gates"><h2>Human approval gates</h2><div class="cv-stack"><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Gate</th><th>When</th><th>Evidence shown</th><th>On no</th></tr></thead><tbody><tr class=""><td>Prod canary</td><td>Always, before any production traffic moves</td><td>PR, test and staging reports, canary plan, rollback plan, Qwen summary</td><td>Changes go back to PLANNING; reject aborts</td></tr><tr class=""><td>Promote to 100 percent</td><td>After the last canary step is healthy</td><td>Per-step SLO results against baseline</td><td>Automatic rollback</td></tr><tr class=""><td>Escalation</td><td>Max iterations, repeated failure, budget, low-confidence triage</td><td>Incident history, spend so far, open stories</td><td>Loop aborts</td></tr><tr class=""><td>PR merge (existing process)</td><td>Before merge to main, as the team already requires</td><td>PR with tests and agent notes</td><td>Stays on branch</td></tr></tbody></table></div><p class="cv-text">Approvers come from an allow-list that excludes the bot identity; a timeout re-notifies and never approves.</p></div></section><section class="cv-sec d0" id="router"><h2>LLM router and cost logic</h2><div class="cv-stack"><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Step</th><th>First model</th><th>Escalates to</th><th>Escalation trigger</th></tr></thead><tbody><tr class=""><td>Stories from requirement or incident</td><td>GPT</td><td>Claude</td><td>Schema fails twice, provider down</td></tr><tr class=""><td>Code changes</td><td>Claude Code</td><td>Human</td><td>Turn cap or repeated failure</td></tr><tr class=""><td>Test generation and fixes</td><td>Qwen</td><td>Claude</td><td>Compile fails twice, criteria uncovered, high-risk diff</td></tr><tr class=""><td>Log clustering and redaction</td><td>Qwen</td><td>None (stays local)</td><td>None</td></tr><tr class=""><td>Root cause</td><td>Grok</td><td>Claude</td><td>Low confidence, cause in code</td></tr><tr class=""><td>Summaries for approvers</td><td>Qwen</td><td>None</td><td>None</td></tr><tr class=""><td>Deploy / canary decision</td><td>No model: CanaryPolicy</td><td>Human</td><td>Policy says unhealthy or not enough traffic</td></tr></tbody></table></div><div class="cv-eq">cost per loop = <!-- -->Σ (frontier input tokens × input price + output tokens × output price) + Qwen GPU hours × hourly server cost + CI minutes × CI price</div><p class="cv-text">Measure it from the audit log: spend per iteration, frontier share of tokens, Qwen escalation rate, iterations to green, and cache hits. Compare against a baseline of the same stories done with one frontier model for every step; no real figures exist yet.</p></div></section><section class="cv-sec d0" id="mcp"><h2>MCP tools</h2><div class="cv-stack"><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Server</th><th>Tool</th><th>Input</th><th>Output</th><th>Used by</th></tr></thead><tbody><tr class=""><td>git</td><td><code>create_branch</code> / <code>commit</code> / <code>open_pr</code> / <code>diff</code></td><td>repo, branch, message, paths</td><td>ref, PR url, diff</td><td>Coder, Test, Triage</td></tr><tr class=""><td>ci</td><td><code>trigger_pipeline</code></td><td>repo, ref, environment</td><td>run_id</td><td>Deploy and Verify</td></tr><tr class=""><td>ci</td><td><code>get_run</code> / <code>run_suite</code></td><td>run_id or suite name + env</td><td>status, failed tests, report url</td><td>Deploy and Verify, Test</td></tr><tr class=""><td>ticketing</td><td><code>create_story</code> / <code>get_story</code> / <code>link</code> / <code>update_story</code></td><td>title, description, AC, links</td><td>ticket key</td><td>Planner, Triage, Orchestrator</td></tr><tr class=""><td>logs</td><td><code>search</code></td><td>service, time window, query, limit</td><td>redacted log lines, counts</td><td>Triage</td></tr><tr class=""><td>traces</td><td><code>get_trace</code></td><td>trace_id or service + window</td><td>spans with timings and errors</td><td>Triage</td></tr><tr class=""><td>metrics</td><td><code>get_slo_status</code> / <code>query</code></td><td>service, version, window</td><td>error rate, p99, payment success, requests</td><td>Deploy and Verify, Triage</td></tr><tr class=""><td>deploy</td><td><code>set_canary_weight</code> / <code>promote</code> / <code>rollback</code></td><td>service, version, weight</td><td>deploy status</td><td>Deploy and Verify, Orchestrator</td></tr></tbody></table></div><p class="cv-text">Each server issues its own short-lived, scoped token per agent; the ToolRegistry also enforces a per-agent allow-list, so a prompt cannot widen access.</p></div></section><section class="cv-sec d0" id="rollback"><h2>Canary and rollback</h2><div class="cv-stack"><ol class="cv-steps"><li><span class="n">1</span><div><strong>Staging green</strong><div class="d">Sanity, smoke, contract and integration suites pass on the staged version.</div></div></li><li><span class="n">2</span><div><strong>Human approves canary</strong><div class="d">Approver sees the evidence pack and the canary plan.</div></div></li><li><span class="n">3</span><div><strong>Step through weights</strong><div class="d">5, 25, then 50 percent (ILLUSTRATIVE EXAMPLE), each held for a 10-minute bake with a minimum request count.</div></div></li><li><span class="n">4</span><div><strong>Judge each step by policy</strong><div class="d">Error-rate delta, p99 ratio and payment success drop versus baseline; fixed thresholds in code.</div></div></li><li><span class="n">5</span><div><strong>Breach means automatic rollback</strong><div class="d">Weight back to 0 (or switch blue-green back) without waiting for anyone; Triage starts with the breach window.</div></div></li><li><span class="n">6</span><div><strong>Human approves 100 percent</strong><div class="d">Promotion, old version kept warm for a fast switch back.</div></div></li></ol><p class="cv-text">Blue-green follows the same gates: smoke on green, human approval, switch, watch SLOs, automatic switch back on breach. Database changes must be backward compatible (expand, then contract) so a rollback never needs a schema rollback.</p></div></section><section class="cv-sec d0" id="obs"><h2>Observability</h2><div class="cv-stack"><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Signal</th><th>What</th><th>Why</th></tr></thead><tbody><tr class=""><td>Loop traces</td><td>OpenTelemetry span per state, agent, tool and model call, tagged with loop, iteration, story</td><td>See where time goes and which step loops</td></tr><tr class=""><td>State transitions</td><td>From, to, reason, timestamp</td><td>Replay any loop; audit evidence</td></tr><tr class=""><td>Spend</td><td>Tokens and cost by model, agent and iteration; budget remaining</td><td>Budget guard and cost reporting</td></tr><tr class=""><td>Routing</td><td>Escalation reason per call</td><td>Tune when Qwen is enough</td></tr><tr class=""><td>Delivery</td><td>Iterations to green, failure signatures, rollback count, gate wait time</td><td>Spot weak agents or slow approvals</td></tr><tr class=""><td>Release health</td><td>Canary vs baseline SLOs per step</td><td>Evidence for promotion</td></tr></tbody></table></div><p class="cv-text">Prompts are logged as hashes or redacted text; no raw card data, secrets or customer PII reaches the observability backend.</p></div></section><section class="cv-sec d0" id="security"><h2>Security, secrets and PCI-DSS</h2><div class="cv-stack"><ul class="cv-ul"><li>No card data in prompts: the logs and traces MCP servers redact PANs (pattern plus Luhn check), CVV-like fields, tokens and emails before any agent sees them, and the router refuses a prompt that still matches.</li><li>Agents run outside the cardholder data environment; they reach it only through the CI/CD pipeline and deploy APIs, never by direct access.</li><li>Tests use synthetic data and the payment gateway&#x27;s documented test cards only.</li><li>Secrets live in a vault; agents get short-lived, least-privilege tokens per tool (branch push only, read-only logs, deploy limited to one service).</li><li>Separation of duties: the agent identity that writes code cannot approve its own production change; approvers are named humans.</li><li>Append-only, hash-chained audit log of every transition, tool call, model call (hashed prompt) and approval, kept for change-control evidence.</li><li>Frontier model calls go through enterprise or zero-retention terms the client has approved; anything not approved stays on Qwen.</li></ul><div class="cv-callout warning"><strong class="cv-lead">Check with the client&#x27;s compliance owner<!-- --> </strong>Confirm which code and logs the client allows to reach external models, and map the gates and audit log to their PCI-DSS change-control process before relying on this design.</div></div></section><section class="cv-sec d0" id="failures"><h2>Failure modes</h2><div class="cv-stack"><div class="cv-tablewrap"><table class="cv-table"><thead><tr><th>Failure</th><th>Detection</th><th>Response</th></tr></thead><tbody><tr class=""><td>Agents never converge</td><td>Same failure signature twice, iteration cap</td><td>ESCALATED with incident history</td></tr><tr class=""><td>Flaky test or pipeline</td><td>Fails then passes on one rerun</td><td>Quarantine test, file chore story, continue</td></tr><tr class=""><td>Canary SLO breach</td><td>CanaryPolicy check during bake</td><td>Automatic rollback, then TRIAGE</td></tr><tr class=""><td>Rollback fails</td><td>Deploy tool error or weight not 0</td><td>Page on-call, ESCALATED, loop frozen</td></tr><tr class=""><td>Metrics backend down</td><td>No data in bake window</td><td>Treat as unhealthy: hold weight, no step-up</td></tr><tr class=""><td>Model outage</td><td>Timeouts, 5xx</td><td>Next model in chain; Coder outage pauses the loop</td></tr><tr class=""><td>Budget exhausted</td><td>Router check before each call</td><td>ESCALATED</td></tr><tr class=""><td>Wrong root cause</td><td>Fix lands but same failure recurs</td><td>Same-failure guard trips to a human</td></tr><tr class=""><td>Card data in a prompt</td><td>Router redaction assert</td><td>Call blocked, audit event, security ticket</td></tr><tr class=""><td>Orchestrator crash</td><td>Health check</td><td>Resume from last persisted state; idempotent tool calls</td></tr></tbody></table></div></div></section><section class="cv-sec d0" id="lld"><h2>LLD</h2><div class="cv-stack"><p class="cv-text">Plain Python 3.11+ with asyncio and the official MCP Python SDK (<code>pip install mcp</code>). Skeletons show the contracts; helper functions and imports between modules are left out. Pin the SDK version you use, since client and server class names have moved between releases.</p><section class="cv-sec d1" id="package-layout"><details><summary><h3>Package layout</h3></summary><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>delivery_loop/
+  models.py         # Story, Iteration, DeployResult, CheckResult, VerificationReport, Incident, LoopState
+  agents.py         # Agent base + Planner, Coder, Test, DeployVerify, Triage
+  canary_policy.py  # deterministic go / no-go
+  orchestrator.py   # state machine, guards
+  router.py         # LLMRouter, routes, escalation chain, budget
+  tools.py          # ToolRegistry over MCP (stdio + streamable HTTP), redaction
+  state.py          # StateStore protocol + Postgres impl, audit log
+  approval.py       # ApprovalGate + channels
+  telemetry.py      # OpenTelemetry spans and counters
+  cli.py            # loop run --config delivery-loop.yaml</code></pre></div></div></details></section><section class="cv-sec d1" id="data-models"><details><summary><h3>Data models</h3></summary><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:520px"><code># models.py  - plain dataclasses; all defaults are ILLUSTRATIVE EXAMPLES
+from __future__ import annotations
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from enum import Enum
+import uuid
+
+def _id() -&gt; str: return uuid.uuid4().hex[:12]
+def _now() -&gt; datetime: return datetime.now(timezone.utc)
+
+class LoopPhase(str, Enum):
+    PLANNING = &quot;planning&quot;; CODING = &quot;coding&quot;; TESTING = &quot;testing&quot;
+    DEPLOY_STAGING = &quot;deploy_staging&quot;; VERIFY_STAGING = &quot;verify_staging&quot;
+    AWAIT_PROD_APPROVAL = &quot;await_prod_approval&quot;; CANARY = &quot;canary&quot;
+    AWAIT_PROMOTE_APPROVAL = &quot;await_promote_approval&quot;; ROLLING_BACK = &quot;rolling_back&quot;
+    TRIAGE = &quot;triage&quot;; ESCALATED = &quot;escalated&quot;; PROMOTED = &quot;promoted&quot;; ABORTED = &quot;aborted&quot;
+
+TERMINAL = {LoopPhase.PROMOTED, LoopPhase.ABORTED}
+
+@dataclass
+class Story:
+    title: str
+    description: str
+    acceptance_criteria: list[str]           # each one maps to at least one test
+    kind: str = &quot;feature&quot;                    # feature | bug | chore
+    ticket_key: str | None = None            # e.g. PAY-123 in the ticketing system
+    parent_incident_id: str | None = None
+    id: str = field(default_factory=_id)
+
+@dataclass
+class DeployResult:
+    environment: str                         # staging | prod
+    pipeline_run_id: str
+    version: str                             # image tag or git sha
+    ok: bool
+    strategy: str = &quot;canary&quot;                 # canary | blue_green
+    canary_weight: int = 0                   # percent of prod traffic on the new version
+    error: str | None = None
+
+@dataclass
+class CheckResult:
+    name: str                                # sanity | smoke | contract | integration | slo:&lt;name&gt;
+    passed: bool
+    detail: str = &quot;&quot;
+    evidence_uri: str = &quot;&quot;                   # CI report, dashboard snapshot
+
+@dataclass
+class VerificationReport:
+    deploy: DeployResult
+    checks: list[CheckResult]
+    summary: str = &quot;&quot;                        # Qwen-written, for humans; never used for the decision
+    @property
+    def passed(self) -&gt; bool:
+        return all(c.passed for c in self.checks)
+    def failure_signature(self) -&gt; str:      # stable key for repeat-failure detection
+        return &quot;|&quot;.join(sorted(c.name for c in self.checks if not c.passed))
+
+@dataclass
+class Incident:
+    iteration: int
+    source: str                              # tests | pipeline | staging_verify | canary_slo
+    signature: str
+    root_cause: str
+    confidence: float                        # model self-estimate, shown to humans, not trusted alone
+    evidence: list[str] = field(default_factory=list)
+    suggested_story: Story | None = None
+    id: str = field(default_factory=_id)
+
+@dataclass
+class Iteration:
+    number: int
+    stories: list[str]                       # story ids worked in this pass
+    pr_ref: str | None = None
+    test_report_uri: str | None = None
+    deploys: list[DeployResult] = field(default_factory=list)
+    reports: list[VerificationReport] = field(default_factory=list)
+    incident_id: str | None = None
+    started_at: datetime = field(default_factory=_now)
+    ended_at: datetime | None = None
+
+@dataclass
+class Budget:
+    max_usd: float = 25.0                    # ILLUSTRATIVE EXAMPLE, per loop run
+    max_wall_minutes: int = 240              # ILLUSTRATIVE EXAMPLE
+    spent_usd: float = 0.0
+    def can_spend(self, est_usd: float) -&gt; bool:
+        return self.spent_usd + est_usd &lt;= self.max_usd
+
+@dataclass
+class LoopState:
+    requirement: str
+    repo: str
+    service: str
+    phase: LoopPhase = LoopPhase.PLANNING
+    stories: dict[str, Story] = field(default_factory=dict)
+    iterations: list[Iteration] = field(default_factory=list)
+    incidents: list[Incident] = field(default_factory=list)
+    budget: Budget = field(default_factory=Budget)
+    max_iterations: int = 5                  # ILLUSTRATIVE EXAMPLE
+    max_same_failure: int = 2                # same signature twice -&gt; human
+    version: int = 0                         # optimistic locking in the StateStore
+    id: str = field(default_factory=_id)
+    started_at: datetime = field(default_factory=_now)
+    @property
+    def current(self) -&gt; Iteration:
+        return self.iterations[-1]</code></pre></div></div></details></section><section class="cv-sec d1" id="agent-base-class-and-five-agents"><details><summary><h3>Agent base class and five agents</h3></summary><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:520px"><code># agents.py  - base class + five agents (signatures; bodies trimmed)
+from __future__ import annotations
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+
+@dataclass
+class AgentContext:
+    state: LoopState
+    tools: &quot;ToolRegistry&quot;        # already scoped to this agent&#x27;s allow-list
+    llm: &quot;LLMRouter&quot;
+    store: &quot;StateStore&quot;
+
+class Agent(ABC):
+    name: str
+    allowed_tools: frozenset[str] = frozenset()
+
+    async def run(self, ctx: AgentContext, **kw):
+        ctx = AgentContext(ctx.state, ctx.tools.scoped(self.name, self.allowed_tools), ctx.llm, ctx.store)
+        with span(f&quot;agent.{self.name}&quot;, loop=ctx.state.id, iteration=len(ctx.state.iterations)):
+            return await self.execute(ctx, **kw)
+
+    @abstractmethod
+    async def execute(self, ctx: AgentContext, **kw): ...
+
+
+class PlannerAgent(Agent):
+    name = &quot;planner&quot;
+    allowed_tools = frozenset({&quot;ticketing.create_story&quot;, &quot;ticketing.get_story&quot;, &quot;ticketing.link&quot;})
+    async def execute(self, ctx, *, requirement: str | None = None,
+                      incident: Incident | None = None) -&gt; list[Story]:
+        &quot;&quot;&quot;Requirement (first pass) or Incident (later passes) -&gt; stories with testable acceptance criteria.&quot;&quot;&quot;
+
+
+class CoderAgent(Agent):
+    name = &quot;coder&quot;                 # runs Claude Code headless in an isolated worktree
+    allowed_tools = frozenset({&quot;git.create_branch&quot;, &quot;git.commit&quot;, &quot;git.open_pr&quot;, &quot;git.diff&quot;})
+    async def execute(self, ctx, *, stories: list[Story], feedback: list[str]) -&gt; str:
+        &quot;&quot;&quot;Returns the PR ref. Never merges, never touches deploy tools.&quot;&quot;&quot;
+
+
+class TestAgent(Agent):
+    name = &quot;tester&quot;
+    allowed_tools = frozenset({&quot;git.diff&quot;, &quot;git.commit&quot;, &quot;ci.run_suite&quot;})
+    async def execute(self, ctx, *, stories: list[Story], pr_ref: str) -&gt; VerificationReport:
+        &quot;&quot;&quot;Qwen drafts unit / integration / contract tests from acceptance criteria;
+        escalates to Claude when tests fail to compile twice or the diff is high-risk.&quot;&quot;&quot;
+
+
+class DeployVerifyAgent(Agent):
+    name = &quot;deployer&quot;
+    allowed_tools = frozenset({&quot;ci.trigger_pipeline&quot;, &quot;ci.get_run&quot;, &quot;ci.run_suite&quot;,
+                               &quot;metrics.get_slo_status&quot;, &quot;deploy.set_canary_weight&quot;,
+                               &quot;deploy.promote&quot;, &quot;deploy.rollback&quot;})
+    def __init__(self, policy: &quot;CanaryPolicy&quot;):
+        self.policy = policy       # deterministic thresholds; the LLM never decides
+    async def execute(self, ctx, *, environment: str, pr_ref: str) -&gt; VerificationReport: ...
+    async def run_canary(self, ctx, *, version: str) -&gt; VerificationReport:
+        &quot;&quot;&quot;Steps through policy.steps; auto-rollback on the first SLO breach.&quot;&quot;&quot;
+
+
+class TriageAgent(Agent):
+    name = &quot;triage&quot;
+    allowed_tools = frozenset({&quot;logs.search&quot;, &quot;traces.get_trace&quot;, &quot;metrics.query&quot;,
+                               &quot;git.diff&quot;, &quot;ticketing.create_story&quot;, &quot;ticketing.link&quot;})
+    async def execute(self, ctx, *, report: VerificationReport) -&gt; Incident:
+        &quot;&quot;&quot;Qwen clusters + redacts logs locally; Grok reasons over the compact evidence;
+        files a linked bug story and returns the Incident.&quot;&quot;&quot;</code></pre></div></div></details></section><section class="cv-sec d1" id="canarypolicy"><details><summary><h3>CanaryPolicy</h3></summary><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:520px"><code># canary_policy.py  - the go / no-go is code, not a prompt
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class CanaryPolicy:                          # every value is an ILLUSTRATIVE EXAMPLE
+    steps: tuple[int, ...] = (5, 25, 50)     # percent; 100 needs a human
+    bake_minutes: int = 10
+    max_error_rate_delta_pp: float = 0.5     # canary minus baseline, percentage points
+    max_p99_ratio: float = 1.2               # canary p99 / baseline p99
+    max_payment_success_drop_pp: float = 1.0
+    min_requests_per_step: int = 500         # no decision on too little traffic
+
+    def evaluate(self, canary: dict, baseline: dict) -&gt; list[CheckResult]:
+        if canary[&quot;requests&quot;] &lt; self.min_requests_per_step:
+            return [CheckResult(&quot;slo:traffic&quot;, False, &quot;not enough traffic to judge; extend bake&quot;)]
+        return [
+            CheckResult(&quot;slo:error_rate&quot;,
+                        canary[&quot;error_rate_pct&quot;] - baseline[&quot;error_rate_pct&quot;] &lt;= self.max_error_rate_delta_pp),
+            CheckResult(&quot;slo:p99&quot;, canary[&quot;p99_ms&quot;] &lt;= baseline[&quot;p99_ms&quot;] * self.max_p99_ratio),
+            CheckResult(&quot;slo:payment_success&quot;,
+                        baseline[&quot;success_pct&quot;] - canary[&quot;success_pct&quot;] &lt;= self.max_payment_success_drop_pp),
+        ]</code></pre></div></div></details></section><section class="cv-sec d1" id="orchestrator-with-state-machine-and-guards"><details><summary><h3>Orchestrator with state machine and guards</h3></summary><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:520px"><code># orchestrator.py  - explicit state machine; one transition per tick, persisted each time
+class Orchestrator:
+    def __init__(self, planner: PlannerAgent, coder: CoderAgent, tester: TestAgent,
+                 deployer: DeployVerifyAgent, triage: TriageAgent,
+                 tools: ToolRegistry, llm: LLMRouter, store: StateStore, gate: ApprovalGate):
+        self.a = dict(planner=planner, coder=coder, tester=tester, deployer=deployer, triage=triage)
+        self.tools, self.llm, self.store, self.gate = tools, llm, store, gate
+        self.handlers = {
+            LoopPhase.PLANNING: self._plan, LoopPhase.CODING: self._code,
+            LoopPhase.TESTING: self._test, LoopPhase.DEPLOY_STAGING: self._deploy_staging,
+            LoopPhase.VERIFY_STAGING: self._verify_staging,
+            LoopPhase.AWAIT_PROD_APPROVAL: self._await_prod, LoopPhase.CANARY: self._canary,
+            LoopPhase.AWAIT_PROMOTE_APPROVAL: self._await_promote,
+            LoopPhase.ROLLING_BACK: self._rollback, LoopPhase.TRIAGE: self._triage,
+            LoopPhase.ESCALATED: self._escalated,
+        }
+
+    async def run(self, loop_id: str) -&gt; LoopState:
+        state = await self.store.load(loop_id)          # resumable after a crash
+        while state.phase not in TERMINAL:
+            try:
+                nxt, why = await self.handlers[state.phase](state)
+            except (BudgetExceeded, EscalateToHuman) as e:
+                nxt, why = LoopPhase.ESCALATED, str(e)
+            except ToolError as e:
+                nxt, why = (state.phase, f&quot;retry: {e}&quot;) if e.retryable else (LoopPhase.ESCALATED, str(e))
+            await self.store.transition(state, nxt, why)
+            state.phase = nxt
+            await self.store.save(state)
+        return state
+
+    def ctx(self, s): return AgentContext(s, self.tools, self.llm, self.store)
+
+    async def _plan(self, s):
+        inc = s.incidents[-1] if s.incidents else None
+        stories = await self.a[&quot;planner&quot;].run(self.ctx(s), requirement=None if inc else s.requirement,
+                                              incident=inc)
+        for st in stories: s.stories[st.id] = st
+        s.iterations.append(Iteration(number=len(s.iterations) + 1, stories=[x.id for x in stories]))
+        return LoopPhase.CODING, f&quot;{len(stories)} stories&quot;
+
+    async def _code(self, s):
+        fb = [i.root_cause for i in s.incidents]
+        s.current.pr_ref = await self.a[&quot;coder&quot;].run(self.ctx(s),
+            stories=[s.stories[i] for i in s.current.stories], feedback=fb)
+        return LoopPhase.TESTING, s.current.pr_ref
+
+    async def _test(self, s):
+        rep = await self.a[&quot;tester&quot;].run(self.ctx(s),
+            stories=[s.stories[i] for i in s.current.stories], pr_ref=s.current.pr_ref)
+        s.current.reports.append(rep)
+        return (LoopPhase.DEPLOY_STAGING, &quot;tests green&quot;) if rep.passed else (LoopPhase.TRIAGE, &quot;tests red&quot;)
+
+    async def _deploy_staging(self, s):
+        rep = await self.a[&quot;deployer&quot;].run(self.ctx(s), environment=&quot;staging&quot;, pr_ref=s.current.pr_ref)
+        s.current.deploys.append(rep.deploy); s.current.reports.append(rep)
+        return (LoopPhase.VERIFY_STAGING, &quot;deployed&quot;) if rep.deploy.ok else (LoopPhase.TRIAGE, &quot;pipeline failed&quot;)
+
+    async def _verify_staging(self, s):
+        rep = s.current.reports[-1]                     # sanity + smoke + suites ran in deployer
+        return (LoopPhase.AWAIT_PROD_APPROVAL, &quot;staging green&quot;) if rep.passed else (LoopPhase.TRIAGE, &quot;staging red&quot;)
+
+    async def _await_prod(self, s):
+        r = await self.gate.request(s, &quot;prod_canary&quot;, self._evidence(s), await self._summary(s))
+        return {&quot;approved&quot;: (LoopPhase.CANARY, &quot;approved&quot;),
+                &quot;changes_requested&quot;: (LoopPhase.PLANNING, r.comment)}.get(r.decision, (LoopPhase.ABORTED, r.comment))
+
+    async def _canary(self, s):
+        rep = await self.a[&quot;deployer&quot;].run_canary(self.ctx(s), version=s.current.deploys[-1].version)
+        s.current.reports.append(rep)
+        return (LoopPhase.AWAIT_PROMOTE_APPROVAL, &quot;canary healthy&quot;) if rep.passed else (LoopPhase.ROLLING_BACK, &quot;SLO breach&quot;)
+
+    async def _await_promote(self, s):
+        r = await self.gate.request(s, &quot;promote_100&quot;, self._evidence(s), await self._summary(s))
+        if r.decision != &quot;approved&quot;:
+            return LoopPhase.ROLLING_BACK, f&quot;promotion declined: {r.comment}&quot;
+        await self.tools.scoped(&quot;orchestrator&quot;, frozenset({&quot;deploy.promote&quot;})).call(
+            &quot;deploy.promote&quot;, {&quot;service&quot;: s.service, &quot;version&quot;: s.current.deploys[-1].version})
+        return LoopPhase.PROMOTED, &quot;100 percent&quot;
+
+    async def _rollback(self, s):                       # automatic, no approval needed
+        await self.tools.scoped(&quot;orchestrator&quot;, frozenset({&quot;deploy.rollback&quot;})).call(
+            &quot;deploy.rollback&quot;, {&quot;service&quot;: s.service})
+        return LoopPhase.TRIAGE, &quot;rolled back&quot;
+
+    async def _triage(self, s):
+        inc = await self.a[&quot;triage&quot;].run(self.ctx(s), report=s.current.reports[-1])
+        s.incidents.append(inc); s.current.incident_id = inc.id
+        if (why := self._guard(s, inc)) is not None:
+            return LoopPhase.ESCALATED, why
+        return LoopPhase.PLANNING, f&quot;incident {inc.signature}&quot;
+
+    async def _escalated(self, s):
+        r = await self.gate.request(s, &quot;escalation&quot;, self._evidence(s), await self._summary(s))
+        if r.decision == &quot;approved&quot;:                    # human may raise limits in the comment
+            return LoopPhase.PLANNING, &quot;human resumed&quot;
+        return LoopPhase.ABORTED, r.comment
+
+    def _guard(self, s, inc) -&gt; str | None:
+        if len(s.iterations) &gt;= s.max_iterations:
+            return f&quot;max iterations ({s.max_iterations}) reached&quot;
+        if sum(i.signature == inc.signature for i in s.incidents) &gt;= s.max_same_failure:
+            return f&quot;same failure repeated: {inc.signature}&quot;
+        if elapsed_minutes(s.started_at) &gt; s.budget.max_wall_minutes:
+            return &quot;wall-clock budget exhausted&quot;
+        if s.budget.spent_usd &gt;= s.budget.max_usd:
+            return &quot;model budget exhausted&quot;
+        return None</code></pre></div></div></details></section><section class="cv-sec d1" id="llmrouter"><details><summary><h3>LLMRouter</h3></summary><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:520px"><code># router.py
+from enum import Enum
+from dataclasses import dataclass
+
+class TaskKind(str, Enum):
+    STORY = &quot;story&quot;; CODE = &quot;code&quot;; TEST_GEN = &quot;test_gen&quot;; TEST_FIX = &quot;test_fix&quot;
+    LOG_CLUSTER = &quot;log_cluster&quot;; ROOT_CAUSE = &quot;root_cause&quot;; SUMMARY = &quot;summary&quot;
+
+ROUTES = {                                   # first choice, then escalation chain
+    TaskKind.STORY:       [&quot;gpt&quot;],
+    TaskKind.CODE:        [&quot;claude_code&quot;],
+    TaskKind.TEST_GEN:    [&quot;qwen&quot;, &quot;claude&quot;],
+    TaskKind.TEST_FIX:    [&quot;qwen&quot;, &quot;claude&quot;],
+    TaskKind.LOG_CLUSTER: [&quot;qwen&quot;],          # raw logs never leave the network
+    TaskKind.ROOT_CAUSE:  [&quot;grok&quot;, &quot;claude&quot;],
+    TaskKind.SUMMARY:     [&quot;qwen&quot;],
+}
+
+@dataclass
+class LLMRequest:
+    kind: TaskKind
+    system: str
+    prompt: str                              # already redacted by the tool layer
+    max_tokens: int = 2048
+    require_json: bool = False
+    risk: str = &quot;normal&quot;                     # &quot;high&quot; for payment, auth, money-math code
+
+class LLMRouter:
+    def __init__(self, clients: dict[str, &quot;ModelClient&quot;], validator: &quot;OutputValidator&quot;,
+                 redactor: &quot;Redactor&quot;, cache: &quot;ResponseCache&quot;, store: &quot;StateStore&quot;,
+                 max_attempts_per_model: int = 2):
+        self.clients, self.validator, self.redactor = clients, validator, redactor
+        self.cache, self.store, self.max_attempts = cache, store, max_attempts_per_model
+
+    async def complete(self, req: LLMRequest, state: LoopState) -&gt; &quot;LLMResponse&quot;:
+        self.redactor.assert_clean(req.prompt)          # PAN / CVV / secret patterns -&gt; hard fail
+        if (hit := await self.cache.get(req)) is not None:
+            return hit
+        chain = ROUTES[req.kind]
+        if req.risk == &quot;high&quot; and chain[0] == &quot;qwen&quot;:
+            chain = chain[1:]                            # high-risk tests go straight to Claude
+        last_err = None
+        for model in chain:
+            client = self.clients[model]
+            est = client.estimate_usd(req)
+            if not state.budget.can_spend(est):
+                raise BudgetExceeded(f&quot;{model} call would exceed loop budget&quot;)
+            for _ in range(self.max_attempts):
+                try:
+                    resp = await client.complete(req)
+                except ModelUnavailable as e:
+                    last_err = e; break                  # try next model in chain
+                state.budget.spent_usd += resp.cost_usd
+                await self.store.audit(state.id, &quot;llm&quot;, model=model, kind=req.kind.value,
+                                       tokens_in=resp.input_tokens, tokens_out=resp.output_tokens,
+                                       prompt_hash=sha256(req.prompt))
+                if self.validator.ok(req, resp):
+                    await self.cache.put(req, resp)
+                    return resp
+        raise EscalateToHuman(f&quot;no model produced a valid {req.kind.value} result: {last_err}&quot;)</code></pre></div></div></details></section><section class="cv-sec d1" id="toolregistry-over-mcp"><details><summary><h3>ToolRegistry over MCP</h3></summary><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:520px"><code># tools.py  - ToolRegistry over several MCP servers (official MCP Python SDK)
+from contextlib import AsyncExitStack
+import asyncio, copy
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+from mcp.client.streamable_http import streamablehttp_client
+
+class ToolRegistry:
+    def __init__(self, store: &quot;StateStore&quot;, redactor: &quot;Redactor&quot;):
+        self._stack = AsyncExitStack()
+        self._sessions: dict[str, ClientSession] = {}     # server name -&gt; session
+        self._agent: str | None = None
+        self._allowed: frozenset[str] | None = None
+        self.store, self.redactor = store, redactor
+
+    async def connect_stdio(self, server: str, command: str, args: list[str], env: dict | None = None):
+        r, w = await self._stack.enter_async_context(
+            stdio_client(StdioServerParameters(command=command, args=args, env=env)))
+        await self._register(server, r, w)
+
+    async def connect_http(self, server: str, url: str, token_provider):
+        r, w, _ = await self._stack.enter_async_context(
+            streamablehttp_client(url, headers={&quot;Authorization&quot;: f&quot;Bearer {token_provider()}&quot;}))
+        await self._register(server, r, w)
+
+    async def _register(self, server, r, w):
+        s = await self._stack.enter_async_context(ClientSession(r, w))
+        await s.initialize()
+        self._sessions[server] = s
+
+    def scoped(self, agent: str, allowed: frozenset[str]) -&gt; &quot;ToolRegistry&quot;:
+        view = copy.copy(self); view._agent, view._allowed = agent, allowed
+        return view
+
+    async def call(self, tool: str, args: dict, timeout_s: float = 60) -&gt; dict:
+        # tool names are &quot;&lt;server&gt;.&lt;tool&gt;&quot;, e.g. &quot;deploy.rollback&quot;
+        if self._allowed is not None and tool not in self._allowed:
+            raise ToolError(f&quot;{self._agent} may not call {tool}&quot;, retryable=False)
+        server, name = tool.split(&quot;.&quot;, 1)
+        try:
+            res = await asyncio.wait_for(self._sessions[server].call_tool(name, args), timeout_s)
+        except asyncio.TimeoutError as e:
+            raise ToolError(f&quot;{tool} timed out&quot;) from e
+        payload = res.structuredContent or {&quot;text&quot;: [c.text for c in res.content if c.type == &quot;text&quot;]}
+        payload = self.redactor.scrub(payload)           # PAN (regex + Luhn), tokens, emails
+        await self.store.audit(None, &quot;tool&quot;, agent=self._agent, tool=tool,
+                               ok=not res.isError, args_hash=sha256(str(sorted(args.items()))))
+        if res.isError:
+            raise ToolError(f&quot;{tool} failed: {payload}&quot;)
+        return payload</code></pre></div></div></details></section><section class="cv-sec d1" id="statestore-and-approvalgate"><details><summary><h3>StateStore and ApprovalGate</h3></summary><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:520px"><code># state.py + approval.py
+from typing import Protocol
+
+class StateStore(Protocol):
+    async def load(self, loop_id: str) -&gt; LoopState: ...
+    async def save(self, state: LoopState) -&gt; None: ...        # compare-and-set on state.version
+    async def transition(self, state: LoopState, to: LoopPhase, reason: str) -&gt; None: ...
+    async def put_blob(self, loop_id: str, name: str, data: bytes) -&gt; str: ...
+    async def audit(self, loop_id: str | None, kind: str, **fields) -&gt; None: ...  # append-only
+
+# Postgres tables: loop_state(id, phase, body jsonb, version), iteration, story, incident,
+# transition(loop_id, from, to, reason, at), audit_log(append-only, hash-chained rows)
+
+class ApprovalChannel(Protocol):     # PR review, Slack / Teams card, CLI
+    async def notify(self, req: &quot;ApprovalRequest&quot;) -&gt; None: ...
+    async def wait(self, req_id: str, timeout_s: float) -&gt; &quot;ApprovalResponse | None&quot;: ...
+
+class ApprovalGate:
+    def __init__(self, channel: ApprovalChannel, store: StateStore,
+                 allowed_approvers: set[str], reminder_s: float = 2 * 3600):
+        self.channel, self.store = channel, store
+        self.allowed, self.reminder_s = allowed_approvers, reminder_s
+
+    async def request(self, state: LoopState, gate: str, evidence: list[str],
+                      summary: str) -&gt; &quot;ApprovalResponse&quot;:
+        req = ApprovalRequest(gate=gate, loop_id=state.id, iteration=len(state.iterations),
+                              evidence=evidence, summary=summary)
+        await self.store.audit(state.id, &quot;gate_requested&quot;, gate=gate)
+        while True:
+            await self.channel.notify(req)
+            resp = await self.channel.wait(req.id, self.reminder_s)
+            if resp is None:
+                continue                                  # timeout re-notifies, never approves
+            if resp.approver not in self.allowed:
+                await self.store.audit(state.id, &quot;gate_bad_approver&quot;, who=resp.approver)
+                continue                                  # separation of duties
+            break
+        await self.store.audit(state.id, &quot;gate_decided&quot;, gate=gate,
+                               decision=resp.decision, approver=resp.approver, comment=resp.comment)
+        return resp</code></pre></div></div></details></section><section class="cv-sec d1" id="config"><details><summary><h3>Config</h3></summary><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:520px"><code># delivery-loop.yaml  - every number is an ILLUSTRATIVE EXAMPLE
+service: payments-refund-svc
+repo: git@internal:commerce/payments.git
+loop:
+  max_iterations: 5
+  max_same_failure: 2
+  budget: { max_usd: 25, max_wall_minutes: 240 }
+models:
+  gpt:         { provider: openai,    model: &lt;your-gpt-model&gt;,    key_ref: vault://llm/openai }
+  claude:      { provider: anthropic, model: &lt;your-claude-model&gt;, key_ref: vault://llm/anthropic }
+  claude_code: { binary: claude, max_turns: 30, allowed_tools: &quot;Read,Edit,Bash(mvn -q test:*)&quot; }
+  grok:        { provider: xai,       model: &lt;your-grok-model&gt;,   key_ref: vault://llm/xai }
+  qwen:        { provider: openai_compatible, base_url: http://qwen-host:8000/v1, model: &lt;your-qwen-coder&gt; }
+canary:
+  strategy: canary            # or blue_green
+  steps: [5, 25, 50]          # 100 needs human approval
+  bake_minutes: 10
+  max_error_rate_delta_pp: 0.5
+  max_p99_ratio: 1.2
+  max_payment_success_drop_pp: 1.0
+approvals:
+  channel: slack              # or pull_request | teams | cli
+  approvers: [release-owner, vivek]   # never the bot&#x27;s own identity
+  gates: [prod_canary, promote_100, escalation]
+mcp_servers:
+  git:       { transport: stdio, command: git-mcp,      token_ref: vault://ci/git-agent-scoped }
+  ci:        { transport: streamable_http, url: https://ci-mcp.internal/mcp }
+  ticketing: { transport: streamable_http, url: https://tickets-mcp.internal/mcp }
+  logs:      { transport: streamable_http, url: https://obs-mcp.internal/logs, redact: [pan, cvv, email, token] }
+  metrics:   { transport: streamable_http, url: https://obs-mcp.internal/metrics }
+  deploy:    { transport: streamable_http, url: https://deploy-mcp.internal/mcp }</code></pre></div></div></details></section><section class="cv-sec d1" id="one-failing-iteration-then-a-passing-one-with-canary-promotion"><h3>One failing iteration, then a passing one with canary promotion</h3><div class="cv-stack"><div class="cv-diagram"><div class="mmd"></div><div class="fallback"><ol class="cv-ol"><li>Human → Orchestrator: requirement: partial refunds</li><li>Orchestrator → Planner: plan</li><li>Planner → Orchestrator: 2 stories + AC</li><li>Note: Iteration 1</li><li>Orchestrator → Coder: implement</li><li>Coder → Orchestrator: PR</li><li>Orchestrator → Test: tests</li><li>Test → Orchestrator: green</li><li>Orchestrator → Deploy+Verify: staging deploy + suites</li><li>Deploy+Verify → Orchestrator: contract test red</li><li>Orchestrator → Triage: triage</li><li>Triage → Orchestrator: incident + bug story</li><li>Note: Guards OK: iteration 2</li><li>Orchestrator → Planner: refine from incident</li><li>Orchestrator → Coder: fix</li><li>Orchestrator → Test: regression test</li><li>Orchestrator → Deploy+Verify: staging deploy + suites</li><li>Deploy+Verify → Orchestrator: all green</li><li>Orchestrator → Human: gate: prod canary?</li><li>Human → Orchestrator: approved</li><li>Orchestrator → Deploy+Verify: canary 5, 25, 50</li><li>Deploy+Verify → Orchestrator: SLOs healthy</li><li>Orchestrator → Human: gate: promote 100?</li><li>Human → Orchestrator: approved</li><li>Orchestrator → Deploy+Verify: promote</li></ol></div></div><section class="cv-sec d2" id="mermaid-source"><details><summary><h3>Mermaid source</h3></summary><div class="cv-stack"><div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre style="max-height:520px"><code>sequenceDiagram
+  autonumber
+  actor H as Human approver
+  participant O as Orchestrator
+  participant P as Planner (GPT)
+  participant C as Coder (Claude Code)
+  participant T as Test (Qwen)
+  participant D as Deploy+Verify
+  participant TR as Triage (Grok)
+  participant M as MCP tools (git, CI, ticketing, logs, metrics, deploy)
+
+  H-&gt;&gt;O: Requirement: add partial refunds to /payments/refund
+  O-&gt;&gt;P: plan(requirement)
+  P-&gt;&gt;M: ticketing.create_story x2
+  P--&gt;&gt;O: stories + acceptance criteria
+  Note over O: Iteration 1
+  O-&gt;&gt;C: implement(story, focused context)
+  C-&gt;&gt;M: git.create_branch / commit / open_pr
+  C--&gt;&gt;O: PR ref
+  O-&gt;&gt;T: generate + run unit, integration, contract tests
+  T--&gt;&gt;O: test report: green
+  O-&gt;&gt;D: deploy_and_verify(staging)
+  D-&gt;&gt;M: ci.trigger_pipeline(staging)
+  M--&gt;&gt;D: run ok
+  D-&gt;&gt;M: ci.run_suite(smoke + contract)
+  M--&gt;&gt;D: contract test failed: refund amount scale
+  D--&gt;&gt;O: VerificationReport(passed=false)
+  O-&gt;&gt;TR: triage(report)
+  TR-&gt;&gt;M: logs.search + traces.get_trace (redacted)
+  TR--&gt;&gt;O: Incident: BigDecimal scale lost in mapper
+  TR-&gt;&gt;M: ticketing.create_story(bug, linked)
+  O-&gt;&gt;O: guards ok (iteration 1 of max, budget left)
+  Note over O: Iteration 2
+  O-&gt;&gt;P: refine(incident)
+  P--&gt;&gt;O: bug story + new acceptance criterion
+  O-&gt;&gt;C: fix(story)
+  C-&gt;&gt;M: git.commit (same PR)
+  O-&gt;&gt;T: add regression test, run suites
+  T--&gt;&gt;O: green
+  O-&gt;&gt;D: deploy_and_verify(staging)
+  D-&gt;&gt;M: ci.trigger_pipeline + run_suite
+  D--&gt;&gt;O: VerificationReport(passed=true)
+  O-&gt;&gt;H: Gate: approve prod canary? (evidence pack)
+  H--&gt;&gt;O: approved
+  O-&gt;&gt;D: canary(steps 5, 25, 50 percent)
+  loop each canary step
+    D-&gt;&gt;M: deploy.set_canary_weight
+    D-&gt;&gt;M: metrics.get_slo_status (bake window)
+    M--&gt;&gt;D: healthy
+  end
+  O-&gt;&gt;H: Gate: promote to 100 percent?
+  H--&gt;&gt;O: approved
+  D-&gt;&gt;M: deploy.promote
+  O-&gt;&gt;M: ticketing.update_story(done) + audit</code></pre></div></div></details></section></div></section><section class="cv-sec d1" id="could-also-use"><h3>Could also use</h3><div class="cv-stack"><p class="cv-text">The design is plain Python, asyncio and the MCP SDK so every transition is explicit and unit-testable. The same state machine could also be built on LangGraph, CrewAI, AutoGen, Temporal for durable execution, or Spring AI on Java 21; none of them is claimed here.</p></div></section></div></section><section class="cv-sec d0" id="interview"><h2>Interview: 2-minute explanation</h2><div class="cv-stack"><blockquote class="cv-quote">On a payments and commerce platform, I built an autonomous delivery loop with five agents. A Planner, on GPT, turns a requirement into small stories with testable acceptance criteria and files them. A Coder, which is Claude Code running headless in an isolated branch, implements them and opens a PR. A Test agent on self-hosted Qwen writes unit, integration and contract tests, because test generation is high volume, and it escalates to Claude for money-math or auth code. Then a Deploy and Verify agent triggers the pipeline, runs sanity, smoke and full suites in staging, and runs the canary. One deliberate choice: I did not let an LLM decide production traffic. The go or no-go is a deterministic policy on error rate, p99 and payment success against the baseline, and a breach rolls back automatically; the model only writes the summary. If anything fails, a Triage agent clusters and redacts logs locally with Qwen, uses Grok to find the root cause from that compact evidence, files a bug story, and the loop goes back to the Planner. The orchestrator is an explicit state machine, persisted after every transition, with guards for max iterations, the same failure repeating, model spend and wall-clock time; any of those hands it to a human. A human approves every production traffic shift and the final promotion. Because it is payments, card data never reaches a prompt, tokens are short-lived and scoped per tool, the bot can never approve its own change, and every step is in an append-only audit log. It is plain Python with MCP tools for git, CI, ticketing, logs, metrics and deploy.<cite>— <!-- -->Ready to speak, about 2 minutes</cite></blockquote><section class="cv-sec d1" id="likely-follow-ups"><h3>Likely follow-ups</h3><div class="cv-stack"><ol class="cv-ol"><li>Why not let the LLM decide the canary?<ol class="cv-ol alpha"><li>Production decisions must be reproducible and auditable. Fixed SLO thresholds give the same answer for the same metrics and are easy to explain in a change review; the LLM adds value in explaining, not deciding.</li></ol></li><li>How do you stop the loop running forever or burning money?<ol class="cv-ol alpha"><li>Max iterations, a same-failure-signature guard, a per-loop model budget checked before every call, a wall-clock budget and low-confidence triage all escalate to a human.</li></ol></li><li>How do you keep it PCI-safe?<ol class="cv-ol alpha"><li>Redaction in the tool layer plus a hard check in the router, agents outside the cardholder data environment, synthetic test data, vault-issued scoped tokens, separation of duties at the gates and an append-only audit log.</li></ol></li><li>Why several models instead of one?<ol class="cv-ol alpha"><li>Each step has a different cost and quality need: Qwen for high-volume tests, summaries and log clustering; GPT for stories; Claude Code for edits; Grok for root cause. Routing plus escalation keeps frontier spend on the steps that need it, measured from the audit log.</li></ol></li></ol></div></section><dl class="cv-props"><div><dt>Stack</dt><dd>Python 3.11 + MCP SDK; Java 21 / Spring Boot / Spring AI and Kafka services under delivery</dd></div><div><dt>Models</dt><dd>GPT, Claude Code, self-hosted Qwen (vLLM / Ollama), Grok</dd></div><div><dt>Numbers</dt><dd>All ILLUSTRATIVE EXAMPLES; no measured figures</dd></div></dl></div></section></div></div></div>
+<footer><div class="wrap"><p><a href="index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../index.html">⌂ Study Hub</a></p></div></footer>
+<script src="assets/mermaid.min.js"></script>
+<script>if(window.mermaid)mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"neutral",flowchart:{htmlLabels:true}});</script>
+<script src="assets/js/autonomous-delivery-loop-hld.js" defer></script>
+<!-- study-hub-kit --><script src="../_hub/kit.js" defer></script>
+</body>
+</html>

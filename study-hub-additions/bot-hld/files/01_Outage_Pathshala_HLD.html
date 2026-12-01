@@ -1,0 +1,462 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body><p style="font:14px system-ui,sans-serif;margin:0;padding:.6rem 1rem;background:#1e3a5f;color:#fff"><a style="color:#ffd7c2" href="../../index.html">⌂ Study Hub</a> / <a style="color:#ffd7c2" href="../index.html">Bot-made HLDs &amp; Guides</a></p>
+<title>Outage Pathshala HLD</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,500..800&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one reading column (max 1040px); diagrams sit in full-width bordered figures that scroll sideways on phones. Caution-tape header ties it to the Outage Pathshala app. */
+:root {
+  --bg: #F2F4F7;
+  --surface: #FFFFFF;
+  --sunk: #E8ECF1;
+  --ink: #101722;
+  --ink-2: #455160;
+  --ink-3: #66717F;
+  --line: #D2D9E2;
+  --line-strong: #8D99A8;
+  --tape: #F6B900;
+  --tape-ink: #15120A;
+  --tape-text: #8A5F00;
+  --tape-soft: #FFF3C9;
+  --bad: #B42318;
+  --bad-soft: #FBE7E5;
+  --ok: #217A35;
+  --font-display: "Archivo", "Arial Narrow", Arial, sans-serif;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0B1017; --surface: #121922; --sunk: #0E141B; --ink: #E6EBF1; --ink-2: #A9B4C1; --ink-3: #808C9B;
+    --line: #253140; --line-strong: #56657A; --tape: #F6B900; --tape-ink: #15120A; --tape-text: #F7C948; --tape-soft: #2E260C;
+    --bad: #FF7B72; --bad-soft: #351614; --ok: #5CC772; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0B1017; --surface: #121922; --sunk: #0E141B; --ink: #E6EBF1; --ink-2: #A9B4C1; --ink-3: #808C9B;
+  --line: #253140; --line-strong: #56657A; --tape: #F6B900; --tape-ink: #15120A; --tape-text: #F7C948; --tape-soft: #2E260C;
+  --bad: #FF7B72; --bad-soft: #351614; --ok: #5CC772; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 16px; line-height: 1.6; -webkit-font-smoothing: antialiased; }
+.wrap { max-width: 1040px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.top { background: var(--surface); border-bottom: 1px solid var(--line); }
+.top::after { content: ""; display: block; height: 5px; background: repeating-linear-gradient(-45deg, var(--tape) 0 9px, var(--tape-ink) 9px 18px); }
+.top .wrap { padding-block: 14px; display: flex; align-items: center; gap: 10px; }
+.mark { width: 26px; height: 26px; flex: none; border-radius: 5px; background: var(--tape); color: var(--tape-ink); display: grid; place-items: center; }
+.brand { font-family: var(--font-display); font-stretch: 78%; font-weight: 800; font-size: 19px; letter-spacing: .015em; text-transform: uppercase; }
+main.wrap { padding-block: 28px 64px; }
+.eyebrow { font-family: var(--font-mono); font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--tape-text); margin: 0 0 6px; }
+h1 { font-family: var(--font-display); font-stretch: 80%; font-weight: 800; font-size: clamp(30px, 5vw, 46px); line-height: 1.06; margin: 0 0 12px; text-wrap: balance; max-width: 22ch; }
+h2 { font-family: var(--font-display); font-stretch: 85%; font-weight: 750; font-size: 26px; line-height: 1.15; margin: 0 0 8px; text-wrap: balance; }
+h3 { font-family: var(--font-display); font-stretch: 90%; font-weight: 700; font-size: 18px; margin: 26px 0 6px; }
+p { margin: 0 0 12px; max-width: 72ch; }
+.lede { font-size: 17.5px; color: var(--ink-2); max-width: 66ch; }
+section { margin-top: 48px; }
+code { font-family: var(--font-mono); font-size: .86em; background: var(--sunk); border: 1px solid var(--line); padding: .04em .35em; border-radius: 4px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0 24px; margin: 26px 0 0; padding: 0; }
+.stats div { border-top: 2px solid var(--ink); padding: 10px 0 14px; }
+.stats dt { font-family: var(--font-display); font-stretch: 85%; font-weight: 750; font-size: 30px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.stats dd { margin: 4px 0 0; font-size: 14px; color: var(--ink-2); line-height: 1.4; }
+figure { margin: 18px 0 0; }
+.scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+.scroll svg { display: block; width: 100%; min-width: 760px; height: auto; color: var(--ink-2); }
+figcaption { font-size: 14px; color: var(--ink-3); margin-top: 8px; max-width: 78ch; }
+.n { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1.5; }
+.n-key { fill: var(--tape-soft); stroke: var(--tape); stroke-width: 2; }
+.n-bad { fill: var(--bad-soft); stroke: var(--bad); stroke-width: 1.5; }
+.n-dash { stroke-dasharray: 6 4; }
+.n-pill { fill: var(--sunk); stroke: var(--line-strong); stroke-width: 1.5; }
+.t { font-family: var(--font-display); font-weight: 650; font-size: 14px; fill: var(--ink); }
+.s { font-family: var(--font-body); font-size: 12px; fill: var(--ink-2); }
+.e { stroke: currentColor; stroke-width: 1.5; fill: none; }
+.e-dash { stroke-dasharray: 5 4; }
+.e-bad { stroke: var(--bad); }
+.l { font-family: var(--font-mono); font-size: 11px; fill: var(--ink-3); }
+.l-bad { fill: var(--bad); }
+.lane { stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 3 4; }
+.frame { fill: none; stroke: var(--tape); stroke-width: 1.5; }
+.frame-tab { fill: var(--tape); }
+.frame-t { font-family: var(--font-mono); font-size: 11px; font-weight: 600; fill: var(--tape-ink); }
+.bgl { fill: var(--surface); }
+.tbl { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; margin-top: 16px; }
+table { border-collapse: collapse; width: 100%; min-width: 760px; font-size: 14.5px; }
+th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+tr:last-child td { border-bottom: 0; }
+th { font-family: var(--font-mono); font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); background: var(--sunk); }
+td.num { font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; }
+td.when { white-space: nowrap; font-family: var(--font-mono); font-size: 13px; }
+.stop { color: var(--bad); font-weight: 500; }
+.used { color: var(--ok); font-weight: 600; }
+.pts { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 8px; max-width: 74ch; }
+.pts li::marker { color: var(--ink-3); }
+.cols { display: grid; gap: 28px; }
+@media (min-width: 820px) { .cols { grid-template-columns: 1fr 1fr; } }
+.cols > div { min-width: 0; }
+</style>
+
+<header class="top">
+  <div class="wrap">
+    <span class="mark" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 1.5 15 14H1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8 6v3.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="8" cy="11.7" r="1" fill="currentColor"/></svg></span>
+    <span class="brand">Outage Pathshala HLD</span>
+  </div>
+</header>
+
+<main class="wrap">
+  <p class="eyebrow">Build ka naksha</p>
+  <h1>Outage Pathshala kaise bana</h1>
+  <p class="lede">Aapki ek request se 88 scenarios wala study app bana. Ye page dikhata hai ki kaun chala, kisne kya likha, kaun se tools aur MCP servers use hue, aur kaam kahan ruka. Saare samay UTC mein hain.</p>
+
+  <dl class="stats">
+    <div><dt>37</dt><dd>agents bane: 29 writer, 8 reviewer</dd></div>
+    <div><dt>17</dt><dd>sabse zyada agents ek saath</dd></div>
+    <div><dt>92</dt><dd>agent rounds: 37 start + 55 resume</dd></div>
+    <div><dt>8 / 2</dt><dd>MCP servers connected / use hue</dd></div>
+    <div><dt>5 + 1</dt><dd>session limit hits + weekly limit</dd></div>
+    <div><dt>1.75–2.9 lakh</dt><dd>tokens har poore agent round mein</dd></div>
+    <div><dt>88 + 12</dt><dd>scenarios + cheat sheets</dd></div>
+    <div><dt>5</dt><dd>page versions publish hue</dd></div>
+  </dl>
+
+  <section id="basic">
+    <p class="eyebrow">Basic HLD</p>
+    <h2>Ek nazar mein</h2>
+    <p>Main Claude (yahi chat) coordinator tha. Usne pehle 88 scenarios ka catalog, style guide, ek example scenario aur validator banaya, phir kaam writer agents mein baanta. Agents ne files ek shared folder mein likhi. Build script ne saari files ek HTML page mein jodi, headless browser mein test hua, aur page aapke link pe publish hua.</p>
+    <figure>
+      <div class="scroll">
+        <svg viewBox="0 0 980 300" role="img" aria-label="Basic HLD: Aap se request Main Claude tak; Main Claude 29 writer agents, 8 reviewer agents aur quality gates chalata hai; writers content folder mein likhte hain; content aur quality gates build-and-test tak, phir Artifact publish.">
+          <defs>
+            <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="currentColor"/></marker>
+          </defs>
+          <rect class="n-pill" x="10" y="122" width="80" height="52" rx="26"/>
+          <text class="t" x="50" y="153" text-anchor="middle">Aap</text>
+          <line class="e" x1="90" y1="148" x2="146" y2="148" marker-end="url(#a1)"/>
+          <text class="l" x="118" y="140" text-anchor="middle">request</text>
+
+          <rect class="n-key" x="148" y="88" width="210" height="120" rx="8"/>
+          <text class="t" x="162" y="114">Main Claude</text>
+          <text class="s" x="162" y="134">coordinator, isi chat mein</text>
+          <text class="s" x="162" y="154">plan, catalog, style guide</text>
+          <text class="s" x="162" y="174">agents ko kaam baantna</text>
+          <text class="s" x="162" y="194">build, test, publish</text>
+
+          <line class="e" x1="358" y1="148" x2="386" y2="148"/>
+          <line class="e" x1="386" y1="50" x2="386" y2="250"/>
+          <line class="e" x1="386" y1="50" x2="436" y2="50" marker-end="url(#a1)"/>
+          <line class="e" x1="386" y1="150" x2="436" y2="150" marker-end="url(#a1)"/>
+          <line class="e" x1="386" y1="250" x2="436" y2="250" marker-end="url(#a1)"/>
+          <text class="l" x="411" y="43" text-anchor="middle">spawn</text>
+          <text class="l" x="411" y="143" text-anchor="middle">spawn</text>
+          <text class="l" x="411" y="243" text-anchor="middle">run</text>
+
+          <rect class="n" x="438" y="16" width="214" height="68" rx="8"/>
+          <text class="t" x="452" y="42">Writer agents ×29</text>
+          <text class="s" x="452" y="62">12 groups, max 17 ek saath</text>
+
+          <rect class="n n-dash" x="438" y="116" width="214" height="68" rx="8"/>
+          <text class="t" x="452" y="142">Reviewer agents ×8</text>
+          <text class="s" x="452" y="162">weekly limit pe adhure ruke</text>
+
+          <rect class="n" x="438" y="216" width="214" height="68" rx="8"/>
+          <text class="t" x="452" y="242">Quality gates</text>
+          <text class="s" x="452" y="262">validate, lint, consistency</text>
+
+          <line class="e" x1="652" y1="50" x2="714" y2="50" marker-end="url(#a1)"/>
+          <text class="l" x="683" y="42" text-anchor="middle">write</text>
+          <polyline class="e e-dash" points="652,150 690,150 690,86" marker-end="url(#a1)"/>
+          <text class="l" x="696" y="124">edit</text>
+          <line class="e" x1="652" y1="250" x2="714" y2="250" marker-end="url(#a1)"/>
+          <text class="l" x="683" y="242" text-anchor="middle">pass</text>
+
+          <rect class="n" x="716" y="16" width="254" height="68" rx="8"/>
+          <text class="t" x="730" y="42">content/ (shared files)</text>
+          <text class="s" x="730" y="62">88 scenarios, 12 cheat sheets</text>
+
+          <line class="e" x1="771" y1="84" x2="771" y2="214" marker-end="url(#a1)"/>
+          <text class="l" x="777" y="152">read</text>
+
+          <rect class="n" x="716" y="216" width="110" height="68" rx="8"/>
+          <text class="t" x="728" y="242">Build + test</text>
+          <text class="s" x="728" y="262">Chromium</text>
+          <line class="e" x1="826" y1="250" x2="882" y2="250" marker-end="url(#a1)"/>
+          <text class="l" x="854" y="242" text-anchor="middle">publish</text>
+          <rect class="n" x="884" y="216" width="86" height="68" rx="8"/>
+          <text class="t" x="896" y="242">Artifact</text>
+          <text class="s" x="896" y="262">5 versions</text>
+        </svg>
+      </div>
+      <figcaption>Basic HLD. Writers ne saara content likha. Reviewers shuru hue the par weekly limit pe ruk gaye, isliye unke edits adhure hain (dashed). Final page sirf un files se bana jo quality gates paar kar chuki thi.</figcaption>
+    </figure>
+  </section>
+
+  <section id="deep">
+    <p class="eyebrow">Deep HLD</p>
+    <h2>Andar se kaise chala</h2>
+    <p>Deep HLD ke teen hisse hain: control plane (kaun kisko chalata hai), data plane (files aur pipeline), aur ek writer agent ki poori life. Saare agents isi model pe chale (Claude Opus 5.5) aur ek hi cloud container aur ek hi folder share karte the.</p>
+
+    <h3>1. Control plane: kaun kisko chalata hai</h3>
+    <figure>
+      <div class="scroll">
+        <svg viewBox="0 0 980 360" role="img" aria-label="Control plane: usage limits Main Claude aur agents ko rokti hain; Aap aur Main Claude messages se baat karte hain; Main Claude built-in tools, 8 MCP servers aur 37 agents ke pool ko call karta hai; agents report aur doubts notification se wapas bhejte hain; scheduled check-ins limit reset ke baad Main Claude ko jagate hain.">
+          <defs>
+            <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="currentColor"/></marker>
+          </defs>
+          <rect class="n-bad" x="10" y="14" width="400" height="60" rx="8"/>
+          <text class="t" x="24" y="40">Usage limits (aapke account ki)</text>
+          <text class="s" x="24" y="60">5-ghante session limit ×5, weekly limit ×1</text>
+          <line class="e e-bad" x1="210" y1="74" x2="210" y2="118" marker-end="url(#a2)"/>
+          <text class="l l-bad" x="216" y="100">rokta hai</text>
+
+          <rect class="n-pill" x="10" y="140" width="110" height="60" rx="30"/>
+          <text class="t" x="65" y="166" text-anchor="middle">Aap</text>
+          <text class="s" x="65" y="184" text-anchor="middle">claude.ai app</text>
+          <line class="e" x1="122" y1="170" x2="188" y2="170" marker-start="url(#a2)" marker-end="url(#a2)"/>
+          <text class="l" x="155" y="162" text-anchor="middle">messages</text>
+
+          <rect class="n-key" x="190" y="120" width="220" height="100" rx="8"/>
+          <text class="t" x="204" y="146">Main Claude</text>
+          <text class="s" x="204" y="166">cloud Linux container</text>
+          <text class="s" x="204" y="186">coordinator + quality gates</text>
+          <text class="s" x="204" y="206">har notification pe jaagta</text>
+
+          <line class="e" x1="410" y1="170" x2="440" y2="170"/>
+          <line class="e" x1="440" y1="66" x2="440" y2="304"/>
+          <line class="e" x1="440" y1="66" x2="498" y2="66" marker-end="url(#a2)"/>
+          <line class="e" x1="440" y1="186" x2="498" y2="186" marker-end="url(#a2)"/>
+          <line class="e" x1="440" y1="304" x2="498" y2="304" marker-end="url(#a2)"/>
+          <text class="l" x="469" y="58" text-anchor="middle">calls</text>
+          <text class="l" x="469" y="178" text-anchor="middle">calls</text>
+          <text class="l" x="469" y="296" text-anchor="middle">spawn</text>
+
+          <rect class="n" x="500" y="14" width="470" height="104" rx="8"/>
+          <text class="t" x="514" y="40">Built-in tools (MCP nahi)</text>
+          <text class="s" x="514" y="62">Bash, Read, Write, Edit, ToolSearch, Skill</text>
+          <text class="s" x="514" y="82">Agent (spawn), SendMessage (resume), Artifact (publish)</text>
+          <text class="s" x="514" y="102">AskUserQuestion, TaskCreate/Update, ReadNotifications</text>
+
+          <rect class="n" x="500" y="136" width="470" height="100" rx="8"/>
+          <text class="t" x="514" y="162">MCP servers: 8 connected, 2 use hue</text>
+          <text class="s" x="514" y="184">Use hue: claude-code-remote (send_later), claude_ai (time)</text>
+          <text class="s" x="514" y="204">Use nahi hue: Claude_Docs, widgets, claude-device,</text>
+          <text class="s" x="514" y="224">remote-devices, claude-in-chrome, visualize</text>
+
+          <rect class="n" x="500" y="256" width="470" height="90" rx="8"/>
+          <text class="t" x="514" y="282">Agent pool: 37 agents (29 writer + 8 reviewer)</text>
+          <text class="s" x="514" y="304">Agent tool se spawn, SendMessage se 55 baar resume</text>
+          <text class="s" x="514" y="324">max 17 ek saath, sab ek hi folder share karte</text>
+
+          <polyline class="e e-dash" points="500,330 300,330 300,222" marker-end="url(#a2)"/>
+          <text class="l" x="400" y="322" text-anchor="middle">report + doubts</text>
+
+          <rect class="n" x="10" y="250" width="200" height="70" rx="8"/>
+          <text class="t" x="24" y="276">Scheduled check-ins ×2</text>
+          <text class="s" x="24" y="298">limit reset ke baad jagaya</text>
+          <polyline class="e" points="210,285 250,285 250,222" marker-end="url(#a2)"/>
+          <text class="l" x="256" y="262">wake</text>
+        </svg>
+      </div>
+      <figcaption>Main Claude hi saare faisle leta tha. Agents ko Agent tool se banaya aur limit ke baad SendMessage se wapas chalaya. Har agent kaam khatam karke notification bhejta tha, jisse Main Claude dobara jaagta tha. Limit lagne pe agents aur Main Claude dono ruk jaate the; scheduled check-ins ne reset ke baad kaam aage badhaya.</figcaption>
+    </figure>
+
+    <h3>2. Data plane: files aur pipeline</h3>
+    <figure>
+      <div class="scroll">
+        <svg viewBox="0 0 980 300" role="img" aria-label="Data plane: catalog, style guide aur assignments writer agents padhte hain; agents content folder mein likhte hain; validate.py har file check karta hai aur errors pe agent Edit se fix karta hai; content phir lint aur consistency, build.py, Chromium test aur Artifact publish se guzarta hai.">
+          <defs>
+            <marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="currentColor"/></marker>
+          </defs>
+          <rect class="n" x="10" y="30" width="190" height="50" rx="8"/>
+          <text class="t" x="24" y="52">catalog.json</text>
+          <text class="s" x="24" y="70">88 briefs, 12 groups</text>
+          <rect class="n" x="10" y="95" width="190" height="50" rx="8"/>
+          <text class="t" x="24" y="117">STYLE.md + exemplar</text>
+          <text class="s" x="24" y="135">format, Hinglish, depth</text>
+          <rect class="n" x="10" y="160" width="190" height="50" rx="8"/>
+          <text class="t" x="24" y="182">prompts/*.md</text>
+          <text class="s" x="24" y="200">har agent ka assignment</text>
+
+          <line class="e" x1="200" y1="55" x2="228" y2="55"/>
+          <line class="e" x1="200" y1="120" x2="228" y2="120"/>
+          <line class="e" x1="200" y1="185" x2="228" y2="185"/>
+          <line class="e" x1="228" y1="55" x2="228" y2="185"/>
+          <line class="e" x1="228" y1="120" x2="278" y2="120" marker-end="url(#a3)"/>
+          <text class="l" x="253" y="112" text-anchor="middle">read</text>
+
+          <rect class="n" x="280" y="65" width="170" height="110" rx="8"/>
+          <text class="t" x="294" y="91">Writer agents</text>
+          <text class="s" x="294" y="113">1 Write har scenario</text>
+          <text class="s" x="294" y="133">errors pe sirf Edit</text>
+          <text class="s" x="294" y="153">report + doubts</text>
+
+          <line class="e" x1="450" y1="110" x2="508" y2="110" marker-end="url(#a3)"/>
+          <text class="l" x="479" y="102" text-anchor="middle">write</text>
+
+          <rect class="n" x="510" y="65" width="190" height="110" rx="8"/>
+          <text class="t" x="524" y="91">content/&lt;group&gt;/</text>
+          <text class="s" x="524" y="113">88 scenario .py files</text>
+          <text class="s" x="524" y="133">12 _cheatsheet.py</text>
+          <text class="s" x="524" y="153">pure Python literals</text>
+
+          <line class="e" x1="605" y1="175" x2="605" y2="218" marker-end="url(#a3)"/>
+          <text class="l" x="611" y="201">check</text>
+          <rect class="n-key" x="510" y="220" width="190" height="60" rx="8"/>
+          <text class="t" x="524" y="244">validate.py</text>
+          <text class="s" x="524" y="264">schema, Hinglish, MCQ</text>
+          <polyline class="e e-dash" points="510,250 365,250 365,177" marker-end="url(#a3)"/>
+          <text class="l" x="437" y="242" text-anchor="middle">errors pe fix</text>
+
+          <polyline class="e" points="700,100 730,100 730,35 758,35" marker-end="url(#a3)"/>
+          <text class="l" x="735" y="74">read</text>
+
+          <rect class="n" x="760" y="10" width="210" height="50" rx="8"/>
+          <text class="t" x="774" y="32">lint + consistency</text>
+          <text class="s" x="774" y="50">known galat defaults</text>
+          <line class="e" x1="865" y1="60" x2="865" y2="80" marker-end="url(#a3)"/>
+          <rect class="n" x="760" y="82" width="210" height="50" rx="8"/>
+          <text class="t" x="774" y="104">build.py</text>
+          <text class="s" x="774" y="122">content → JSON → page</text>
+          <line class="e" x1="865" y1="132" x2="865" y2="152" marker-end="url(#a3)"/>
+          <rect class="n" x="760" y="154" width="210" height="50" rx="8"/>
+          <text class="t" x="774" y="176">Chromium test</text>
+          <text class="s" x="774" y="194">4 viewports, 88 scenarios</text>
+          <line class="e" x1="865" y1="204" x2="865" y2="224" marker-end="url(#a3)"/>
+          <rect class="n" x="760" y="226" width="210" height="50" rx="8"/>
+          <text class="t" x="774" y="248">Artifact publish</text>
+          <text class="s" x="774" y="266">2.1 MB page, 5 versions</text>
+        </svg>
+      </div>
+      <figcaption>Har agent ko ek chhoti assignment file milti thi, isliye use poora catalog nahi padhna padta tha. validate.py har file pe chala aur fail hone pe agent ne sirf galat hissa theek kiya. Page banne se pehle lint aur consistency checks ne known galat defaults aur scenarios ke beech contradictions dhoondhe.</figcaption>
+    </figure>
+
+    <h3>3. Ek writer agent ki life</h3>
+    <figure>
+      <div class="scroll">
+        <svg viewBox="0 0 980 420" role="img" aria-label="Sequence: Main Claude Agent tool se assignment deta hai; agent style guide, exemplar aur assignment padhta hai; har scenario ke liye file likhta hai, validator chalata hai, errors aaye toh Edit karta hai; phir final report aur doubts Main Claude ko bhejta hai; Main Claude doubts record karta hai aur agla agent ya build chalata hai; usage limit lagne pe agent beech mein ruk jaata hai.">
+          <defs>
+            <marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="currentColor"/></marker>
+          </defs>
+          <rect class="n-key" x="60" y="10" width="180" height="40" rx="8"/>
+          <text class="t" x="150" y="35" text-anchor="middle">Main Claude</text>
+          <rect class="n" x="400" y="10" width="180" height="40" rx="8"/>
+          <text class="t" x="490" y="35" text-anchor="middle">Writer agent</text>
+          <rect class="n" x="740" y="10" width="180" height="40" rx="8"/>
+          <text class="t" x="830" y="35" text-anchor="middle">Files + validator</text>
+          <line class="lane" x1="150" y1="50" x2="150" y2="410"/>
+          <line class="lane" x1="490" y1="50" x2="490" y2="410"/>
+          <line class="lane" x1="830" y1="50" x2="830" y2="410"/>
+
+          <line class="e" x1="150" y1="84" x2="488" y2="84" marker-end="url(#a4)"/>
+          <text class="l" x="320" y="76" text-anchor="middle">Agent tool: assignment file ka path</text>
+          <line class="e" x1="490" y1="120" x2="828" y2="120" marker-end="url(#a4)"/>
+          <text class="l" x="660" y="112" text-anchor="middle">Read: STYLE.md, exemplar, assignment</text>
+
+          <rect class="frame" x="460" y="138" width="400" height="156" rx="4"/>
+          <rect class="frame-tab" x="460" y="138" width="128" height="18"/>
+          <text class="frame-t" x="468" y="151">loop: har scenario</text>
+          <line class="e" x1="490" y1="178" x2="828" y2="178" marker-end="url(#a4)"/>
+          <text class="l" x="660" y="170" text-anchor="middle">Write &lt;id&gt;.py (poora scenario)</text>
+          <line class="e" x1="490" y1="214" x2="828" y2="214" marker-end="url(#a4)"/>
+          <text class="l" x="660" y="206" text-anchor="middle">Bash: validate.py &lt;id&gt;</text>
+          <line class="e e-dash" x1="830" y1="250" x2="492" y2="250" marker-end="url(#a4)"/>
+          <text class="l" x="660" y="242" text-anchor="middle">errors (agar koi)</text>
+          <line class="e" x1="490" y1="282" x2="828" y2="282" marker-end="url(#a4)"/>
+          <text class="l" x="660" y="274" text-anchor="middle">Edit: sirf galat hissa</text>
+
+          <line class="e" x1="490" y1="326" x2="152" y2="326" marker-end="url(#a4)"/>
+          <text class="l" x="320" y="318" text-anchor="middle">final report: ids + doubts</text>
+          <line class="e" x1="150" y1="362" x2="828" y2="362" marker-end="url(#a4)"/>
+          <text class="l" x="320" y="354" text-anchor="middle">doubts.json, agla agent, build, publish</text>
+
+          <line class="e e-bad e-dash" x1="20" y1="396" x2="960" y2="396"/>
+          <rect class="bgl" x="252" y="380" width="476" height="16"/>
+          <text class="l l-bad" x="490" y="392" text-anchor="middle">usage limit: agent beech mein rukta, baad mein SendMessage se resume</text>
+        </svg>
+      </div>
+      <figcaption>Ek agent ka round: assignment padho, har scenario ke liye ek baar likho, validator chalao, galti ho toh sirf wahi line theek karo, aur aakhir mein report bhejo. Report mein writer un facts ki list bhi deta tha jin pe use pakka yakeen nahi tha; ye list reviewers ke liye <code>doubts.json</code> mein jaati thi.</figcaption>
+    </figure>
+  </section>
+
+  <section id="timeline">
+    <p class="eyebrow">Timeline</p>
+    <h2>Agents kab aur kitne chale</h2>
+    <p>Kaam 18 October subah shuru hua aur 25 October ko khatam. Beech ke 6 din weekly limit ki wajah se kuch nahi chal saka.</p>
+    <div class="tbl">
+      <table>
+        <thead><tr><th>Waqt (UTC)</th><th>Kya hua</th><th>Agents</th><th>Ready</th><th>Kyun ruka</th></tr></thead>
+        <tbody>
+          <tr><td class="when">18 Oct, ~04:55</td><td>Plan, 88 scenarios ka catalog, style guide, example scenario aur validator bane</td><td>Main Claude akela</td><td class="num">1</td><td>Ruka nahi, agents ko kaam diya</td></tr>
+          <tr><td class="when">18 Oct, 05:05–05:55</td><td>Wave 1: har group ka ek writer, web research ke saath. Container restart ke baad sab resume hue</td><td>12 naye, 22 resume</td><td class="num">14</td><td class="stop">Session limit, 2 baar</td></tr>
+          <tr><td class="when">18 Oct, 12:31–12:55</td><td>Aapke "continue" pe sab resume, web lookups band. Pehla draft publish (14 scenarios)</td><td>12 resume</td><td class="num">38</td><td class="stop">Session limit</td></tr>
+          <tr><td class="when">18 Oct, 17:45–18:00</td><td>Wave 2: chhote assignment wale 17 naye writers, bade groups A/B mein bante. Draft 2 (38)</td><td>17 naye</td><td class="num">55</td><td class="stop">Session limit</td></tr>
+          <tr><td class="when">19 Oct, 01:02–01:25</td><td>8 resume, phir 4 aur. Pehla scheduled check-in set. Draft 3 (55)</td><td>12 resume</td><td class="num">83</td><td class="stop">Session limit</td></tr>
+          <tr><td class="when">19 Oct, 06:26–06:45</td><td>Check-in ne session jagaya: aakhri 5 scenarios aur cheat sheets, saath mein 8 reviewers</td><td>9 resume, 8 naye</td><td class="num">88</td><td class="stop">Weekly limit (25 Oct 06:00 tak)</td></tr>
+          <tr><td class="when">25 Oct, 06:15</td><td>Main Claude ne 2 cheat sheets khud likhi, saare checks aur 88 scenarios ka render test chalaya, final publish kiya</td><td>Koi agent nahi</td><td class="num">88 + 12</td><td>Review ke liye aapne "N" chuna</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="mcp">
+    <p class="eyebrow">MCP servers</p>
+    <h2>8 connected, sirf 2 kaam aaye</h2>
+    <p>MCP server ek bahar ka connector hai jo Claude ko naye tools deta hai. Agents chalana, files likhna aur page publish karna MCP nahi tha; wo Claude ke built-in tools the.</p>
+    <div class="tbl">
+      <table>
+        <thead><tr><th>Server</th><th>Kya deta hai</th><th>Is project mein</th></tr></thead>
+        <tbody>
+          <tr><td><code>claude-code-remote</code></td><td>Scheduled tasks, GitHub repos</td><td class="used">send_later ×2 (limit reset ke baad jagane ke liye), list_triggers ×1</td></tr>
+          <tr><td><code>claude_ai</code></td><td>Current time, location, image search, research</td><td class="used">current_time ×1</td></tr>
+          <tr><td><code>Claude_Docs</code></td><td>Docs banana aur edit karna</td><td>Use nahi hua</td></tr>
+          <tr><td><code>widgets</code></td><td>Chat cards: chart, quiz, recipe, weather</td><td>Use nahi hua</td></tr>
+          <tr><td><code>claude-device</code></td><td>Calendar, alarm, timer</td><td>Use nahi hua</td></tr>
+          <tr><td><code>remote-devices</code></td><td>Aapke computer se link: files, shell, browser</td><td>Link hua, par use nahi hua</td></tr>
+          <tr><td><code>claude-in-chrome</code></td><td>Aapka Chrome browser chalana</td><td>Use nahi hua</td></tr>
+          <tr><td><code>visualize</code></td><td>Chat mein inline visuals</td><td>Use nahi hua</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="tokens">
+    <p class="eyebrow">Usage</p>
+    <h2>Token kahan gaye</h2>
+    <div class="cols">
+      <div>
+        <h3>Kyun mehenga pada</h3>
+        <ul class="pts">
+          <li>Jo agent round poora hua, usme 1.75 se 2.9 lakh tokens lage. Ye number agents ki apni report se hai.</li>
+          <li>Kul 92 rounds chale, 37 start aur 55 resume. Kai rounds limit pe beech mein kat gaye, aur unka adhura likha scenario bekaar gaya.</li>
+          <li>Agent har step pe apna ab tak ka poora context dobara padhta hai, isliye lamba kaam har step pe aur mehenga hota jaata hai.</li>
+          <li>Main Claude ka context bhi har step ke saath bada hua, aur har agent notification pe use dobara padhna padta tha.</li>
+          <li>Wave 1 ke agents ne web research kiya. Bade web pages unke context mein aaye aur har step pe dobara padhe gaye.</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Agli baar sasta kaise</h3>
+        <ul class="pts">
+          <li>Pehle 5-10 scenarios ka pilot, phir aapki haan ke baad scale.</li>
+          <li>17 nahi, 2-4 agents ek saath, taaki limit lagne pe kam kaam bekaar jaaye.</li>
+          <li>Web research sirf un facts ke liye jo sach mein shaky hain.</li>
+          <li>Har agent ko chhota, self-contained assignment. Wave 2 mein ye kaam aaya.</li>
+          <li>Kaam shuru karne se pehle token cost ka andaza aapko batana.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="app">
+    <p class="eyebrow">Final app</p>
+    <h2>Outage Pathshala ke andar kya hai</h2>
+    <ul class="pts">
+      <li>Ek hi HTML file (2.1 MB). Saare 88 scenarios aur 12 cheat sheets JSON ke roop mein usi file mein hain, koi server nahi.</li>
+      <li>Plain JavaScript, koi framework nahi. Code highlighting ke liye Prism (cdnjs se) aur fonts Google Fonts se aate hain.</li>
+      <li>5 views: Scenarios (search, filters, failure map), Mock Interview (timer aur self-rating), Quiz, Cheat Sheet aur Guide.</li>
+      <li>Har scenario ke 9 hisse: incident, timeline, root cause, debug commands, fixes, Spring Boot code, monitoring, interview Q&amp;A aur MCQs.</li>
+      <li>"Padh liya", mock ratings aur quiz ka best score sirf aapke browser ke localStorage mein save hote hain.</li>
+    </ul>
+  </section>
+</main>
+
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body></html>

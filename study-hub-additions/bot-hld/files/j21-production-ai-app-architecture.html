@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Production AI App — Architecture · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">Ready file · java21-spring-boot-projects · source: repo java21-spring-boot-projects (bot not identified)</p>
+<h1>Production AI App — Architecture</h1>
+<p class="meta">Converted from Markdown (GitHub repo file (thoravenger/java21-spring-boot-projects)), Dec 2026. Text unchanged.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><article class="md-body"><h1 id="architecture">Architecture</h1>
+<p>This service implements an agentic RAG pipeline on Spring AI. The main entry point is
+<code>RagPipelineService.answer(...)</code>, which runs the following stages, each wrapped in a Micrometer
+observation (<code>Tracer</code>) so it appears as a span/timer:</p>
+<ol>
+<li><strong>Input guard</strong> (<code>InputGuard</code>) — length limits + prompt-injection/jailbreak heuristics. Hard-blocks
+become HTTP 422 via <code>GlobalExceptionHandler</code>.</li>
+<li><strong>Semantic cache</strong> (<code>SemanticCacheService</code>) — embeds the question and looks for the nearest prior
+question in a dedicated pgvector table (<code>semantic_cache</code>). A hit above <code>app.cache.similarity-threshold</code>
+(within TTL) short-circuits the whole pipeline.</li>
+<li><strong>Adaptive routing</strong> (<code>AdaptiveRouter</code> via <code>QueryRouterService</code>) — structured-output classification into
+<code>FACTUAL / CODE / WEB / CONVERSATIONAL</code>, a retrieval source, and a <code>needsDecomposition</code> flag.
+Conversational turns skip retrieval entirely.</li>
+<li><strong>Query rewrite</strong> (<code>QueryRewriterService</code>) — rewrites the (possibly elliptical) question into a
+self-contained query using conversation history. Used both for retrieval and as the cache key.</li>
+<li><strong>Decomposition</strong> (<code>QueryDecomposer</code>) — splits compound questions into sub-queries when flagged.</li>
+<li><strong>Hybrid retrieval</strong> (<code>HybridRetriever</code>, a <code>DocumentRetriever</code>) — dense vector search (PgVector) +
+lexical full-text search (<code>to_tsvector</code>/<code>websearch_to_tsquery</code>) fused with Reciprocal Rank Fusion.
+Runs per sub-query; results are de-duplicated by document id.</li>
+<li><strong>Content guard</strong> (<code>ContentFilter</code>) — strips embedded instructions / secrets from retrieved chunks
+(defence against indirect prompt injection).</li>
+<li><strong>Reranking</strong> (<code>RerankingPostProcessor</code>, a <code>DocumentPostProcessor</code>) — trims candidates to
+<code>app.retrieval.final-k</code>. LLM listwise reranker by default; swap for a cross-encoder.</li>
+<li><strong>Corrective grading</strong> (<code>DocumentGrader</code>) — grades each survivor for relevance; irrelevant chunks are
+dropped. If grading removes everything, the pipeline falls back to the reranked set and lets the
+model&#39;s tools cover the gap.</li>
+<li><strong>Generation</strong> — the primary <code>ChatClient</code> (answer system prompt + <code>MessageChatMemoryAdvisor</code> + tools)
+answers with the retrieved context injected via the per-call <strong>system</strong> message, so persistent memory
+only ever stores the clean question/answer turn. Tools (<code>vector/web/code search</code>) enable agentic
+fallback when context is thin.</li>
+<li><strong>Output guard</strong> (<code>OutputFilter</code>) — PII redaction on the final answer.</li>
+<li><strong>Accounting</strong> — <code>CostTracker</code> prices the <code>Usage</code> block; the answer is written back to the cache.</li>
+</ol>
+<h2 id="modular-rag-mapping">Modular RAG mapping</h2>
+<p>Spring AI&#39;s modular RAG packages map cleanly onto the Python components:</p>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Concept</th>
+<th>Spring AI type</th>
+<th>Here</th>
+</tr>
+</thead><tbody><tr>
+<td>Query rewrite</td>
+<td><code>RewriteQueryTransformer</code></td>
+<td><code>QueryRewriterService</code></td>
+</tr>
+<tr>
+<td>Query expansion</td>
+<td><code>MultiQueryExpander</code></td>
+<td><code>QueryDecomposer</code> (semantic split)</td>
+</tr>
+<tr>
+<td>Retrieval</td>
+<td><code>DocumentRetriever</code> / <code>VectorStoreDocumentRetriever</code></td>
+<td><code>HybridRetriever</code></td>
+</tr>
+<tr>
+<td>Join</td>
+<td><code>ConcatenationDocumentJoiner</code></td>
+<td>pipeline de-dup + <code>documentJoiner</code></td>
+</tr>
+<tr>
+<td>Post-retrieval</td>
+<td><code>DocumentPostProcessor</code></td>
+<td><code>RerankingPostProcessor</code></td>
+</tr>
+<tr>
+<td>Augmentation</td>
+<td><code>ContextualQueryAugmenter</code></td>
+<td>per-call system message</td>
+</tr>
+<tr>
+<td>Orchestrator</td>
+<td><code>RetrievalAugmentationAdvisor</code></td>
+<td><code>RagConfig</code> (idiomatic alternative)</td>
+</tr>
+</tbody></table></div>
+<h2 id="idiomatic-one-shot-alternative">Idiomatic one-shot alternative</h2>
+<p><code>HybridRetriever</code> and <code>RerankingPostProcessor</code> implement the framework interfaces, so they drop straight
+into a <code>RetrievalAugmentationAdvisor</code>. <code>RagConfig</code> exposes one:</p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-java">RetrievalAugmentationAdvisor.builder()
+    .queryTransformers(RewriteQueryTransformer.builder()
+        .chatClientBuilder(chatClientBuilder.build().mutate()).build())
+    .queryExpander(MultiQueryExpander.builder()
+        .chatClientBuilder(chatClientBuilder.build().mutate())
+        .includeOriginal(true).numberOfQueries(2).build())
+    .documentRetriever(hybridRetriever)
+    .documentJoiner(new ConcatenationDocumentJoiner())
+    .documentPostProcessors(List.of(reranker))
+    .queryAugmenter(ContextualQueryAugmenter.builder().allowEmptyContext(true).build())
+    .build();
+
+String answer = chatClient.prompt().advisors(ragAdvisor).user(question).call().content();</code></pre></div>
+<p>Use this for a simpler <code>/api/chat/simple</code>-style path. The main pipeline orchestrates the components
+manually because it needs the intermediate documents for <strong>citations</strong> and <strong>CRAG grading</strong>, and needs to
+<strong>route</strong> (skip retrieval) before any retrieval happens — all of which the advisor hides.</p>
+</article></div></div>
+<footer><div class="wrap"><p><a href="../index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring System Design Lab 05 — Caching · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">Ready file · Spring System Design Lab · source: repo spring-system-design-lab (bot not identified)</p>
+<h1>Spring System Design Lab 05 — Caching</h1>
+<p class="meta">Converted from Markdown (GitHub repo file (thoravenger/spring-system-design-lab, docs/05-caching.md)), Dec 2026. Text unchanged.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>On this page</strong><ol><li><a href="#1-why-and-where">1. Why and where</a></li><li><a href="#2-spring-s-cache-abstraction">2. Spring&#39;s cache abstraction</a></li><li><a href="#3-configuration-in-this-project-cacheconfig">3. Configuration in this project (CacheConfig)</a></li><li><a href="#4-two-level-cache-mechanics-twolevelcache">4. Two-level cache mechanics (TwoLevelCache)</a></li><li><a href="#5-failure-modes-and-their-cures">5. Failure modes and their cures</a></li><li><a href="#6-cache-aside-vs-write-through-vs-write-behind">6. Cache-aside vs write-through vs write-behind</a></li><li><a href="#7-http-caching-complements-server-side-caches">7. HTTP caching (complements server-side caches)</a></li></ol></nav><article class="md-body"><h1 id="05-caching">05 - Caching</h1>
+<h2 id="1-why-and-where">1. Why and where</h2>
+<p>A cache trades <strong>freshness</strong> for <strong>latency and load</strong>. Cache what is read often, changes rarely,
+and tolerates bounded staleness: product details, FX rates (60 s), configuration. Never cache
+balances or anything a business rule decides on - read those from the database in the transaction.</p>
+<p>Layers in a typical system: browser/CDN (HTTP caching, <code>ETag</code>) -&gt; API gateway -&gt; <strong>application
+cache (this project)</strong> -&gt; database buffer pool.</p>
+<h2 id="2-spring-s-cache-abstraction">2. Spring&#39;s cache abstraction</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Annotation</th>
+<th>Behaviour</th>
+<th>Example</th>
+</tr>
+</thead><tbody><tr>
+<td><code>@Cacheable(key = &quot;#id&quot;, sync = true)</code></td>
+<td>return cached value or load + store (cache-aside, read-through)</td>
+<td><code>ProductService.get</code></td>
+</tr>
+<tr>
+<td><code>@CachePut</code></td>
+<td>always execute, store the result (write-through)</td>
+<td><code>ProductService.update</code></td>
+</tr>
+<tr>
+<td><code>@CacheEvict</code></td>
+<td>remove entries (<code>allEntries = true</code> for all)</td>
+<td><code>ProductService.delete</code></td>
+</tr>
+<tr>
+<td><code>@Caching</code></td>
+<td>combine several operations</td>
+<td>update = put PRODUCTS + evict PRODUCT_DETAILS</td>
+</tr>
+</tbody></table></div>
+<ul>
+<li>Keys are SpEL (<code>#base + &#39;:&#39; + #quote</code> in <code>FxRateService</code>) or a custom <code>KeyGenerator</code> bean
+(<code>searchKeyGenerator</code>).</li>
+<li><code>unless = &quot;#result == null&quot;</code> / <code>condition = ...</code> control what is cached.</li>
+<li>Like <code>@Transactional</code>, caching works through a <strong>proxy</strong>: self-invocation bypasses it, and the
+cached object should be <strong>immutable</strong> (records) - callers share the same instance with L1.</li>
+</ul>
+<h2 id="3-configuration-in-this-project-cacheconfig">3. Configuration in this project (<code>CacheConfig</code>)</h2>
+<ul>
+<li>Each module declares its caches as <code>CacheSpec</code> beans (name, TTL, max entries, value type):
+<code>CommerceCacheConfig</code>, <code>FxClientConfig</code>. The platform turns them into caches - modules own
+their caching policy, the platform owns the mechanism.</li>
+<li><strong>Default (no Redis)</strong>: <code>CaffeineCacheManager</code> with one Caffeine cache per spec (size-bounded,
+TTL, W-TinyLFU eviction).</li>
+<li><strong>Profile <code>redis</code></strong>: <code>TwoLevelCacheManager</code> = Caffeine <strong>L1</strong> (per instance, nanoseconds) +
+Redis <strong>L2</strong> (shared, ~1 ms network) + pub/sub <strong>invalidation bus</strong>.</li>
+<li>Both managers are wrapped in <code>TransactionAwareCacheManagerProxy</code>: puts/evicts happen <strong>after
+commit</strong>, so a rolled-back update never leaves a cached value that the database does not have.</li>
+<li><code>LoggingCacheErrorHandler</code>: if Redis is down, cache errors are logged and the method still runs
+(the cache is an optimisation, not a dependency).</li>
+</ul>
+<h2 id="4-two-level-cache-mechanics-twolevelcache">4. Two-level cache mechanics (<code>TwoLevelCache</code>)</h2>
+<div class="cv-diagram"><pre class="mermaid">sequenceDiagram
+    participant A as Instance A
+    participant R as Redis (L2 + pub/sub)
+    participant B as Instance B
+    A-&gt;&gt;A: get(42): L1 miss
+    A-&gt;&gt;R: L2 get(42): miss
+    A-&gt;&gt;A: load from DB, put L1
+    A-&gt;&gt;R: put L2, PUBLISH invalidate(products, 42)
+    R--&gt;&gt;B: invalidate(products, 42)
+    B-&gt;&gt;B: evict L1(42) (next read comes from L2)</pre></div>
+<p>Why L1 at all? Hot keys are served without a network hop; Redis load drops. The price: a short
+window where an instance may serve its stale L1 copy until the invalidation message arrives
+(milliseconds). Bound it further with a short L1 TTL.</p>
+<h2 id="5-failure-modes-and-their-cures">5. Failure modes and their cures</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Problem</th>
+<th>Description</th>
+<th>Cure</th>
+</tr>
+</thead><tbody><tr>
+<td>Stampede / dogpile</td>
+<td>a hot key expires, 1000 requests reload it at once</td>
+<td><code>sync = true</code> (single flight per instance), probabilistic early refresh, request coalescing</td>
+</tr>
+<tr>
+<td>Penetration</td>
+<td>requests for ids that do not exist always miss</td>
+<td>cache negative results briefly, Bloom filter (<code>concepts.hld.BloomFilter</code>)</td>
+</tr>
+<tr>
+<td>Avalanche</td>
+<td>many keys expire at the same time</td>
+<td>TTL jitter, warm-up, staggered TTLs</td>
+</tr>
+<tr>
+<td>Stale data after rollback</td>
+<td>value cached before the transaction failed</td>
+<td><code>TransactionAwareCacheManagerProxy</code></td>
+</tr>
+<tr>
+<td>Inconsistent instances</td>
+<td>L1 copies diverge</td>
+<td>invalidation bus, short L1 TTL</td>
+</tr>
+<tr>
+<td>Unbounded memory</td>
+<td>cache grows forever</td>
+<td>always set <code>maximumSize</code> (Caffeine) and TTLs</td>
+</tr>
+<tr>
+<td>Serialisation surprises</td>
+<td>class changes break cached JSON</td>
+<td>versioned cache names, JSON with type info only where needed (<code>JsonRedisSerializer</code>)</td>
+</tr>
+</tbody></table></div>
+<h2 id="6-cache-aside-vs-write-through-vs-write-behind">6. Cache-aside vs write-through vs write-behind</h2>
+<ul>
+<li><strong>Cache-aside</strong> (default here): the application reads cache, then DB on miss; writes go to DB
+then evict/put. Simple, resilient to cache failures.</li>
+<li><strong>Write-through</strong>: every write updates DB and cache synchronously (<code>@CachePut</code>).</li>
+<li><strong>Write-behind</strong>: write to cache, flush to DB asynchronously - fast but risks data loss; rarely
+appropriate for business data.</li>
+</ul>
+<h2 id="7-http-caching-complements-server-side-caches">7. HTTP caching (complements server-side caches)</h2>
+<p><code>ETag</code> on products (the entity version) enables conditional requests: <code>If-None-Match</code> for reads
+(304 Not Modified) and <code>If-Match</code> for safe updates (412 Precondition Failed on conflicts).</p>
+</article></div></div>
+<footer><div class="wrap"><p><a href="../index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+<script src="../assets/mermaid.min.js"></script>
+<script>if(window.mermaid){mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"neutral"});mermaid.run({querySelector:"pre.mermaid"}).catch(function(e){console.warn(e)});}</script>
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring System Design Lab 02 — LLD &amp; design patterns · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">Ready file · Spring System Design Lab · source: repo spring-system-design-lab (bot not identified)</p>
+<h1>Spring System Design Lab 02 — LLD &amp; design patterns</h1>
+<p class="meta">Converted from Markdown (GitHub repo file (thoravenger/spring-system-design-lab, docs/02-lld-design-patterns.md)), Dec 2026. Text unchanged.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>On this page</strong><ol><li><a href="#1-solid-in-this-code-base">1. SOLID in this code base</a></li><li><a href="#2-creational-patterns">2. Creational patterns</a></li><li><a href="#3-structural-patterns">3. Structural patterns</a></li><li><a href="#4-behavioural-patterns">4. Behavioural patterns</a></li><li><a href="#5-domain-driven-design-building-blocks">5. Domain-driven design building blocks</a></li><li><a href="#6-ports-and-adapters-hexagonal-where-it-pays-off">6. Ports and adapters (hexagonal) where it pays off</a></li><li><a href="#7-pattern-pitfalls-seen-in-real-projects">7. Pattern pitfalls seen in real projects</a></li></ol></nav><article class="md-body"><h1 id="02-low-level-design-solid-and-design-patterns">02 - Low-level design: SOLID and design patterns</h1>
+<p>Patterns are only useful as a shared vocabulary for <strong>forces</strong> (what varies, what must stay
+stable). Each entry below says which force the pattern resolves and where to find it.</p>
+<h2 id="1-solid-in-this-code-base">1. SOLID in this code base</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Principle</th>
+<th>Meaning</th>
+<th>Example</th>
+</tr>
+</thead><tbody><tr>
+<td><strong>S</strong>ingle responsibility</td>
+<td>one reason to change</td>
+<td><code>TransferService</code> orchestrates (idempotency, FX, no tx); <code>TransferExecutor</code> owns the locking transaction; <code>LedgerService</code> owns double entry</td>
+</tr>
+<tr>
+<td><strong>O</strong>pen/closed</td>
+<td>extend by adding classes, not editing</td>
+<td>new discount = new <code>DiscountPolicy</code> bean; new insight domain = new <code>InsightWorker</code> bean</td>
+</tr>
+<tr>
+<td><strong>L</strong>iskov substitution</td>
+<td>subtypes keep the contract</td>
+<td><code>SavingsAccount</code> / <code>CurrentAccount</code> only change <code>withdrawableAmount()</code>; <code>Account.debit()</code> is <code>final</code></td>
+</tr>
+<tr>
+<td><strong>I</strong>nterface segregation</td>
+<td>small, focused interfaces</td>
+<td><code>RateLimiter</code> (1 method), <code>DistributedLock</code>, <code>EventPublisher</code>, <code>AgentSelector</code></td>
+</tr>
+<tr>
+<td><strong>D</strong>ependency inversion</td>
+<td>depend on abstractions you own</td>
+<td><code>TicketService</code> depends on the <code>AgentSelector</code> port defined in its own package, implemented by <code>AssignmentService</code></td>
+</tr>
+</tbody></table></div>
+<h2 id="2-creational-patterns">2. Creational patterns</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Pattern</th>
+<th>Force</th>
+<th>Where</th>
+</tr>
+</thead><tbody><tr>
+<td><strong>Static factory</strong></td>
+<td>named construction, validation, caching</td>
+<td><code>Money.of</code>, <code>Product.create</code>, <code>TicketState.of</code>, <code>ProblemDetails.of</code>, <code>TokenBucketRateLimiter.withClock</code></td>
+</tr>
+<tr>
+<td><strong>Builder</strong></td>
+<td>many optional parameters, immutable result</td>
+<td><code>ChatClient.builder</code>, <code>TopicBuilder</code>, <code>ResponseEntity</code>, <code>SearchRequest.builder</code>, <code>ThreadPoolTaskExecutorBuilder</code></td>
+</tr>
+<tr>
+<td><strong>Factory / registry</strong></td>
+<td>choose an implementation at runtime by key</td>
+<td><code>PaymentGatewayRegistry</code> (<code>EnumMap&lt;PaymentMethod, PaymentGateway&gt;</code>), <code>AssignmentService</code> (<code>Map&lt;String, AssignmentStrategy&gt;</code> keyed by bean name)</td>
+</tr>
+<tr>
+<td><strong>FactoryBean</strong></td>
+<td>complex construction inside the container</td>
+<td><code>SecureTokenGeneratorFactoryBean</code></td>
+</tr>
+<tr>
+<td><strong>Singleton</strong></td>
+<td>one shared instance</td>
+<td>every Spring bean (container-managed, NOT the GoF static singleton, which is hard to test)</td>
+</tr>
+<tr>
+<td><strong>Prototype</strong></td>
+<td>new instance per use</td>
+<td><code>PrototypeTask</code> (<code>@Scope(&quot;prototype&quot;)</code>)</td>
+</tr>
+</tbody></table></div>
+<h2 id="3-structural-patterns">3. Structural patterns</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Pattern</th>
+<th>Force</th>
+<th>Where</th>
+</tr>
+</thead><tbody><tr>
+<td><strong>Adapter</strong></td>
+<td>reuse an incompatible interface</td>
+<td><code>WalletPaymentGatewayAdapter</code> wraps <code>LegacyWalletClient</code> (amounts in minor units, boolean result) behind <code>PaymentGateway</code></td>
+</tr>
+<tr>
+<td><strong>Decorator</strong></td>
+<td>add behaviour without changing the class</td>
+<td><code>TransactionAwareCacheManagerProxy</code> (cache writes only after commit), <code>contextPropagatingTaskDecorator</code> (MDC + SecurityContext to async threads), <code>SimpleLoggerAdvisor</code> around LLM calls</td>
+</tr>
+<tr>
+<td><strong>Composite</strong></td>
+<td>treat a group like one</td>
+<td><code>TwoLevelCache</code> = L1 Caffeine + L2 Redis behind one <code>Cache</code> interface</td>
+</tr>
+<tr>
+<td><strong>Proxy</strong></td>
+<td>intercept calls</td>
+<td>every Spring AOP proxy (<code>@Transactional</code>, <code>@Cacheable</code>, <code>@Async</code>, <code>@PreAuthorize</code>, <code>@Retryable</code>), scoped proxy of <code>RequestInfo</code>, Hibernate lazy proxies</td>
+</tr>
+<tr>
+<td><strong>Facade</strong></td>
+<td>simple entry to a subsystem</td>
+<td><code>OrderApplicationService</code>, <code>TransferService</code>, <code>KnowledgeBaseService</code></td>
+</tr>
+<tr>
+<td><strong>Value object</strong></td>
+<td>identity by value, immutability</td>
+<td><code>Money</code>, <code>Address</code>, all DTO records</td>
+</tr>
+</tbody></table></div>
+<h2 id="4-behavioural-patterns">4. Behavioural patterns</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Pattern</th>
+<th>Force</th>
+<th>Where</th>
+</tr>
+</thead><tbody><tr>
+<td><strong>Strategy</strong></td>
+<td>interchangeable algorithms</td>
+<td><code>DiscountPolicy</code> (bulk, cart value, festive), <code>PaymentGateway</code> (card, UPI, wallet), <code>AssignmentStrategy</code> (round-robin, least-loaded, skill-based), LLM providers behind <code>LlmRouter</code></td>
+</tr>
+<tr>
+<td><strong>Template method</strong></td>
+<td>fixed skeleton, variable steps</td>
+<td><code>SimulatedPaymentGateway.charge()</code> (validate -&gt; simulate latency -&gt; decide -&gt; result) with subclass hooks; <code>Account.debit()</code> with <code>withdrawableAmount()</code> hook</td>
+</tr>
+<tr>
+<td><strong>State</strong></td>
+<td>behaviour depends on state; illegal transitions impossible</td>
+<td><code>TicketState</code> (sealed interface + records: each state only implements its legal actions); <code>OrderStatus</code> (transition table in an <code>EnumMap</code>)</td>
+</tr>
+<tr>
+<td><strong>Chain of responsibility</strong></td>
+<td>several handlers, each may act</td>
+<td>order validators (<code>OrderValidator</code> list ordered by <code>@Order</code>, each can veto); SLA escalation (<code>EscalationHandler.linkWith(...)</code>, each handles or passes on)</td>
+</tr>
+<tr>
+<td><strong>Observer</strong></td>
+<td>decouple producers from consumers</td>
+<td>Spring application events, <code>@TransactionalEventListener</code>, Kafka consumers</td>
+</tr>
+<tr>
+<td><strong>Command</strong></td>
+<td>requests as objects</td>
+<td><code>PlaceOrderCommand</code>, <code>TransferCommand</code> (validated input, logged, replayable)</td>
+</tr>
+<tr>
+<td><strong>Specification</strong></td>
+<td>composable query predicates</td>
+<td><code>ProductSpecifications</code>, <code>TicketSpecifications</code> (JPA Criteria, type-safe with the static metamodel <code>Product_</code>)</td>
+</tr>
+<tr>
+<td><strong>Pipeline</strong></td>
+<td>fixed sequence of processing steps</td>
+<td><code>LlmAnalysisPipeline</code> (render -&gt; call -&gt; parse -&gt; validate -&gt; self-correct -&gt; fallback)</td>
+</tr>
+<tr>
+<td><strong>Saga (orchestrated)</strong></td>
+<td>multi-step business transaction without 2PC</td>
+<td><code>PlaceOrderSaga</code> with compensation in <code>OrderCompletionStep</code></td>
+</tr>
+</tbody></table></div>
+<h2 id="5-domain-driven-design-building-blocks">5. Domain-driven design building blocks</h2>
+<ul>
+<li><strong>Aggregate</strong>: <code>Order</code> (root) + <code>OrderLine</code>; lines change only through the root
+(<code>getLines()</code> returns an unmodifiable copy). Invariants (status transitions, totals) live in the
+root, not in services (&quot;rich domain model&quot; vs &quot;anemic model&quot;).</li>
+<li><strong>Domain events</strong>: <code>OrderEvent</code> (sealed records) registered by the aggregate and published by
+Spring Data on <code>save()</code> (<code>@DomainEvents</code> / <code>@AfterDomainEventPublication</code>).</li>
+<li><strong>Repository</strong>: one per aggregate root, never per child entity.</li>
+<li><strong>Reference by id across aggregates/modules</strong>: <code>OrderLine.productId</code>, <code>Transfer.fromAccountId</code>.</li>
+<li><strong>Bounded context</strong>: commerce, banking, helpdesk each with its own language (a &quot;customer&quot; in
+banking is an account owner, in helpdesk a ticket requester).</li>
+</ul>
+<h2 id="6-ports-and-adapters-hexagonal-where-it-pays-off">6. Ports and adapters (hexagonal) where it pays off</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Port (interface)</th>
+<th>Adapters</th>
+<th>Selection</th>
+</tr>
+</thead><tbody><tr>
+<td><code>EventPublisher</code></td>
+<td><code>LoggingEventPublisher</code>, <code>KafkaEventPublisher</code></td>
+<td><code>app.messaging.kafka.enabled</code></td>
+</tr>
+<tr>
+<td><code>RateLimiter</code></td>
+<td><code>TokenBucketRateLimiter</code> (in-memory), <code>RedisTokenBucketRateLimiter</code> (Lua)</td>
+<td><code>app.cache.redis.enabled</code> + <code>@Primary</code></td>
+</tr>
+<tr>
+<td><code>DistributedLock</code></td>
+<td><code>JdbcLeaseLock</code></td>
+<td>(ShedLock/Redis/ZooKeeper would be other adapters)</td>
+</tr>
+<tr>
+<td><code>AgentSelector</code></td>
+<td><code>AssignmentService</code></td>
+<td>single implementation, exists to invert a dependency</td>
+</tr>
+<tr>
+<td><code>ChatModel</code> (Spring AI)</td>
+<td>OpenAI, Anthropic, Ollama, <code>FakeChatModel</code></td>
+<td><code>app.ai.providers.*.enabled</code></td>
+</tr>
+</tbody></table></div>
+<p>Not everything gets a port: an interface with exactly one implementation and no test seam is
+ceremony. Ports appear where there are several implementations or where they break a dependency
+cycle.</p>
+<h2 id="7-pattern-pitfalls-seen-in-real-projects">7. Pattern pitfalls seen in real projects</h2>
+<ul>
+<li><strong>Strategy explosion</strong>: a strategy per <code>if</code>. Use one when the variants are real business
+variants (payment providers), not for two-line branches.</li>
+<li><strong>Template method vs composition</strong>: inheritance couples subclasses to the base class; prefer
+composition (<code>LlmAnalysisPipeline</code> takes lambdas) unless the skeleton is truly fixed.</li>
+<li><strong>Anemic domain model</strong>: services full of <code>if (order.getStatus() == ...)</code>; move the rule into
+the entity (<code>Order.markPaid()</code> checks the transition).</li>
+<li><strong>Event soup</strong>: everything as events makes flows untraceable. Use events across module
+boundaries, direct calls inside a module.</li>
+</ul>
+</article></div></div>
+<footer><div class="wrap"><p><a href="../index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

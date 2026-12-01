@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring System Design Lab 10 — Testing · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">Ready file · Spring System Design Lab · source: repo spring-system-design-lab (bot not identified)</p>
+<h1>Spring System Design Lab 10 — Testing</h1>
+<p class="meta">Converted from Markdown (GitHub repo file (thoravenger/spring-system-design-lab, docs/10-testing.md)), Dec 2026. Text unchanged.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>On this page</strong><ol><li><a href="#1-the-pyramid-in-this-project">1. The pyramid in this project</a></li><li><a href="#2-techniques-worth-copying">2. Techniques worth copying</a></li><li><a href="#3-testcontainers-with-serviceconnection">3. Testcontainers with @ServiceConnection</a></li><li><a href="#4-what-not-to-test">4. What not to test</a></li></ol></nav><article class="md-body"><h1 id="10-testing-strategy">10 - Testing strategy</h1>
+<h2 id="1-the-pyramid-in-this-project">1. The pyramid in this project</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>Level</th>
+<th>Tool</th>
+<th>Speed</th>
+<th>Examples</th>
+</tr>
+</thead><tbody><tr>
+<td>Unit</td>
+<td>JUnit 5 + AssertJ, plain <code>new</code></td>
+<td>ms</td>
+<td><code>MoneyTest</code>, <code>PricingEngineTest</code>, <code>TicketStateTest</code>, <code>ConsistentHashRingTest</code>, <code>TokenBucketRateLimiterTest</code>, <code>ReportGroundingCheckerTest</code></td>
+</tr>
+<tr>
+<td>Architecture</td>
+<td>ArchUnit</td>
+<td>~1 s</td>
+<td><code>ArchitectureTest</code> (module rules, no cycles, no field injection)</td>
+</tr>
+<tr>
+<td>Auto-configuration</td>
+<td><code>ApplicationContextRunner</code></td>
+<td>~100 ms each</td>
+<td><code>FeatureFlagsAutoConfigurationTest</code>, <code>AiProviderConditionsTest</code></td>
+</tr>
+<tr>
+<td>Web slice</td>
+<td><code>@WebMvcTest</code> + <code>MockMvcTester</code> + <code>@MockitoBean</code></td>
+<td>~1-2 s</td>
+<td><code>ProductControllerTest</code></td>
+</tr>
+<tr>
+<td>JPA slice</td>
+<td><code>@DataJpaTest</code> (embedded DB + Flyway)</td>
+<td>~2 s</td>
+<td><code>ProductRepositoryTest</code></td>
+</tr>
+<tr>
+<td>Integration</td>
+<td><code>@SpringBootTest</code> + MockMvc (<code>@IntegrationTest</code>)</td>
+<td>context once, then fast</td>
+<td><code>OrderFlowIT</code>, <code>BankingIT</code>, <code>HelpdeskIT</code>, <code>AiApiIT</code>, <code>ConceptsIT</code>, <code>SecurityIT</code></td>
+</tr>
+<tr>
+<td>Infrastructure</td>
+<td>embedded Kafka, Testcontainers</td>
+<td>10-60 s</td>
+<td><code>KafkaOutboxIT</code>, <code>PostgresContainerIT</code></td>
+</tr>
+</tbody></table></div>
+<p><code>mvn test</code> runs <code>*Test</code> (Surefire); <code>mvn verify</code> adds <code>*IT</code> (Failsafe) and the JaCoCo report.</p>
+<h2 id="2-techniques-worth-copying">2. Techniques worth copying</h2>
+<ul>
+<li><strong>Constructor injection makes units testable</strong> without Spring: <code>new PricingEngine(List.of(...))</code>.</li>
+<li><strong>Inject time</strong>: a <code>Clock</code> bean everywhere and <code>TokenBucketRateLimiter.withClock(fakeNanos)</code> -
+no <code>Thread.sleep</code> in tests, no flakiness.</li>
+<li><strong>Fakes over mocks for complex collaborators</strong>: <code>FakeChatModel</code> is a real implementation of the
+interface; tests exercise the real pipeline.</li>
+<li><strong><code>@MockitoBean</code></strong> (Spring Framework 6.2) replaces Boot&#39;s deprecated <code>@MockBean</code>;
+<code>@MockitoSpyBean</code> replaces <code>@SpyBean</code>.</li>
+<li><strong><code>MockMvcTester</code></strong> (6.2): AssertJ-style MockMvc -
+<code>assertThat(mvc.get().uri(&quot;/x&quot;)).hasStatusOk().bodyJson().extractingPath(&quot;$.id&quot;).isEqualTo(1)</code>.</li>
+<li><strong>Security in tests</strong>: <code>@WithMockUser(roles = &quot;ADMIN&quot;)</code> for slices, <code>jwt()</code> request
+post-processor for integration tests (<code>TestUsers</code>), and one test with the real token flow
+(<code>SecurityIT</code>).</li>
+<li><strong>Context caching</strong>: every IT uses the same <code>@IntegrationTest</code> annotation, so Spring starts the
+application once for all of them. A different <code>@MockitoBean</code>, property or profile creates a new
+context (<code>KafkaOutboxIT</code> deliberately does).</li>
+<li><strong>Test data</strong>: the seeders provide realistic data; tests that need isolation create their own
+(unique usernames, <code>UUID</code> references) instead of cleaning tables between tests.</li>
+<li><strong>Executable specifications</strong>: <code>ConceptsIT</code> turns Spring rules into assertions (&quot;REQUIRES_NEW
+survives the outer rollback&quot;, &quot;self-invocation ignores @Transactional&quot;).</li>
+<li><strong>Concurrency tests</strong>: release all threads with a start gate (<code>CountDownLatch</code>) and assert
+invariants (money conserved, no lost updates) rather than timings.</li>
+</ul>
+<h2 id="3-testcontainers-with-serviceconnection">3. Testcontainers with <code>@ServiceConnection</code></h2>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-java">@Testcontainers(disabledWithoutDocker = true)
+@SpringBootTest
+class PostgresContainerIT {
+  @Container @ServiceConnection
+  static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(&quot;postgres:17-alpine&quot;);
+}</code></pre></div>
+<p>Boot derives <code>spring.datasource.*</code> from the container (no <code>@DynamicPropertySource</code>). For local
+development the same works at runtime: <code>spring-boot-docker-compose</code> starts <code>compose.yaml</code> and
+wires connections automatically (profile <code>docker</code>).</p>
+<h2 id="4-what-not-to-test">4. What not to test</h2>
+<p>Getters, framework behaviour (Spring Data&#39;s <code>save</code> works), exact LLM wording. Test <strong>your</strong>
+decisions: rules, mappings, queries, transaction boundaries, security rules, error contracts.</p>
+</article></div></div>
+<footer><div class="wrap"><p><a href="../index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring Boot GenAI — Interview cheat sheet · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">Ready file · java21-spring-boot-projects · source: repo java21-spring-boot-projects (bot not identified)</p>
+<h1>Spring Boot GenAI — Interview cheat sheet</h1>
+<p class="meta">Converted from Markdown (GitHub repo file (thoravenger/java21-spring-boot-projects)), Dec 2026. Text unchanged.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>On this page</strong><ol><li><a href="#bytebyteai-masterclass-may-june-2026">ByteByteAI Masterclass — May–June 2026</a></li><li><a href="#top-10-most-asked-spring-boot-questions">⚡ TOP 10 MOST ASKED SPRING BOOT QUESTIONS</a></li><li><a href="#genai-interview-questions">🤖 GENAI INTERVIEW QUESTIONS</a></li><li><a href="#annotations-quick-reference">📋 ANNOTATIONS QUICK REFERENCE</a></li><li><a href="#architecture-rules-for-interview-discussions">🏗️ ARCHITECTURE RULES (for interview discussions)</a></li><li><a href="#quick-run-guide">🚀 QUICK RUN GUIDE</a></li></ol></nav><article class="md-body"><h1 id="spring-boot-genai-interview-cheat-sheet">🎯 Spring Boot + GenAI Interview Cheat Sheet</h1>
+<h2 id="bytebyteai-masterclass-may-june-2026">ByteByteAI Masterclass — May–June 2026</h2>
+<hr>
+<h2 id="top-10-most-asked-spring-boot-questions">⚡ TOP 10 MOST ASKED SPRING BOOT QUESTIONS</h2>
+<h3 id="q1-what-does-springbootapplication-do">Q1: What does @SpringBootApplication do?</h3>
+<p>It combines 3 annotations:</p>
+<ul>
+<li><code>@SpringBootConfiguration</code> → marks as configuration class</li>
+<li><code>@EnableAutoConfiguration</code> → scans classpath, auto-wires beans (the &quot;magic&quot;)</li>
+<li><code>@ComponentScan</code> → discovers @Component, @Service, @Repository, @Controller</li>
+</ul>
+<p>Auto-configuration works via <code>AutoConfiguration.imports</code> files in each starter JAR.
+You can debug it with: <code>--debug</code> flag shows what auto-config ran and why.</p>
+<hr>
+<h3 id="q2-explain-transactional">Q2: Explain @Transactional</h3>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-java">@Transactional  // creates transaction → runs method → commits
+                // if RuntimeException → rolls back automatically
+public void transfer(Long fromId, Long toId, BigDecimal amount) {
+    // If this throws: BOTH operations roll back (atomicity)
+    accountRepo.debit(fromId, amount);
+    accountRepo.credit(toId, amount);
+}</code></pre></div>
+<p><strong>Key points:</strong></p>
+<ul>
+<li>Default propagation: <code>REQUIRED</code> (join existing or create new)</li>
+<li>Default rollback: <code>RuntimeException</code> only (not checked exceptions)</li>
+<li><code>readOnly = true</code>: hint to Hibernate — no dirty checking, faster</li>
+<li><strong>TRAP</strong>: Calling <code>@Transactional</code> method from SAME class → proxy bypassed!</li>
+</ul>
+<hr>
+<h3 id="q3-what-is-the-n-1-problem-and-how-to-fix-it">Q3: What is the N+1 problem and how to fix it?</h3>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-java">// PROBLEM — 1 query for users, N queries for their orders
+List&lt;User&gt; users = userRepo.findAll();  // SQL 1
+users.forEach(u -&gt; u.getOrders());      // SQL 2, 3, 4... N+1 total!
+
+// FIX 1 — JOIN FETCH
+@Query(&quot;SELECT u FROM User u JOIN FETCH u.orders&quot;)
+List&lt;User&gt; findAllWithOrders();  // 1 SQL with JOIN
+
+// FIX 2 — @EntityGraph
+@EntityGraph(attributePaths = &quot;orders&quot;)
+List&lt;User&gt; findAll();
+
+// FIX 3 — DTO projection (for read-only)
+@Query(&quot;SELECT new UserOrderDto(u.name, o.total) FROM User u JOIN u.orders o&quot;)
+List&lt;UserOrderDto&gt; findUserOrderSummaries();</code></pre></div>
+<hr>
+<h3 id="q4-jwt-vs-session-authentication">Q4: JWT vs Session authentication?</h3>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th></th>
+<th>JWT (Stateless)</th>
+<th>Session (Stateful)</th>
+</tr>
+</thead><tbody><tr>
+<td>Storage</td>
+<td>Client (localStorage/header)</td>
+<td>Server (memory/Redis)</td>
+</tr>
+<tr>
+<td>Scalability</td>
+<td>✅ Any server handles it</td>
+<td>❌ Need sticky sessions or Redis</td>
+</tr>
+<tr>
+<td>Invalidation</td>
+<td>❌ Hard (need blacklist)</td>
+<td>✅ Delete session</td>
+</tr>
+<tr>
+<td>Size</td>
+<td>Larger request (token in header)</td>
+<td>Smaller (just session ID cookie)</td>
+</tr>
+<tr>
+<td>Use when</td>
+<td>Microservices, APIs, mobile</td>
+<td>Traditional web apps</td>
+</tr>
+</tbody></table></div>
+<hr>
+<h3 id="q5-what-s-the-difference-between-component-service-repository-controller">Q5: What&#39;s the difference between @Component, @Service, @Repository, @Controller?</h3>
+<p>All are <code>@Component</code> aliases — functionally the same (Spring creates a bean).
+<strong>Semantic differences:</strong></p>
+<ul>
+<li><code>@Repository</code>: enables exception translation (SQLException → DataAccessException)</li>
+<li><code>@Service</code>: business logic marker (no extra features, but clear intent)</li>
+<li><code>@Controller</code>: detected by Spring MVC dispatcher, handles web requests</li>
+<li>Use the right one for documentation and AOP pointcut targeting!</li>
+</ul>
+<hr>
+<h3 id="q6-how-does-spring-s-aop-work">Q6: How does Spring&#39;s AOP work?</h3>
+<p>Spring AOP uses <strong>JDK Dynamic Proxies</strong> (for interfaces) or <strong>CGLIB proxies</strong> (for classes).</p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>Your code calls: userService.findById(42)
+        ↓
+Spring intercepts: UserServiceProxy.findById(42)
+        ↓
+Proxy runs: @Before advice → real method → @After advice</code></pre></div>
+<p><strong>TRAP</strong>: Self-invocation bypasses proxy!</p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-java">// @Cacheable ignored — same class, no proxy!
+public void method1() { this.method2(); }
+@Cacheable public void method2() { }
+
+// FIX: Inject self, or move to different bean
+@Autowired private UserService self;
+public void method1() { self.method2(); } // ✅ Goes through proxy</code></pre></div>
+<hr>
+<h3 id="q7-explain-spring-cache-cacheable-cacheput-cacheevict">Q7: Explain Spring Cache (@Cacheable, @CachePut, @CacheEvict)</h3>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-java">@Cacheable(value=&quot;users&quot;, key=&quot;#id&quot;)    // Check cache first, skip method on hit
+@CachePut(value=&quot;users&quot;, key=&quot;#id&quot;)     // Always run method, update cache
+@CacheEvict(value=&quot;users&quot;, key=&quot;#id&quot;)   // Delete from cache
+@CacheEvict(value=&quot;users&quot;, allEntries=true) // Clear entire cache</code></pre></div>
+<p><strong>Cache abstraction</strong>: Same annotations work with Caffeine, Redis, EhCache.
+Switch cache provider in application.yml — zero code change!</p>
+<hr>
+<h3 id="q8-async-pitfalls">Q8: @Async pitfalls</h3>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-java">// ❌ WRONG — @Async ignored (same class, no proxy)
+public void caller() { this.asyncMethod(); }
+@Async public void asyncMethod() { }
+
+// ❌ WRONG — @Async ignored (method not on Spring bean)
+new UserService().asyncMethod();
+
+// ✅ CORRECT — different bean, injected via @Autowired
+@Async(&quot;taskExecutor&quot;)
+public CompletableFuture&lt;Result&gt; asyncMethod() {
+    return CompletableFuture.completedFuture(doWork());
+}</code></pre></div>
+<p>Must have <code>@EnableAsync</code> on a config class!</p>
+<hr>
+<h3 id="q9-how-do-you-handle-exceptions-in-spring-boot">Q9: How do you handle exceptions in Spring Boot?</h3>
+<p><strong>3 approaches (best to worst):</strong></p>
+<ol>
+<li><code>@RestControllerAdvice</code> + <code>@ExceptionHandler</code> → <strong>Global, centralized, BEST</strong></li>
+<li><code>@ExceptionHandler</code> in a <code>@RestController</code> → only for that controller</li>
+<li><code>ResponseStatusException</code> → quick and dirty, mixes HTTP with business logic</li>
+</ol>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-java">@RestControllerAdvice
+public class GlobalExceptionHandler {
+    @ExceptionHandler(ResourceNotFoundException.class)
+    public ResponseEntity&lt;ApiResponse&lt;Void&gt;&gt; handle(ResourceNotFoundException ex) {
+        return ResponseEntity.status(404).body(ApiResponse.error(ex.getMessage()));
+    }
+}</code></pre></div>
+<hr>
+<h3 id="q10-what-s-the-order-of-spring-boot-startup">Q10: What&#39;s the order of Spring Boot startup?</h3>
+<ol>
+<li>JVM starts, <code>main()</code> called</li>
+<li><code>SpringApplication.run()</code> creates <code>ApplicationContext</code></li>
+<li>Property sources loaded (application.yml, env vars)</li>
+<li><code>@ComponentScan</code> finds all beans</li>
+<li>Auto-configuration runs</li>
+<li>Dependencies injected (constructor injection first)</li>
+<li><code>@PostConstruct</code> methods called</li>
+<li><code>ApplicationRunner</code>/<code>CommandLineRunner</code> beans called</li>
+<li>Embedded Tomcat starts, app ready</li>
+</ol>
+<hr>
+<h2 id="genai-interview-questions">🤖 GENAI INTERVIEW QUESTIONS</h2>
+<h3 id="q-what-is-rag-and-why-is-it-better-than-fine-tuning">Q: What is RAG and why is it better than fine-tuning?</h3>
+<p><strong>RAG</strong> (Retrieval-Augmented Generation):</p>
+<ul>
+<li>Retrieves relevant docs from vector store at inference time</li>
+<li>Inject into prompt as context</li>
+<li>LLM answers using retrieved info</li>
+<li><strong>Pros</strong>: Dynamic, updatable, no training cost, great for private data</li>
+<li><strong>Cons</strong>: Slower (retrieval step), only as good as retrieval quality</li>
+</ul>
+<p><strong>Fine-tuning</strong>:</p>
+<ul>
+<li>Updates model weights with domain data</li>
+<li>Baked into the model permanently</li>
+<li><strong>Pros</strong>: Faster inference, style/format adaptation, no retrieval step</li>
+<li><strong>Cons</strong>: Expensive, data goes stale, hard to update</li>
+</ul>
+<p><strong>When to use RAG</strong>: Large knowledge base, frequently updated data, private data
+<strong>When to fine-tune</strong>: Specific output format, tone/style, domain-specific language</p>
+<hr>
+<h3 id="q-explain-embeddings-and-vector-similarity">Q: Explain embeddings and vector similarity</h3>
+<p>Embeddings convert text to float arrays (vectors) that capture <strong>semantic meaning</strong>.</p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>&quot;King&quot;   → [0.23, -0.45, 0.87, ...] (1536 dimensions)
+&quot;Queen&quot;  → [0.21, -0.43, 0.85, ...] (similar direction!)
+&quot;Banana&quot; → [-0.82, 0.34, -0.12, ...]  (very different direction)</code></pre></div>
+<p><strong>Cosine similarity</strong> = angle between vectors:</p>
+<ul>
+<li>1.0 = same direction = same meaning</li>
+<li>0.0 = perpendicular = unrelated</li>
+<li>-1.0 = opposite = opposite meaning</li>
+</ul>
+<p>Used for: semantic search, clustering, classification, RAG retrieval.</p>
+<hr>
+<h3 id="q-what-is-temperature-in-llms">Q: What is temperature in LLMs?</h3>
+<p>Temperature scales logits before softmax:</p>
+<ul>
+<li><strong>0.0</strong>: Always picks highest probability token → deterministic, factual</li>
+<li><strong>0.7</strong>: Balanced — mostly correct, some variety</li>
+<li><strong>1.0+</strong>: Highly random → creative but may hallucinate</li>
+</ul>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-yaml"># Use for factual/code:
+temperature: 0.0
+
+# Use for writing/creative:
+temperature: 0.8</code></pre></div>
+<hr>
+<h3 id="q-what-is-mcp-model-context-protocol">Q: What is MCP (Model Context Protocol)?</h3>
+<p>Open standard by Anthropic for AI ↔ Tool communication:</p>
+<ul>
+<li><strong>MCP Host</strong>: AI app (Claude Desktop, your Spring app)</li>
+<li><strong>MCP Server</strong>: Exposes tools (read files, query DB, call APIs)</li>
+<li><strong>Protocol</strong>: JSON-RPC over stdio or SSE</li>
+</ul>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-java">// Spring AI MCP client usage
+mcp_servers: [{ type: &quot;url&quot;, url: &quot;https://mcp.example.com/sse&quot; }]</code></pre></div>
+<p><strong>vs REST API</strong>: MCP has standardized discovery, tool schemas, prompt templates.
+Any MCP-compliant AI can use any MCP server without custom integration.</p>
+<hr>
+<h3 id="q-explain-streaming-in-spring-ai">Q: Explain streaming in Spring AI</h3>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-java">// Flux&lt;String&gt; = reactive stream of token chunks
+public Flux&lt;String&gt; streamChat(String message) {
+    return chatClient.prompt()
+        .user(message)
+        .stream()        // Returns Flux instead of blocking String
+        .content();      // Each item = one token
+}
+
+// Controller: produces SSE (Server-Sent Events)
+@GetMapping(produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+public Flux&lt;String&gt; stream(@RequestParam String message) {
+    return aiService.streamChat(message);
+}</code></pre></div>
+<p>Frontend JavaScript:</p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-javascript">const source = new EventSource('/api/ai/stream?message=Hello');
+source.onmessage = (e) =&gt; appendText(e.data); // Real-time typing effect!</code></pre></div>
+<hr>
+<h2 id="annotations-quick-reference">📋 ANNOTATIONS QUICK REFERENCE</h2>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>WEB LAYER:
+  @RestController     = @Controller + @ResponseBody
+  @RequestMapping     = base URL for controller
+  @GetMapping         = HTTP GET handler
+  @PostMapping        = HTTP POST handler
+  @PatchMapping       = HTTP PATCH handler
+  @DeleteMapping      = HTTP DELETE handler
+  @PathVariable       = URL path parameter {id}
+  @RequestParam       = Query string ?key=value
+  @RequestBody        = Parse JSON body → DTO
+  @Valid              = Trigger bean validation on @RequestBody
+  @ResponseStatus     = Set HTTP status code
+
+VALIDATION:
+  @NotNull            = not null (but can be &quot;&quot;)
+  @NotBlank           = not null, not empty, not whitespace
+  @Email              = valid email format
+  @Size(min,max)      = string length or collection size
+  @Min, @Max          = numeric bounds
+  @Pattern(regexp)    = regex validation
+
+SECURITY:
+  @PreAuthorize       = method-level auth BEFORE execution
+  @PostAuthorize      = method-level auth AFTER (can see return value)
+  @AuthenticationPrincipal = inject current logged-in UserDetails
+
+CACHE:
+  @Cacheable          = return cached value, skip method on hit
+  @CachePut           = run method, update cache
+  @CacheEvict         = remove from cache
+
+JPA:
+  @Entity             = maps class to DB table
+  @Table              = customize table name/indexes
+  @Id                 = primary key
+  @GeneratedValue     = auto-generate ID
+  @Column             = customize column properties
+  @OneToMany          = 1-to-N relationship
+  @ManyToOne          = N-to-1 relationship
+  @JoinColumn         = FK column definition
+  @Transactional      = wrap in DB transaction
+  @Query              = custom JPQL or native SQL
+
+LOMBOK:
+  @Getter/@Setter     = generate getters/setters
+  @Builder            = builder pattern
+  @Data               = @Getter + @Setter + @ToString + @EqualsAndHashCode
+  @NoArgsConstructor  = no-arg constructor (required by JPA)
+  @RequiredArgsConstructor = constructor for final fields (for DI)
+  @Slf4j              = private static Logger log
+
+AOP:
+  @Aspect             = marks class as AOP aspect
+  @Before             = run before method
+  @After              = run after method (always)
+  @AfterReturning     = run after successful return
+  @AfterThrowing      = run after exception
+  @Around             = wrap entire method (most powerful)
+  @Pointcut           = reusable pointcut expression
+
+ASYNC/EVENTS:
+  @Async              = run in background thread
+  @Scheduled          = run on schedule/cron
+  @EventListener      = listen for ApplicationEvent
+  @EnableAsync        = activate @Async on config class
+  @EnableScheduling   = activate @Scheduled
+  @EnableCaching      = activate @Cacheable etc.</code></pre></div>
+<hr>
+<h2 id="architecture-rules-for-interview-discussions">🏗️ ARCHITECTURE RULES (for interview discussions)</h2>
+<ol>
+<li><strong>Controller</strong> → only HTTP concerns. No business logic.</li>
+<li><strong>Service</strong> → business logic. No HTTP concerns. No SQL.</li>
+<li><strong>Repository</strong> → data access only. Return entities or DTOs.</li>
+<li><strong>Entity</strong> → database model. Keep simple domain methods OK.</li>
+<li><strong>DTO</strong> → API contract. Never expose entities directly.</li>
+<li><strong>Exception</strong> → custom runtime exceptions per domain concept.</li>
+<li><strong>Config</strong> → infrastructure setup. No business logic.</li>
+</ol>
+<p><strong>&quot;Tell me about a good architecture decision you made?&quot;</strong>
+→ &quot;I moved all exception handling to a <code>@RestControllerAdvice</code> class.
+   Previously each controller had try-catch blocks causing duplicated
+   error formatting. The centralized handler ensures consistent JSON
+   error responses and lets controllers focus only on the happy path.&quot;</p>
+<hr>
+<h2 id="quick-run-guide">🚀 QUICK RUN GUIDE</h2>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code class="lang-bash"># 1. Clone and run (H2 in-memory, no setup needed)
+mvn spring-boot:run
+
+# 2. Open Swagger UI
+open http://localhost:8080/api/swagger-ui.html
+
+# 3. Register user
+POST /api/auth/register
+{
+  &quot;username&quot;: &quot;yourname&quot;,
+  &quot;email&quot;: &quot;you@test.com&quot;,
+  &quot;password&quot;: &quot;Test@1234&quot;,
+  &quot;firstName&quot;: &quot;Your&quot;,
+  &quot;lastName&quot;: &quot;Name&quot;
+}
+
+# 4. Login → copy token
+POST /api/auth/login
+{ &quot;email&quot;: &quot;you@test.com&quot;, &quot;password&quot;: &quot;Test@1234&quot; }
+
+# 5. Click &quot;Authorize&quot; in Swagger, paste token
+# 6. Test /api/ai/chat, /api/users, etc.
+
+# For AI features: set OPENAI_API_KEY env var
+export OPENAI_API_KEY=sk-your-key-here
+mvn spring-boot:run
+
+# For local AI: install Ollama first
+brew install ollama
+ollama pull qwen2.5:7b
+ollama serve  # Starts on localhost:11434
+
+# For RAG: start Chroma vector DB
+docker run -p 8000:8000 chromadb/chroma</code></pre></div>
+</article></div></div>
+<footer><div class="wrap"><p><a href="../index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

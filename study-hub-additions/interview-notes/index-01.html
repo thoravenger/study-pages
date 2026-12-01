@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notes index</title>
+<style>
+  :root{
+    --paper:#f4f5f7;
+    --card:#ffffff;
+    --ink:#152030;
+    --muted:#63748a;
+    --line:#dde3ea;
+    --mark:#1b4ed8;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0;
+    background:var(--paper);
+    color:var(--ink);
+    font-family:"Inter","Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;
+    font-size:16px;
+    line-height:1.5;
+  }
+  .wrap{max-width:860px;margin:0 auto;padding:56px 24px 80px}
+
+  header h1{
+    margin:0;
+    font-size:clamp(30px,5vw,44px);
+    font-weight:650;
+    letter-spacing:-0.02em;
+  }
+  header p{margin:10px 0 0;color:var(--muted);max-width:52ch}
+
+  .search{margin:28px 0 40px}
+  .search input{
+    width:100%;
+    padding:13px 16px;
+    font:inherit;
+    color:var(--ink);
+    background:var(--card);
+    border:1px solid var(--line);
+    border-radius:8px;
+  }
+  .search input::placeholder{color:#93a1b1}
+  .search input:focus{outline:2px solid var(--mark);outline-offset:1px;border-color:transparent}
+
+  section{margin-bottom:38px}
+  h2{
+    margin:0 0 4px;
+    font-size:15px;
+    font-weight:650;
+    letter-spacing:0.01em;
+  }
+  .path{
+    margin:0 0 12px;
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    font-size:12px;
+    color:var(--muted);
+  }
+
+  ul{list-style:none;margin:0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  li + li{border-top:1px solid var(--line)}
+  a.item{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:baseline;
+    gap:4px 14px;
+    padding:14px 18px;
+    text-decoration:none;
+    color:inherit;
+    border-left:3px solid transparent;
+  }
+  a.item .name{font-weight:550}
+  a.item .file{
+    margin-left:auto;
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    font-size:12px;
+    color:var(--muted);
+  }
+  a.item:hover{background:#f0f4ff;border-left-color:var(--mark)}
+  a.item:hover .name{color:var(--mark)}
+  a.item:focus-visible{outline:2px solid var(--mark);outline-offset:-2px}
+
+  .empty{display:none;color:var(--muted);padding:8px 2px}
+  .hidden{display:none}
+
+  @media (max-width:520px){
+    .wrap{padding:36px 16px 60px}
+    a.item .file{margin-left:0;width:100%}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>Notes index</h1>
+    <p>Every page saved in this folder. Pick one to open it.</p>
+  </header>
+
+  <div class="search">
+    <label for="q" class="hidden">Filter pages</label>
+    <input id="q" type="search" placeholder="Type to filter, e.g. kafka, threads, redis" autocomplete="off">
+  </div>
+
+  <section>
+    <h2>System design</h2>
+    <p class="path">web/webpages/</p>
+    <ul>
+      <li><a class="item" href="webpages/system-design-hld-lld.html"><span class="name">System design: HLD and LLD</span><span class="file">system-design-hld-lld.html</span></a></li>
+      <li><a class="item" href="webpages/system-design-decision-sheet.html"><span class="name">System design decision sheet</span><span class="file">system-design-decision-sheet.html</span></a></li>
+      <li><a class="item" href="webpages/microservice-design-patterns.html"><span class="name">Microservice design patterns</span><span class="file">microservice-design-patterns.html</span></a></li>
+      <li><a class="item" href="webpages/latency-p99-throughput-hld-lld.html"><span class="name">Latency, p99 and throughput</span><span class="file">latency-p99-throughput-hld-lld.html</span></a></li>
+      <li><a class="item" href="webpages/booking-system-design.html"><span class="name">Booking system design</span><span class="file">booking-system-design.html</span></a></li>
+      <li><a class="item" href="webpages/payment-coupon-system-design.html"><span class="name">Payment and coupon system design</span><span class="file">payment-coupon-system-design.html</span></a></li>
+      <li><a class="item" href="webpages/parking-lot-system-design.html"><span class="name">Parking lot system design</span><span class="file">parking-lot-system-design.html</span></a></li>
+       <li><a class="item" href="webpages/systemdesign/ai-customer-support-agent.html"><span class="name">AI Customer Support Agent</span><span class="file">AI-Customer-Support-Agent.html</span></a></li>
+      <li><a class="item" href="webpages/systemdesign/digital-wallet-and-payments-system-hld-and-lld.html"><span class="name">Digital Wallet And Payments System HLD and LLD</span><span class="file">Digital-Wallet-And-Payments-System-HLD-and-LLD.html</span></a></li>
+      <li><a class="item" href="webpages/systemdesign/food-delivery-platform.html"><span class="name">Food Delivery Platform</span><span class="file">Food-Delivery-Platform.html</span></a></li>
+       <li><a class="item" href="webpages/systemdesign/llm-evaluation-and-prompt-platform.html"><span class="name">LLM Evaluation and Prompt Platform</span><span class="file">LLM-Evaluation-and-Prompt-Platform.html</span></a></li>
+    </ul>
+  </section>
+
+
+  <section>
+    <h2>Data and messaging</h2>
+    <p class="path">web/webpages/</p>
+    <ul>
+      <li><a class="item" href="webpages/kafka-design-manual.html"><span class="name">Kafka design manual</span><span class="file">kafka-design-manual.html</span></a></li>
+      <li><a class="item" href="webpages/kafka-end-to-end-coupons-booking-orders.html"><span class="name">Kafka end to end: coupons, booking, orders</span><span class="file">kafka-end-to-end-coupons-booking-orders.html</span></a></li>
+      <li><a class="item" href="webpages/redis-hld-lld-handbook.html"><span class="name">Redis HLD and LLD handbook</span><span class="file">redis-hld-lld-handbook.html</span></a></li>
+      <li><a class="item" href="webpages/cassandra-sql-nosql-design-handbook.html"><span class="name">Cassandra, SQL and NoSQL design handbook</span><span class="file">cassandra-sql-nosql-design-handbook.html</span></a></li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Fintech and AI</h2>
+    <p class="path">web/webpages/</p>
+    <ul>
+      <li><a class="item" href="webpages/fintech-ai-banking-ledger.html"><span class="name">The AI ledger: banking and fintech AI systems</span><span class="file">fintech-ai-banking-ledger.html</span></a></li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Spring Boot exceptions and Java 21</h2>
+    <p class="path">web/webpages/</p>
+    <ul>
+      <li><a class="item" href="webpages/java-spring-exception-handbook.html"><span class="name">Java and Spring Boot exception handbook</span><span class="file">java-spring-exception-handbook.html</span></a></li>
+      <li><a class="item" href="webpages/java21-virtual-threads-playbook.html"><span class="name">Java 21 virtual threads playbook</span><span class="file">java21-virtual-threads-playbook.html</span></a></li>
+      
+       <li><a class="item" href="webpages/spring-boot-internals.html"><span class="name">spring boot internals</span><span class="file">spring-boot-internals.html</span></a></li>
+       <li><a class="item" href="webpages/auth-springboot-masterclass.html"><span class="name">auth springboot masterclass</span><span class="file">auth-springboot-masterclass.html</span></a></li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Java and Spring Boot</h2>
+    <p class="path">web/webpages/</p>
+    <ul>
+      <li><a class="item" href="webpages/springboot-architect-reference.html"><span class="name">Spring Boot architect reference</span><span class="file">springboot-architect-reference.html</span></a></li>
+      <li><a class="item" href="webpages/springboot-internals.html"><span class="name">Spring Boot internals: life of a request</span><span class="file">springboot-internals.html</span></a></li>
+      <li><a class="item" href="webpages/java-springboot-to-python-llm.html"><span class="name">Java and Spring Boot to Python LLM</span><span class="file">java-springboot-to-python-llm.html</span></a></li>
+    </ul>
+  </section>
+  
+
+  <section>
+    <h2>Java versions</h2>
+    <p class="path">web/webpages/javaVersion/</p>
+    <ul>
+      <li><a class="item" href="webpages/javaversion/java-features-hld-lld.html"><span class="name">Java features: HLD and LLD</span><span class="file">java-features-hld-lld.html</span></a></li>
+      <li><a class="item" href="webpages/javaversion/java-internals-animation.html"><span class="name">Java internals animation</span><span class="file">java-internals-animation.html</span></a></li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Collections and memory</h2>
+    <p class="path">web/webpages/java/collection/</p>
+    <ul>
+      <li><a class="item" href="webpages/java/collection/java-collections-gc-masterclass.html"><span class="name">Java collections and GC masterclass</span><span class="file">java-collections-gc-masterclass.html</span></a></li>
+      <li><a class="item" href="webpages/java/collection/java-internals-animation.html"><span class="name">Java internals animation</span><span class="file">java-internals-animation.html</span></a></li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Threads</h2>
+    <p class="path">web/webpages/java/threads/</p>
+    <ul>
+      <li><a class="item" href="webpages/java/threads/java-threads-guide.html"><span class="name">Java threads guide</span><span class="file">java-threads-guide.html</span></a></li>
+      <li><a class="item" href="webpages/java/threads/java-threads-animation.html"><span class="name">Java threads animation</span><span class="file">java-threads-animation.html</span></a></li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Learning and interviews</h2>
+    <p class="path">web/webpages/</p>
+    <ul>
+      <li><a class="item" href="webpages/interview-prep-01.html"><span class="name">Interview prep 01</span><span class="file">interview-prep-01.html</span></a></li>
+      <li><a class="item" href="webpages/fde-learning-path.html"><span class="name">FDE learning path</span><span class="file">fde-learning-path.html</span></a></li>
+    </ul>
+  </section>
+      <section>
+    <h2>Karat Preparation</h2>
+    <p class="path">web/webpages/karat</p>
+    <ul>
+      <li><a class="item" href="webpages/karat/karatpracticeanswersbyai.html"><span class="name">Karat Answers By Ai</span><span class="file">karatPracticeAnswersByAi.html</span></a></li>
+      
+      <li><a class="item" href="webpages/karat/karat1.html"><span class="name">Karat 1</span><span class="file">karat1.html</span></a></li>
+      <li><a class="item" href="webpages/karat/karat2.html"><span class="name">Karat 2</span><span class="file">karat2.html</span></a></li>
+      <li><a class="item" href="webpages/karat/karat3.html"><span class="name">Karat 3</span><span class="file">karat3.html</span></a></li>
+      <li><a class="item" href="webpages/karat/karatpractice.html"><span class="name">Karat Practice</span><span class="file">karatPractice.html</span></a></li>
+      
+    </ul>
+  </section>
+
+  <p class="empty" id="empty">No page matches that. Clear the box to see all of them.</p>
+
+</div>
+
+<script>
+  var box = document.getElementById('q');
+  var empty = document.getElementById('empty');
+  var sections = Array.prototype.slice.call(document.querySelectorAll('section'));
+
+  box.addEventListener('input', function () {
+    var term = box.value.trim().toLowerCase();
+    var found = 0;
+
+    sections.forEach(function (section) {
+      var heading = section.querySelector('h2').textContent.toLowerCase();
+      var visible = 0;
+
+      section.querySelectorAll('li').forEach(function (row) {
+        var text = row.textContent.toLowerCase() + ' ' + heading;
+        var match = term === '' || text.indexOf(term) !== -1;
+        row.classList.toggle('hidden', !match);
+        if (match) visible++;
+      });
+
+      section.classList.toggle('hidden', visible === 0);
+      found += visible;
+    });
+
+    empty.style.display = found === 0 ? 'block' : 'none';
+  });
+</script>
+<!-- study-hub-kit --><script src="../_hub/kit.js" defer></script>
+</body>
+</html>

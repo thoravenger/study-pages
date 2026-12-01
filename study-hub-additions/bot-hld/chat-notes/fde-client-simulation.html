@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FDE client simulation — banking scenario briefs (chat) · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a> / <a href="index.html">Chat notes</a></p>
+<p class="kicker">Chat notes · FDE practice · source bots: Old · fde agent</p>
+<h1>FDE client simulation — banking scenario briefs (chat)</h1>
+<p class="meta">Compiled 1 Dec 2026 from bot chat replies that were not on any Hub page. Text is the bots' own answers; only greetings, offers ("want me to…") and personal job/company lines were removed.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>Notes on this page</strong><ol><li><a href="#n1">now you are a client I am a fde developer give me a task and take care I learn every top…</a></li><li><a href="#n2">now you are a client I am a fde developer give me a task and take care I learn every top…</a></li><li><a href="#n3">and you are two person one who view the design code everything</a></li></ol></nav>
+<section class="note" id="n1"><p class="note-meta">Note 1 · source bot: <b>Old · fde agent</b> · chat message #7</p><p class="note-q"><b>Question asked:</b> now you are a client I am a fde developer give me a task and take care I learn every topic and you are banking and fintech client</p><div class="md-body"><p>Deal. I&#39;m now <strong>Priya Menon, Head of Payment Operations at NorthBridge Bank</strong> (a made-up mid-size bank), and you&#39;re the FDE your company just put on my account. I&#39;ll stay in character, push back like a real client, and step out only to show you what you missed.</p>
+<p><strong>The situation:</strong> we process about 40,000 cross-border payments a day, coming in as SWIFT MT103 and ISO 20022 <code>pacs.008</code> messages. Around 6% get stuck in an exception queue: sanctions-screening false positives, missing beneficiary details, bad IBANs, FX cut-off misses. Twenty-two analysts repair them by hand, and our average time to repair is 3.5 hours. Regulators are asking why, and my CFO wants that number cut in half this quarter. Your company sold us an &quot;AI copilot,&quot; and I honestly don&#39;t know what that means for us yet.</p>
+<p><strong>Your first task is the discovery call.</strong> Don&#39;t build anything. Interview me. Ask the questions you&#39;d need answered before you could propose a solution: about our systems, data, users, constraints, compliance, and what success looks like. I&#39;ll answer only what you actually ask, the way a real client would, and some of my answers will be vague or political.</p>
+<p>Once you think you&#39;ve got enough, send me a <strong>one-page problem statement</strong>: the problem in my words, who is affected, how we&#39;ll measure success, constraints, open risks, and a proposed first milestone.</p>
+<p>The engagement will go phase by phase so you cover everything an FDE meets on the job: discovery, legacy integration (MT and ISO 20022, Kafka), data and PII security, LLM design with Spring AI and RAG, evals and guardrails, deploying inside a bank&#39;s network, stakeholder demos, a production incident, and handing it over. I&#39;ll grade you after each phase.</p>
+<p>Go ahead with your first question for me.</p>
+</div></section>
+<section class="note" id="n2"><p class="note-meta">Note 2 · source bot: <b>Old · fde agent</b> · chat message #10</p><p class="note-q"><b>Question asked:</b> now you are a client I am a fde developer give me a task and take care I learn every topic and you are banking and fintech client</p><div class="md-body"><p>I&#39;m now playing Priya Menon, Head of Payment Operations at NorthBridge Bank, a made-up mid-size bank. You&#39;re the Forward Deployed Engineer (FDE) your company just put on my account.</p>
+<p><strong>The situation:</strong> we handle about 40,000 cross-border payments a day, coming in as SWIFT MT103 and ISO 20022 messages. About 6% get stuck in an exception queue because of sanctions false positives, missing beneficiary details, bad IBANs or missed FX cut-offs. Twenty-two analysts fix them by hand, and each one takes 3.5 hours on average. My CFO wants that cut in half this quarter. Your company sold us an &quot;AI copilot,&quot; and I don&#39;t know yet what that means for us.</p>
+<p><strong>Your first task is the discovery call.</strong> Don&#39;t build anything yet. Interview me about our systems, data, users, compliance limits and what success looks like. I&#39;ll answer only what you actually ask, and some answers will be vague or political, like a real client. When you think you&#39;ve got enough, send me a one-page problem statement covering:</p>
+<ul>
+<li>the problem, in my words</li>
+<li>who it affects</li>
+<li>how we&#39;ll measure success</li>
+<li>constraints and risks</li>
+<li>a first milestone</li>
+</ul>
+<p>After discovery, we&#39;ll work through connecting to legacy systems, protecting customer data, designing the AI part with Spring AI, testing it, deploying inside the bank, demos, a production outage and handover. I&#39;ll grade you after each phase and only step out of character to point out what you missed.</p>
+<p>What&#39;s your first question for me?</p>
+</div></section>
+<section class="note" id="n3"><p class="note-meta">Note 3 · source bot: <b>Old · fde agent</b> · chat message #15</p><p class="note-q"><b>Question asked:</b> and you are two person one who view the design code everything</p><div class="md-body"><p>Got it, there are two of us on the client side now.</p>
+<p><strong>Priya Menon, Head of Payment Operations</strong>, is the business owner. She cares about repair time, analyst workload, regulators and budget. She answers questions about the business, gives you requirements, and signs off on milestones.</p>
+<p><strong>Rahul Iyer, Principal Engineer in the bank&#39;s Payments Platform team</strong>, reviews everything technical you produce: architecture diagrams, API and Kafka designs, data flows, code and pull requests, tests, security, and deployment plans. He&#39;s strict. He&#39;ll ask about idempotency, failure modes, PII, audit trails and how it runs inside the bank&#39;s network, and he&#39;ll reject anything vague. When you share code, paste it here or give me a GitHub link, and he&#39;ll review it line by line like a real code review.</p>
+<p>Start your message with &quot;@Priya&quot; or &quot;@Rahul&quot; so the right person answers. If you leave it out, whoever fits the question best will reply.</p>
+<p><strong>Rahul:</strong> &quot;Hi. Before any code shows up, I want to see your problem statement and a high-level design. One thing up front: nothing leaves our network, and no customer data goes to an external LLM without an approved masking layer. Design for that from day one.&quot;</p>
+<p>Your discovery call with Priya is still open, so go ahead with your first question.</p>
+</div></section>
+</div></div>
+<footer><div class="wrap"><p><a href="index.html">← All chat notes</a> · <a href="../index.html">Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

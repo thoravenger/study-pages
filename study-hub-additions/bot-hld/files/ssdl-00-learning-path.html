@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spring System Design Lab 00 — Learning path · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a></p>
+<p class="kicker">Ready file · Spring System Design Lab · source: repo spring-system-design-lab (bot not identified)</p>
+<h1>Spring System Design Lab 00 — Learning path</h1>
+<p class="meta">Converted from Markdown (GitHub repo file (thoravenger/spring-system-design-lab, docs/00-learning-path.md)), Dec 2026. Text unchanged.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>On this page</strong><ol><li><a href="#week-1-the-spring-container-and-java-21">Week 1 - The Spring container and Java 21</a></li><li><a href="#week-2-data-transactions-and-concurrency">Week 2 - Data, transactions and concurrency</a></li><li><a href="#week-3-web-security-caching">Week 3 - Web, security, caching</a></li><li><a href="#week-4-distributed-system-patterns">Week 4 - Distributed-system patterns</a></li><li><a href="#week-5-llm-integration">Week 5 - LLM integration</a></li><li><a href="#how-to-practise">How to practise</a></li></ol></nav><article class="md-body"><h1 id="learning-path">Learning path</h1>
+<p>This project is meant to be <strong>read, run and changed</strong>. The path below goes from the container
+internals to distributed-system patterns. For each step: read the document section, open the
+classes, run the lab or the HTTP request, then change something and watch a test fail.</p>
+<blockquote>
+<p>Tip: every class begins with a Javadoc block written as a mini-lesson: <em>what it does, why it
+exists, alternatives, pitfalls, old vs new</em>. Read the Javadoc before the code.</p>
+</blockquote>
+<h2 id="week-1-the-spring-container-and-java-21">Week 1 - The Spring container and Java 21</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>#</th>
+<th>Topic</th>
+<th>Read</th>
+<th>Run</th>
+</tr>
+</thead><tbody><tr>
+<td>1</td>
+<td>Application startup, auto-configuration, <code>@SpringBootApplication</code></td>
+<td><code>SpringLabApplication</code>, <a href="ssdl-03-spring-core-ioc.html">03</a></td>
+<td><code>mvn spring-boot:run -Ddebug</code> (condition report)</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Bean lifecycle, BeanPostProcessor, BeanFactoryPostProcessor</td>
+<td><code>concepts.beans.LifecycleDemoBean</code>, <code>LifecycleTracingPostProcessor</code></td>
+<td><code>GET /api/concepts/beans/lifecycle</code></td>
+</tr>
+<tr>
+<td>3</td>
+<td>Scopes, <code>ObjectProvider</code>, <code>@Lookup</code>, scoped proxies</td>
+<td><code>ScopesDemo</code>, <code>RequestInfo</code></td>
+<td><code>GET /api/concepts/beans/scopes</code> (twice)</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Qualifiers, <code>@Primary</code>, <code>@Fallback</code>, collection injection</td>
+<td><code>QualifiersDemo</code>, <code>PricingEngine</code>, <code>AssignmentService</code></td>
+<td><code>GET /api/concepts/beans/qualifiers</code></td>
+</tr>
+<tr>
+<td>5</td>
+<td>Conditions, profiles, custom starter</td>
+<td><code>ConditionsDemoConfig</code>, <code>io.springlab.starter.featureflags</code></td>
+<td><code>GET /api/concepts/beans/conditions</code></td>
+</tr>
+<tr>
+<td>6</td>
+<td>Programmatic beans (Spring 7 <code>BeanRegistrar</code>), <code>FactoryBean</code></td>
+<td><code>GreetingBeanRegistrar</code></td>
+<td><code>GET /api/concepts/beans/programmatic</code></td>
+</tr>
+<tr>
+<td>7</td>
+<td>Configuration properties, validation, relaxed binding</td>
+<td><code>AiProperties</code>, <code>HelpdeskProperties</code>, <code>application.yml</code></td>
+<td>change a property, restart</td>
+</tr>
+<tr>
+<td>8</td>
+<td>AOP: proxies, advice ordering, self-invocation</td>
+<td><code>shared.aop</code>, <code>AuditAspect</code>, <code>IdempotencyAspect</code></td>
+<td><a href="ssdl-03-spring-core-ioc.html#aop-and-proxies">03 - AOP</a></td>
+</tr>
+<tr>
+<td>9</td>
+<td>Java 21 language features</td>
+<td><code>concepts.java21</code>, <code>TicketState</code>, <code>Money</code>, <code>OrderEvent</code></td>
+<td><code>GET /api/concepts/java21</code></td>
+</tr>
+<tr>
+<td>10</td>
+<td>Virtual threads</td>
+<td><code>VirtualThreadsLab</code>, <code>AsyncConfig</code></td>
+<td><code>GET /api/concepts/java21/virtual-threads</code></td>
+</tr>
+</tbody></table></div>
+<h2 id="week-2-data-transactions-and-concurrency">Week 2 - Data, transactions and concurrency</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>#</th>
+<th>Topic</th>
+<th>Read</th>
+<th>Run</th>
+</tr>
+</thead><tbody><tr>
+<td>11</td>
+<td>Entity mapping: embeddables, inheritance, soft delete, natural ids</td>
+<td><code>Product</code>, <code>Account</code>, <code>Money</code></td>
+<td><code>GET /api/commerce/products/1</code> with <code>X-API-Version: 2.0</code></td>
+</tr>
+<tr>
+<td>12</td>
+<td>Repositories: derived queries, JPQL, projections, Specifications, keyset</td>
+<td><code>ProductRepository</code>, <code>ProductSpecifications</code></td>
+<td><code>GET /api/commerce/products/scroll</code></td>
+</tr>
+<tr>
+<td>13</td>
+<td>N+1 and its fixes</td>
+<td><code>concepts.jpa.NPlusOneLab</code></td>
+<td><code>GET /api/concepts/jpa/n-plus-one</code></td>
+</tr>
+<tr>
+<td>14</td>
+<td>Transaction propagation and rollback rules</td>
+<td><code>concepts.tx.*</code></td>
+<td><code>POST /api/concepts/tx/{scenario}</code> (all 13)</td>
+</tr>
+<tr>
+<td>15</td>
+<td>Isolation and locking</td>
+<td><code>TransferExecutor</code>, <code>InventoryRepository</code></td>
+<td><code>POST /api/concepts/concurrency/{naive,optimistic,pessimistic,atomic}</code></td>
+</tr>
+<tr>
+<td>16</td>
+<td>Flyway and schema validation</td>
+<td><code>db/migration/**</code></td>
+<td>change a column length, watch startup fail</td>
+</tr>
+<tr>
+<td>17</td>
+<td>CQRS read side with <code>JdbcClient</code></td>
+<td><code>OrderQueryService</code>, <code>StatementService</code></td>
+<td><code>GET /api/commerce/orders/stats/daily-sales</code></td>
+</tr>
+</tbody></table></div>
+<h2 id="week-3-web-security-caching">Week 3 - Web, security, caching</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>#</th>
+<th>Topic</th>
+<th>Read</th>
+<th>Run</th>
+</tr>
+</thead><tbody><tr>
+<td>18</td>
+<td>REST design, ProblemDetail, validation</td>
+<td><code>GlobalExceptionHandler</code>, DTO records</td>
+<td>send an invalid order</td>
+</tr>
+<tr>
+<td>19</td>
+<td>API versioning (Spring 7), ETag/If-Match</td>
+<td><code>ProductController</code>, <code>WebConfig</code></td>
+<td><code>http/commerce.http</code></td>
+</tr>
+<tr>
+<td>20</td>
+<td>Idempotency keys</td>
+<td><code>shared.idempotency</code></td>
+<td>replay an order with the same key</td>
+</tr>
+<tr>
+<td>21</td>
+<td>Spring Security 7, JWT, method security</td>
+<td><code>SecurityConfig</code>, <code>AccountSecurity</code></td>
+<td><code>http/auth.http</code></td>
+</tr>
+<tr>
+<td>22</td>
+<td>Rate limiting</td>
+<td><code>shared.ratelimit</code></td>
+<td>hammer <code>/api/auth/token</code></td>
+</tr>
+<tr>
+<td>23</td>
+<td>Caching, two-level cache, invalidation</td>
+<td><code>CacheConfig</code>, <code>TwoLevelCache</code>, <code>ProductService</code></td>
+<td>profile <code>redis</code></td>
+</tr>
+</tbody></table></div>
+<h2 id="week-4-distributed-system-patterns">Week 4 - Distributed-system patterns</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>#</th>
+<th>Topic</th>
+<th>Read</th>
+<th>Run</th>
+</tr>
+</thead><tbody><tr>
+<td>24</td>
+<td>Events, <code>@TransactionalEventListener</code></td>
+<td><code>concepts.beans.DemoEventListeners</code></td>
+<td><code>POST /api/concepts/events</code></td>
+</tr>
+<tr>
+<td>25</td>
+<td>Transactional outbox, idempotent consumer</td>
+<td><code>shared.outbox</code>, <code>OrderEventsKafkaListener</code></td>
+<td>profile <code>kafka</code></td>
+</tr>
+<tr>
+<td>26</td>
+<td>Saga with compensation, reconciliation</td>
+<td><code>PlaceOrderSaga</code>, <code>PendingOrderReconciler</code></td>
+<td>set <code>app.commerce.payment.failure-rate=0.5</code></td>
+</tr>
+<tr>
+<td>27</td>
+<td>Retry, circuit breaker, concurrency limits</td>
+<td><code>PaymentService</code>, <code>FxRateFetcher</code>, <code>LlmRouter</code></td>
+<td>stop the FX mock, watch the fallback</td>
+</tr>
+<tr>
+<td>28</td>
+<td>Distributed lock, scheduling</td>
+<td><code>JdbcLeaseLock</code>, <code>SlaMonitor</code>, <code>OutboxRelay</code></td>
+<td>run two instances on different ports</td>
+</tr>
+<tr>
+<td>29</td>
+<td>Observability</td>
+<td><code>PlaceOrderSaga</code> (<code>@Observed</code>), <code>CorrelationIdFilter</code></td>
+<td>profile <code>otel</code>, open Grafana</td>
+</tr>
+<tr>
+<td>30</td>
+<td>HLD building blocks</td>
+<td><code>concepts.hld</code>, <code>ConsistentHashRing</code>, <code>SnowflakeIdGenerator</code></td>
+<td><code>GET /api/concepts/hld/*</code></td>
+</tr>
+</tbody></table></div>
+<h2 id="week-5-llm-integration">Week 5 - LLM integration</h2>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>#</th>
+<th>Topic</th>
+<th>Read</th>
+<th>Run</th>
+</tr>
+</thead><tbody><tr>
+<td>31</td>
+<td>Provider beans switched by properties</td>
+<td><code>ai.config.*ProviderConfig</code>, <code>LlmRouter</code></td>
+<td>enable a real provider</td>
+</tr>
+<tr>
+<td>32</td>
+<td>Structured output + validation + self-correction</td>
+<td><code>LlmAnalysisPipeline</code></td>
+<td><code>POST /api/ai/analysis/reviews</code></td>
+</tr>
+<tr>
+<td>33</td>
+<td>Tool calling</td>
+<td><code>ai.tools</code></td>
+<td><code>GET /api/ai/analysis/orders/{id}/risk</code></td>
+</tr>
+<tr>
+<td>34</td>
+<td>RAG (manual and advisor)</td>
+<td><code>ai.rag</code></td>
+<td><code>POST /api/ai/knowledge/ask?mode=ADVISOR</code></td>
+</tr>
+<tr>
+<td>35</td>
+<td>Memory and streaming</td>
+<td><code>ChatService</code>, <code>AiChatController</code></td>
+<td><code>curl -N .../api/ai/chat/stream?...</code></td>
+</tr>
+<tr>
+<td>36</td>
+<td>Agentic workflows</td>
+<td><code>ai.insights.BusinessInsightsService</code></td>
+<td><code>GET /api/ai/insights/report</code></td>
+</tr>
+</tbody></table></div>
+<h2 id="how-to-practise">How to practise</h2>
+<ol>
+<li><strong>Break it on purpose.</strong> Remove <code>@Transactional(propagation = MANDATORY)</code> from <code>OutboxWriter</code>
+and see which test fails; call a <code>@Cacheable</code> method from the same class and measure.</li>
+<li><strong>Re-implement a class</strong> without looking (e.g. <code>TokenBucketRateLimiter</code>), then run its test.</li>
+<li><strong>Explain a design decision aloud</strong> using the ADRs, then argue for the alternative.</li>
+<li><strong>Add a feature end-to-end</strong> (e.g. &quot;wish list&quot; in commerce): entity, migration, repository,
+service, controller, events, tests, ArchUnit stays green.</li>
+</ol>
+</article></div></div>
+<footer><div class="wrap"><p><a href="../index.html">← All Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>

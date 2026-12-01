@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI agents &amp; multi-agent orchestration — chat explainers · Bot-made HLDs · Study Hub</title>
+<link rel="stylesheet" href="../assets/bh.css">
+</head>
+<body id="top">
+<header class="hero"><div class="wrap">
+<p class="crumbs"><a href="../../index.html">⌂ Study Hub</a> / <a href="../index.html">Bot-made HLDs &amp; Guides</a> / <a href="index.html">Chat notes</a></p>
+<p class="kicker">Chat notes · AI agents · source bots: Old · Baeldung, Old · Learning, Old · Agent Design, Loop Engineering Coach</p>
+<h1>AI agents &amp; multi-agent orchestration — chat explainers</h1>
+<p class="meta">Compiled 1 Dec 2026 from bot chat replies that were not on any Hub page. Text is the bots' own answers; only greetings, offers ("want me to…") and personal job/company lines were removed.</p>
+</div></header>
+<div id="app"><div class="cv-page w-wide md"><nav class="cv-toc"><strong>Notes on this page</strong><ol><li><a href="#n1">Abb mujhe ai main agent exactly kya hai multiple agent kya hai har user ka llm alag hai …</a></li><li><a href="#n2">Agent group of many thing when one api call on spring ai or python Multiple means group</a></li><li><a href="#n3">Jabb main kehta huu kii multiple agent chalao use karro make project build and test 3 ag…</a></li><li><a href="#n4">Karro mujhe samjhana hld thoda mushkil hai samjhna joo bheja Orchestration layer kitni h…</a></li><li><a href="#n5">Abhi kya lagta hai aur kya kya seekhna hai mujhe fde role kee liye Mujhe ek baat batao a…</a></li><li><a href="#n6">You've already covered sync vs async, how completion events wake the orchestrator, and how</a></li><li><a href="#n7">Agent design (Q7 to Q11)</a></li><li><a href="#n8">Let's get you building agentic loops, not just writing prompts. We'll go one concept at a </a></li></ol></nav>
+<section class="note" id="n1"><p class="note-meta">Note 1 · source bot: <b>Old · Baeldung</b> · chat message #52</p><p class="note-q"><b>Question asked:</b> Abb mujhe ai main agent exactly kya hai multiple agent kya hai har user ka llm alag hai yaa phir ek hai</p><div class="md-body"><p><strong>Agent kya hai:</strong> LLM khud sirf text-in, text-out hai, wo khud se kuch karta nahi. Agent = LLM + tools + loop + memory. LLM ko goal milta hai, wo decide karta hai &quot;ab kaunsa tool call karun&quot; (jaise <code>getTransaction(id)</code> ya DB query), tool ka result wapas LLM ko jaata hai, aur wo phir agla step decide karta hai. Ye loop tab tak chalta hai jab tak kaam pura na ho ya koi limit hit na ho. Yaani simple chatbot sirf jawab deta hai, agent khud steps lekar kaam karta hai.</p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>while (!done) {
+  response = llm.call(goal + history + toolResults);
+  if (response.wantsTool) toolResults += runTool(response.toolCall);
+  else done = true;
+}</code></pre></div>
+<p><strong>Multiple agents kya hai:</strong> ek bada kaam alag-alag specialised agents mein baant dete hain, har ek ka apna system prompt aur apne tools. Jaise payment dispute ke liye: ek &quot;investigator&quot; agent transactions check karta hai, ek &quot;policy&quot; agent rules padhta hai, aur ek &quot;orchestrator&quot; agent decide karta hai kisko kaam dena hai aur final answer jodta hai. Fayda ye hai ki har agent ka focus chhota hota hai, toh galti kam hoti hai. Nuksaan ye hai ki zyada LLM calls lagti hain, cost aur latency badhti hai, aur debugging mushkil ho jaati hai.</p>
+<p><strong>Har user ka LLM alag hai ya ek?</strong> Ek hi. Model (uske weights) ek hi hota hai, GPUs par chalta hai, aur saare users ki requests wahi serve karta hai. Model ke andar kisi user ki koi yaad nahi rehti, wo stateless hai. Har user ka alag sirf <strong>context</strong> hota hai: uski chat history, system prompt aur memory, jo aapka app database mein store karke har request ke saath bhejta hai (Spring AI mein ChatMemory, <code>conversationId</code> ke saath). Multiple agents mein bhi aksar same model hota hai, bas har agent ka prompt aur tools alag hote hain. Per-user alag model (fine-tuning) bahut rare hai aur mehenga padta hai.</p>
+<p>Aapke guide mein &quot;Agents/A2A&quot; aur &quot;Chat memory&quot; sections isi ko detail mein cover karte hain.</p>
+</div></section>
+<section class="note" id="n2"><p class="note-meta">Note 2 · source bot: <b>Old · Baeldung</b> · chat message #55</p><p class="note-q"><b>Question asked:</b> Agent group of many thing when one api call on spring ai or python 
+Multiple means group</p><div class="md-body"><p>Haan, sahi samjhe. Agent khud ek &quot;group of things&quot; hai: LLM + system prompt + tools + memory + loop. Aur multiple agents matlab aise kai agents ka group, jinhe ek orchestrator manage karta hai.</p>
+<p><strong>Ek API call par kya hota hai:</strong> user aapke app ko ek hi call karta hai (jaise <code>POST /dispute</code>), lekin andar aapka code kai LLM calls aur tool calls karta hai:</p>
+<ol>
+<li>App user ki history memory se nikalta hai.</li>
+<li>Pehli LLM call hoti hai, aur LLM kehta hai &quot;<code>getTransaction</code> tool call karo&quot;.</li>
+<li>Aapka Java/Python method chalta hai aur uska result wapas LLM ko jaata hai.</li>
+<li>Doosri LLM call hoti hai, aur LLM final jawab deta hai.</li>
+<li>Jawab memory mein save hota hai aur user ko response jaata hai.</li>
+</ol>
+<p><strong>Spring AI (single agent):</strong> ye loop framework khud chalata hai.</p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>String answer = chatClient.prompt()
+    .system(&quot;Tum payment dispute assistant ho&quot;)
+    .user(userMessage)
+    .tools(new TransactionTools())          // tools
+    .advisors(MessageChatMemoryAdvisor.builder(chatMemory).build()) // memory
+    .call()
+    .content();   // andar 1 se zyada LLM calls ho sakti hain</code></pre></div>
+<p><strong>Python (LangChain):</strong></p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>agent = create_agent(model=&quot;openai:gpt-4.1-mini&quot;,
+                     tools=[get_transaction],
+                     system_prompt=&quot;Tum payment dispute assistant ho&quot;)
+result = agent.invoke({&quot;messages&quot;: [{&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: msg}]})</code></pre></div>
+<p><strong>Multiple agents (group):</strong> user ki ek hi API call, lekin andar ek orchestrator agent kaam baant deta hai:</p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>POST /dispute
+   -&gt; Orchestrator agent (LLM)
+        -&gt; Investigator agent (LLM + transaction tools)
+        -&gt; Policy agent   (LLM + RAG on rules docs)
+   -&gt; Orchestrator dono ke results jodkar final answer deta hai</code></pre></div>
+<p>Spring AI mein ye aap code se banate ho (har agent ka alag <code>ChatClient</code> aur alag prompt aur tools, aur orchestrator ke liye routing logic ya baaki agents ko tools banakar). Python mein LangGraph isko graph ki tarah banata hai, jismein har agent ek node hota hai.</p>
+<p>Yaad rakhne wali baat ye hai ki LLM model sabke liye ek hi hai. Group sirf aapke code mein bante hain: alag prompts, alag tools aur alag loops.</p>
+</div></section>
+<section class="note" id="n3"><p class="note-meta">Note 3 · source bot: <b>Old · Baeldung</b> · chat message #58</p><p class="note-q"><b>Question asked:</b> Jabb main kehta huu kii multiple agent chalao use karro make project build and test 3 agents how they work hld</p><div class="md-body"><p>Samjha. Jab aap kehte ho &quot;3 agents chalao, project banao aur test karo&quot;, toh andar ka HLD (high-level design) aisa hota hai:</p>
+<div class="cv-diagram"><pre class="mermaid">flowchart TD
+    U[User: build payment API + tests] --&gt; O[Orchestrator / Planner Agent]
+    O --&gt;|task 1: code likho| C[Coder Agent]
+    O --&gt;|task 2: test karo| T[Tester Agent]
+    O --&gt;|task 3: review karo| R[Reviewer Agent]
+    C --&gt;|tools: writeFile, readFile| FS[(Workspace / Git)]
+    T --&gt;|tools: runTests mvn/pytest| FS
+    T --&gt;|test fail + logs| C
+    R --&gt;|review comments| C
+    R --&gt;|approved| O
+    O --&gt; U2[Final result to user]
+    M[(Shared state / memory)] --- O
+    M --- C
+    M --- T
+    M --- R
+    LLM[(Ek hi LLM model)] -.- O
+    LLM -.- C
+    LLM -.- T
+    LLM -.- R</pre></div>
+<p><strong>Har agent kya karta hai:</strong></p>
+<ol>
+<li><strong>Planner/Orchestrator</strong> requirement ko chhote tasks mein todta hai (jaise &quot;entity banao, service banao, controller banao, tests likho&quot;), sahi agent ko kaam deta hai aur track rakhta hai ki kaun sa kaam pura hua.</li>
+<li><strong>Coder agent</strong> ka system prompt hai &quot;tum Spring Boot developer ho&quot;, aur uske tools <code>readFile</code>, <code>writeFile</code>, <code>listFiles</code> hain. Wo code likhkar files mein save karta hai.</li>
+<li><strong>Tester agent</strong> ke tools <code>runCommand(&quot;mvn test&quot;)</code> ya <code>pytest</code> hain. Wo tests likhta aur chalata hai. Agar test fail ho, toh error logs Coder ko wapas bhejta hai.</li>
+<li><strong>Reviewer agent</strong> (optional, isliye &quot;3 + 1&quot;) code quality aur security check karta hai, aur approve ya reject karta hai.</li>
+</ol>
+<p><strong>Flow (loop):</strong> pehle plan banta hai, phir code, phir test. Test fail hua toh Coder fix karta hai aur dobara test hota hai. Phir review hota hai aur result user ko jaata hai. Infinite loop rokne ke liye <code>maxIterations</code> (jaise 3 fix attempts) rakhte hain.</p>
+<p><strong>Kaise judte hain:</strong> saare agents ek hi LLM model use karte hain, sirf prompt aur tools alag hote hain. Wo shared state (current plan, files, test results) ke through baat karte hain. Spring AI mein har agent ka alag <code>ChatClient</code> hota hai aur orchestrator plain Java code se routing karta hai. Python mein LangGraph <code>StateGraph</code> use hota hai, jahan har agent ek node hai aur &quot;test fail ho toh Coder par wapas jao&quot; ek conditional edge hai. Cursor, Claude Code aur Devin jaise coding agents bhi andar se isi pattern par chalte hain.</p>
+</div></section>
+<section class="note" id="n4"><p class="note-meta">Note 4 · source bot: <b>Old · Baeldung</b> · chat message #65</p><p class="note-q"><b>Question asked:</b> Karro mujhe samjhana hld thoda mushkil hai samjhna joo bheja
+
+Orchestration layer kitni hai multiple ai kee pass claude grrok gemini chat gpt</p><div class="md-body"><p><strong>Simple version, ek example ke saath.</strong> Aap bolte ho: &quot;PaymentService banao aur test karo.&quot;</p>
+<ol>
+<li><strong>Planner</strong> (ek LLM call, prompt: &quot;tum manager ho, kaam todo&quot;) jawab deta hai: &quot;Step 1, <code>PaymentService.java</code> likho. Step 2, tests likho aur chalao.&quot;</li>
+<li><strong>Coder</strong> (doosri LLM call, prompt: &quot;tum Java developer ho&quot;) code likhta hai. Aapka Java code us code ko file mein save kar deta hai.</li>
+<li><strong>Tester</strong> (teesri LLM call, prompt: &quot;tum tester ho&quot;) tests likhta hai, phir aapka code <code>mvn test</code> chalata hai. Result aata hai: &quot;1 test fail, negative amount check missing.&quot;</li>
+<li>Ye error message Coder ko wapas diya jaata hai. Coder fix karta hai aur Tester dobara chalata hai. Is baar sab pass.</li>
+<li>Planner dekhta hai ki sab kaam ho gaya, aur aapko final jawab deta hai.</li>
+</ol>
+<p>Bas itna hi hai. &quot;Agent&quot; = ek LLM call + ek prompt + kuch Java methods (tools). &quot;Multi-agent&quot; = aapka Java code in calls ko ek order mein chala raha hai aur ek ka output agle ko de raha hai. Demo bankar aayega toh aap har step ka log dekh paoge, wahan aur clear ho jayega.</p>
+<p><strong>Claude, Grok, Gemini aur ChatGPT ek saath use karo toh orchestration layers aam taur par 2 hoti hain, jo aap khud banate ho, aur unke neeche providers hote hain:</strong></p>
+<ol>
+<li><strong>Agent orchestration layer</strong> (aapka code, Spring AI ya LangGraph): ye decide karta hai kaunsa agent kab chalega aur kiska output kisko jayega. Upar wala Planner, Coder, Tester flow yahi hai.</li>
+<li><strong>Model routing / gateway layer</strong>: ye decide karta hai kaunse agent ke liye kaunsa model use ho. Jaise Planner ke liye Claude, Coder ke liye GPT, Tester ke liye Gemini, aur sasta ya simple kaam Grok ko. Fallback bhi yahin hota hai: Claude down ho toh GPT use karo. Spring AI mein ye alag-alag <code>ChatModel</code> beans se hota hai. Python mein LiteLLM ya <code>init_chat_model</code>, aur ready-made gateway ke liye OpenRouter jaisi service.</li>
+<li><strong>Provider APIs</strong> (Anthropic, xAI, Google, OpenAI): ye sirf apna model chalate hain. Ye aapas mein ek-doosre ko nahi jaante aur baat nahi karte. Har call stateless hoti hai, toh context (history, files, test results) aapka orchestration layer har baar khud bhejta hai.</li>
+</ol>
+<p>Toh Claude, Grok, Gemini aur ChatGPT ke beech ka &quot;manager&quot; koi AI company nahi, aapka app hota hai. FDE interviews mein yahi poochte hain: routing, fallback, cost aur latency ka control aapke paas kaise hai.</p>
+</div></section>
+<section class="note" id="n5"><p class="note-meta">Note 5 · source bot: <b>Old · Learning</b> · chat message #6</p><p class="note-q"><b>Question asked:</b> Abhi kya lagta hai aur kya kya seekhna hai mujhe fde role kee liye 
+Mujhe ek baat batao agen matlab llm jab multi agent kii baat hoti hai tab kaunse agent kii baat hoti hai 
+Har user kee liye alag llm install hai kya</p><div class="md-body"><p>Pehle aapke dono concept wale sawaal, kyunki inka jawab ek hi baat se juda hai.</p>
+<p><strong>Har user ke liye alag LLM install nahi hota.</strong> Model (uske weights) ek baar GPU servers pe load hota hai, aur lakhon users ki requests usi ek model pe jaati hain, API ke through. Model khud stateless hai, yaani use kuch yaad nahi rehta. Har request ke saath poori conversation history, instructions aur zaroori data dobara bheja jaata hai, isi ko context kehte hain. Jo &quot;memory&quot; lagti hai, woh alag database mein save hoti hai aur zaroorat padne pe prompt mein daal di jaati hai.</p>
+<p><strong>Multi-agent mein &quot;agent&quot; ka matlab alag model nahi hota.</strong> Ek agent basically yeh hai: LLM + ek role wala system prompt + kuch tools (search, code chalana, DB query, API call) + ek loop jisme woh sochta hai, tool chalata hai, result dekhta hai, phir agla step leta hai. Multi-agent mein aksar ek hi model ko alag-alag roles mein call kiya jaata hai. Jaise ek orchestrator agent kaam tod ke ek researcher agent, ek coder agent aur ek reviewer agent ko deta hai. Har ek ka prompt, tools aur context alag hota hai, model same ho sakta hai. Kabhi cost ya speed ke liye chhote kaam pe chhota model laga dete hain, bas itna farak.</p>
+<p><strong>FDE role ke liye kya seekhna hai:</strong> aapka Java, Spring Boot, Kafka aur banking background already bada plus hai, kyunki FDE ka kaam hi hai client ke messy production systems mein AI ko sach mein chalana. Gap mainly yeh hain:</p>
+<ol>
+<li><strong>Python fluency</strong>, kyunki zyada AI tooling aur client demos Python mein hote hain (FastAPI, pandas).</li>
+<li><strong>LLM APIs aur prompting</strong>, jisme tool calling, structured output (JSON), streaming aur token cost samajhna aata hai.</li>
+<li><strong>RAG</strong>, yaani embeddings, vector DB (pgvector, Pinecone), chunking aur retrieval quality.</li>
+<li><strong>Agents aur MCP</strong>, jaise upar bataya: agent loop khud se likhna, phir LangGraph ya Spring AI jaise frameworks.</li>
+<li><strong>Evals</strong>, matlab yeh measure karna ki AI ka output sahi hai ya nahi. FDE interviews mein yeh bahut poocha jaata hai.</li>
+<li><strong>Deployment</strong>, jisme Docker, Kubernetes, ek cloud (AWS ya Azure), logging aur security (PII, banking compliance) aate hain.</li>
+<li><strong>Customer-facing skill</strong>, yaani client ki problem samajhna, scope karna, jaldi demo banana aur non-technical logon ko samjhana.</li>
+</ol>
+<p>Sabse asardaar cheez hogi 2-3 end-to-end projects banana, fintech domain mein, jaise transaction dispute ke liye ek RAG + agent assistant jo Kafka events padhe. Chahein toh main aapke liye ek week-by-week learning plan bana doon, ya inme se kisi ek topic se shuru karein?</p>
+</div></section>
+<section class="note" id="n6"><p class="note-meta">Note 6 · source bot: <b>Old · Agent Design</b> · chat message #2</p><div class="md-body"><p>You&#39;ve already covered sync vs async, how completion events wake the orchestrator, and how async loops terminate, so let&#39;s pick up from there with fan-out/fan-in and the state table behind it.</p>
+<p>Picture the same flow, but the orchestrator now has two compile-and-test jobs that can run side by side, for example unit tests and integration tests. It <strong>fans out</strong> both jobs at once. It only moves on once <strong>every</strong> branch has finished (that&#39;s the <strong>fan-in</strong>). The tricky part is that the orchestrator isn&#39;t sitting in memory waiting. Each completion event wakes it up fresh, so it needs a durable record of what&#39;s still outstanding.</p>
+<div class="cv-diagram"><pre class="mermaid">flowchart LR
+  U[User] --&gt; O[Orchestrator]
+  O --&gt; W[WriteFile agent]
+  W --&gt;|done event| O
+  O --&gt;|fan-out| T1[Unit test agent]
+  O --&gt;|fan-out| T2[Integration test agent]
+  T1 --&gt;|done event| S[(Task state table)]
+  T2 --&gt;|done event| S
+  S --&gt;|all branches done?| O
+  O --&gt; R[Result to user]</pre></div>
+<p>The state table is what makes fan-in work:</p>
+<div class="cv-tablewrap"><table class="cv-table"><thead><tr>
+<th>run_id</th>
+<th>step</th>
+<th>status</th>
+<th>attempt</th>
+<th>result_ref</th>
+</tr>
+</thead><tbody><tr>
+<td>r-42</td>
+<td>write_file</td>
+<td>DONE</td>
+<td>1</td>
+<td>s3://.../Main.java</td>
+</tr>
+<tr>
+<td>r-42</td>
+<td>unit_test</td>
+<td>DONE</td>
+<td>1</td>
+<td>18/18 passed</td>
+</tr>
+<tr>
+<td>r-42</td>
+<td>integ_test</td>
+<td>RUNNING</td>
+<td>2</td>
+<td></td>
+</tr>
+</tbody></table></div>
+<p>Here&#39;s what happens each time a completion event wakes the orchestrator:</p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>@KafkaListener(topics = &quot;agent.step.completed&quot;)
+public void onStepCompleted(StepCompleted evt) {
+    // 1. Idempotent write: ignore duplicates of the same (runId, step, attempt)
+    boolean firstTime = stateRepo.markDoneIfNotAlready(evt.runId(), evt.step(), evt.attempt(), evt.resultRef());
+    if (!firstTime) return;
+
+    // 2. Fan-in check: are all branches of this stage finished?
+    if (stateRepo.allDone(evt.runId(), Stage.TEST)) {
+        orchestrator.advance(evt.runId(), Stage.REPORT);
+    }
+}</code></pre></div>
+<p>The key idea is that the orchestrator holds no state between wakes. The table is the source of truth, and every wake just reads it again and decides what to do next.</p>
+</div></section>
+<section class="note" id="n7"><p class="note-meta">Note 7 · source bot: <b>Old · Agent Design</b> · chat message #12</p><div class="md-body"><p><strong>Agent design (Q7 to Q11)</strong></p>
+<p><strong>Q7, the basic agent loop.</strong> An agent is an LLM in a loop with tools. The harness runs whatever tool the model picks, feeds the output back, and repeats until the checks pass.</p>
+<div class="cv-diagram"><pre class="mermaid">flowchart LR
+  T[Task + context] --&gt; L[LLM thinks]
+  L --&gt;|tool call| H[Harness runs tool]
+  H --&gt;|output| L
+  L --&gt;|checks green| D[Commit / PR / answer]</pre></div>
+<p><strong>Q8, one orchestrator or several?</strong> One. Its LLM runs once per decision: once to plan, once after each agent returns, and once to summarise, so that&#39;s four or more calls, not three. Spawning an agent is just another tool. Each agent&#39;s inner loop stays hidden from the orchestrator, which keeps its context small. Write, compile and test depend on each other, so they&#39;re often better done by a single agent.</p>
+<p><strong>Q9, async orchestration.</strong> The orchestrator never calls itself. It starts jobs and gets woken by completion events, a lot like a Kafka consumer. You model the work as a DAG (a graph of steps where arrows show what depends on what), start every job that&#39;s ready, and wait for all of them to finish. State lives outside the LLM in a table, and writes to it are idempotent, meaning a repeated event has no extra effect. In Java this is a saga: Kafka topics plus a Spring service, or Temporal or Camunda.</p>
+<div class="cv-diagram"><pre class="mermaid">flowchart LR
+  O[Orchestrator] --&gt;|fan-out| A[Agent A]
+  O --&gt;|fan-out| B[Agent B]
+  A --&gt;|done event| S[(State table)]
+  B --&gt;|done event| S
+  S --&gt;|wake + all done?| O</pre></div>
+<p><strong>Q10, sync work.</strong> For sequential steps that use the same tools, use one agent. Use a sync chain of agents when you need an independent reviewer, separate permissions, a different model, or the context has grown too big. Use async fan-out only when the branches really are independent.</p>
+<p><strong>Q11, how async loops end.</strong> Code enforces the stop, not the LLM. Every task moves through set states and the run is done when all of them have finished. Retries are capped (three attempts, or stop if the same error shows up twice), and there&#39;s a token budget. Each agent has a timeout watched by a watchdog. Duplicate events are dropped by <code>taskId + attempt</code>. The wait for parallel branches is a counter in the state table, not something the LLM remembers. When something can&#39;t recover, it goes to dead-letter or needs-human, and anything downstream of a failure is cancelled.</p>
+<div class="cv-diagram"><pre class="mermaid">stateDiagram-v2
+  [*] --&gt; PENDING
+  PENDING --&gt; RUNNING
+  RUNNING --&gt; DONE
+  RUNNING --&gt; RUNNING: retry (max 3)
+  RUNNING --&gt; FAILED: cap / timeout
+  PENDING --&gt; CANCELLED: upstream failed
+  DONE --&gt; [*]
+  FAILED --&gt; [*]
+  CANCELLED --&gt; [*]</pre></div>
+</div></section>
+<section class="note" id="n8"><p class="note-meta">Note 8 · source bot: <b>Loop Engineering Coach</b> · chat message #2</p><div class="md-body"><p>Let&#39;s get you building agentic loops, not just writing prompts. We&#39;ll go one concept at a time, starting with the shape every loop shares.</p>
+<p><strong>Lesson 1: the anatomy of a loop.</strong> Every loop in Moka&#39;s post follows the same five steps:</p>
+<ol>
+<li><strong>Trigger:</strong> something starts the loop, like a webhook, an alert, a cron job, or a Kafka event.</li>
+<li><strong>Gather context:</strong> the agent reads the logs, the issue, the diff, or the email.</li>
+<li><strong>Act:</strong> the agent plans and uses tools to edit code, run commands, or call APIs.</li>
+<li><strong>Verify:</strong> something the agent doesn&#39;t control checks the work. This is the <em>oracle</em>, like tests, CI, a scanner, or a metric.</li>
+<li><strong>Decide:</strong> if the check passes, it&#39;s done. If it fails, the agent retries with that feedback. If it hits the attempt limit, a human takes over.</li>
+</ol>
+<p>In your stack, a CI repair loop looks roughly like this:</p>
+<div class="cv-code"><button class="cv-copy" type="button" data-copy="1">Copy</button><pre><code>for (int i = 0; i &lt; MAX_ATTEMPTS; i++) {
+    String fix = chatClient.prompt().user(context).tools(gitTools).call().content();
+    BuildResult r = maven.runTests();          // oracle
+    if (r.passed()) return openPr();           // done
+    context = context + &quot;\nFailed again:\n&quot; + r.log();  // retry with feedback
+}
+escalateToHuman();</code></pre></div>
+<p>Quick check: in this snippet, what should the agent <strong>never</strong> be allowed to edit, and why? (Hint: think about Olusanya&#39;s comment.)</p>
+</div></section>
+</div></div>
+<footer><div class="wrap"><p><a href="index.html">← All chat notes</a> · <a href="../index.html">Bot-made HLDs &amp; Guides</a> · <a href="../../index.html">⌂ Study Hub</a></p></div></footer>
+<script src="../assets/mermaid.min.js"></script>
+<script>if(window.mermaid){mermaid.initialize({startOnLoad:false,securityLevel:"strict",theme:"neutral"});mermaid.run({querySelector:"pre.mermaid"}).catch(function(e){console.warn(e)});}</script>
+<script src="../assets/copy.js" defer></script>
+<!-- study-hub-kit --><script src="../../_hub/kit.js" defer></script>
+</body>
+</html>
